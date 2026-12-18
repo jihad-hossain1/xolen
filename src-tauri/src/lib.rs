@@ -213,17 +213,17 @@ async fn job_start_transfer(
 }
 
 #[tauri::command]
-async fn job_list(state: State<'_, AppState>) -> Vec<JobProgress> {
+fn job_list(state: State<'_, AppState>) -> Vec<JobProgress> {
     state.jobs.list_jobs()
 }
 
 #[tauri::command]
-async fn job_cancel(state: State<'_, AppState>, id: String) -> bool {
+fn job_cancel(state: State<'_, AppState>, id: String) -> bool {
     state.jobs.cancel_job(&id)
 }
 
 #[tauri::command]
-async fn job_clear_finished(state: State<'_, AppState>) {
+fn job_clear_finished(state: State<'_, AppState>) {
     state.jobs.clear_finished();
 }
 
@@ -368,7 +368,7 @@ async fn tool_disk_map(root_path: String, max_depth: Option<usize>) -> XplorarRe
 }
 
 #[tauri::command]
-async fn vault_status(state: State<'_, AppState>) -> VaultStatus {
+fn vault_status(state: State<'_, AppState>) -> VaultStatus {
     state.vault.status()
 }
 
@@ -383,7 +383,7 @@ async fn vault_unlock(state: State<'_, AppState>, password: String) -> XplorarRe
 }
 
 #[tauri::command]
-async fn vault_lock(state: State<'_, AppState>) -> VaultStatus {
+fn vault_lock(state: State<'_, AppState>) -> VaultStatus {
     state.vault.lock()
 }
 
@@ -457,7 +457,7 @@ async fn git_commit_diff_cmd(repo_root: String, commit_hash: String) -> XplorarR
 // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH Shell ---
 
 #[tauri::command]
-async fn lan_server_status(state: State<'_, AppState>) -> LanServerStatus {
+fn lan_server_status(state: State<'_, AppState>) -> LanServerStatus {
     state.lan_server.status()
 }
 
@@ -475,7 +475,7 @@ async fn lan_server_start(
 }
 
 #[tauri::command]
-async fn lan_server_stop(state: State<'_, AppState>) -> LanServerStatus {
+fn lan_server_stop(state: State<'_, AppState>) -> LanServerStatus {
     state.lan_server.stop()
 }
 
