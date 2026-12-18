@@ -49,6 +49,48 @@ git tag v0.1.0
 git push origin v0.1.0
 ```
 
+## Connecting Google Drive & Cloud Storage
+
+Linux Xplorar integrates with `rclone` to browse and download from **Google Drive**, **OneDrive**, **Dropbox**, **Box**, and 40+ other cloud providers without manually managing OAuth client secrets.
+
+### 1. Install `rclone`
+
+```bash
+# Fedora
+sudo dnf install -y rclone
+
+# Ubuntu / Debian
+sudo apt install -y rclone
+
+# Arch Linux
+sudo pacman -S rclone
+```
+
+### 2. Authorize Google Drive (one-time browser sign-in)
+
+```bash
+rclone config create gdrive drive
+```
+
+This opens your browser to authorize access to your Google account and saves the remote as `gdrive`. Verify it works with:
+
+```bash
+rclone lsd gdrive:
+```
+
+*(For other providers, run `rclone config create onedrive onedrive` or `rclone config create dropbox dropbox`.)*
+
+### 3. Browse in Linux Xplorar
+
+1. Click **Net** in the top toolbar to open **Network & Cloud Storage**.
+2. Your configured remote (**`gdrive:`**) appears automatically in the left sidebar under **Detected Cloud (rclone)** — click it to browse folders and download files directly into your active pane.
+3. Optionally, save a named profile via **+ Add Server**:
+   - **Profile name:** `Google Drive`
+   - **Protocol:** `Cloud (rclone: GDrive/OneDrive/Dropbox)`
+   - **Host:** `gdrive` *(the rclone remote name)*
+   - **Port / Username / Password:** leave blank
+   - **Base path:** `/`
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).
