@@ -1,0 +1,605 @@
+use std::path::Path;
+use std::sync::Arc;
+
+use tauri::{Emitter, State};
+use tokio_util::sync::CancellationToken;
+
+use xplorar_core::config::store::{load_config, save_config, AppConfig};
+use xplorar_core::error::XplorarResult;
+use xplorar_core::jobs::manager::{ConflictStrategy, JobKind, JobManager, JobProgress};
+use xplorar_core::services::app_manager::{
+    launch_linux_app, list_linux_apps, uninstall_flatpak, LinuxAppInfo,
+};
+use xplorar_core::services::disk_map::{scan_disk_map, DiskNode};
+use xplorar_core::services::file_viewer::{
+    load_subtitle_as_vtt, read_file_base64, read_hex_chunk, read_text_file, write_text_file,
+    HexChunk, TextFileContent,
+};
+use xplorar_core::services::git_explorer::{git_commit_diff, inspect_git_repo, GitRepoSummary};
+use xplorar_core::services::lan_server::{LanServerManager, LanServerStatus};
+use xplorar_core::services::remote::{
+    discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
+    remote_list_dir, save_remote_profiles, DlnaDevice, RemoteEntry, RemoteProfile,
+};
+use xplorar_core::services::sqlite_reader::{
+    list_tables, query_table_page, SqlitePageResult, SqliteTableInfo,
+};
+use xplorar_core::services::ssh_shell::{run_ssh_command, SshExecResult};
+use xplorar_core::services::thumbnails::get_image_thumbnail_data_uri;
+use xplorar_core::services::vault::{VaultEntry, VaultService, VaultStatus};
+use xplorar_core::tools::batch_rename::{
+    apply_batch_rename, preview_batch_rename, BatchRenamePreviewItem, BatchRenameRule,
+};
+use xplorar_core::tools::search::{search_files, SearchHit, SearchQuery};
+use xplorar_core::vfs::archive::{create_zip_archive, delete_from_zip, extract_archive};
+use xplorar_core::vfs::drives::{list_drives, unmount_drive, DriveInfo};
+use xplorar_core::vfs::local::{
+    clear_default_app_handler, home_dir_path, list_trash_entries, open_with_system_app,
+    purge_trash_entries, query_default_app, restore_trash_entries, set_permissions,
+    MimeHandlerInfo, TrashEntry,
+};
+use xplorar_core::vfs::root_helper::{root_chmod, root_copy, root_delete, root_mkdir, root_move};
+use xplorar_core::vfs::{ListOptions, VfsEntry, VfsRouter};
+
+pub struct AppState {
+    pub vfs: Arc<VfsRouter>,
+    pub jobs: Arc<JobManager>,
+    pub vault: Arc<VaultService>,
+    pub lan_server: Arc<LanServerManager>,
+}
+
+#[tauri::command]
+async fn get_home_dir() -> String {
+    home_dir_path().to_string_lossy().to_string()
+}
+
+#[tauri::command]
+async fn vfs_list_dir(
+    state: State<'_, AppState>,
+    uri: String,
+    options: ListOptions,
+) -> XplorarResult<Vec<VfsEntry>> {
+    state.vfs.list_dir(&uri, &options).await
+}
+
+#[tauri::command]
+async fn vfs_stat(state: State<'_, AppState>, uri: String) -> XplorarResult<VfsEntry> {
+    state.vfs.stat(&uri).await
+}
+
+#[tauri::command]
+async fn vfs_create_dir(
+    state: State<'_, AppState>,
+    uri: String,
+    use_root: Option<bool>,
+) -> XplorarResult<()> {
+    if use_root.unwrap_or(false) {
+        let path = uri.strip_prefix("file://").unwrap_or(&uri);
+        return root_mkdir(Path::new(path));
+    }
+    state.vfs.create_dir(&uri).await
+}
+
+#[tauri::command]
+async fn vfs_create_file(state: State<'_, AppState>, uri: String) -> XplorarResult<()> {
+    state.vfs.create_file(&uri).await
+}
+
+#[tauri::command]
+async fn vfs_rename(
+    state: State<'_, AppState>,
+    from_uri: String,
+    to_uri: String,
+    use_root: Option<bool>,
+) -> XplorarResult<()> {
+    if use_root.unwrap_or(false) {
+        let src = from_uri.strip_prefix("file://").unwrap_or(&from_uri);
+        let dst = to_uri.strip_prefix("file://").unwrap_or(&to_uri);
+        return root_move(Path::new(src), Path::new(dst));
+    }
+    state.vfs.rename(&from_uri, &to_uri).await
+}
+
+#[tauri::command]
+async fn vfs_delete(
+    state: State<'_, AppState>,
+    uris: Vec<String>,
+    permanent: bool,
+    use_root: Option<bool>,
+) -> XplorarResult<()> {
+    if use_root.unwrap_or(false) {
+        for uri in uris {
+            let p = uri.strip_prefix("file://").unwrap_or(&uri);
+            root_delete(Path::new(p))?;
+        }
+        return Ok(());
+    }
+    for uri in uris {
+        state.vfs.delete(&uri, permanent).await?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn vfs_set_permissions(
+    path: String,
+    octal_mode: String,
+    use_root: Option<bool>,
+) -> XplorarResult<()> {
+    if use_root.unwrap_or(false) {
+        return root_chmod(Path::new(&path), &octal_mode);
+    }
+    let parsed = u32::from_str_radix(octal_mode.trim_start_matches('0'), 8)
+        .or_else(|_| u32::from_str_radix(&octal_mode, 8))
+        .map_err(|e| xplorar_core::error::XplorarError::InvalidArgument(e.to_string()))?;
+    set_permissions(Path::new(&path), parsed)
+}
+
+#[tauri::command]
+async fn vfs_open_system(path: String) -> XplorarResult<()> {
+    open_with_system_app(Path::new(&path))
+}
+
+#[tauri::command]
+async fn vfs_query_mime(path: String) -> XplorarResult<MimeHandlerInfo> {
+    query_default_app(Path::new(&path))
+}
+
+#[tauri::command]
+async fn vfs_clear_default_app(mime_type: String) -> XplorarResult<bool> {
+    clear_default_app_handler(&mime_type)
+}
+
+#[tauri::command]
+async fn list_system_drives() -> XplorarResult<Vec<DriveInfo>> {
+    list_drives()
+}
+
+#[tauri::command]
+async fn unmount_system_drive(device_path: String) -> XplorarResult<()> {
+    unmount_drive(&device_path)
+}
+
+#[tauri::command]
+async fn trash_list() -> XplorarResult<Vec<TrashEntry>> {
+    list_trash_entries()
+}
+
+#[tauri::command]
+async fn trash_restore(ids: Vec<String>) -> XplorarResult<usize> {
+    restore_trash_entries(&ids)
+}
+
+#[tauri::command]
+async fn trash_purge(ids: Vec<String>) -> XplorarResult<usize> {
+    purge_trash_entries(&ids)
+}
+
+#[tauri::command]
+async fn job_start_transfer(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    kind: JobKind,
+    sources: Vec<String>,
+    destination_dir: String,
+    conflict: ConflictStrategy,
+    use_root: Option<bool>,
+) -> XplorarResult<String> {
+    if use_root.unwrap_or(false) {
+        let dest = Path::new(&destination_dir);
+        for s in &sources {
+            let src = Path::new(s);
+            let target = dest.join(src.file_name().unwrap_or_default());
+            match kind {
+                JobKind::Copy => root_copy(src, &target)?,
+                JobKind::Move => root_move(src, &target)?,
+                JobKind::Delete => root_delete(src)?,
+            }
+        }
+        return Ok("root-op".to_string());
+    }
+
+    let handle = app.clone();
+    let id = state.jobs.start_transfer(
+        kind,
+        sources,
+        destination_dir,
+        conflict,
+        Arc::new(move |progress: JobProgress| {
+            let _ = handle.emit("job:progress", &progress);
+        }),
+    );
+    Ok(id)
+}
+
+#[tauri::command]
+async fn job_list(state: State<'_, AppState>) -> Vec<JobProgress> {
+    state.jobs.list_jobs()
+}
+
+#[tauri::command]
+async fn job_cancel(state: State<'_, AppState>, id: String) -> bool {
+    state.jobs.cancel_job(&id)
+}
+
+#[tauri::command]
+async fn job_clear_finished(state: State<'_, AppState>) {
+    state.jobs.clear_finished();
+}
+
+#[tauri::command]
+async fn tool_batch_rename_preview(
+    paths: Vec<String>,
+    rule: BatchRenameRule,
+) -> XplorarResult<Vec<BatchRenamePreviewItem>> {
+    preview_batch_rename(&paths, &rule)
+}
+
+#[tauri::command]
+async fn tool_batch_rename_apply(
+    paths: Vec<String>,
+    rule: BatchRenameRule,
+) -> XplorarResult<usize> {
+    apply_batch_rename(&paths, &rule)
+}
+
+#[tauri::command]
+async fn tool_search(query: SearchQuery) -> XplorarResult<Vec<SearchHit>> {
+    search_files(query, CancellationToken::new()).await
+}
+
+#[tauri::command]
+async fn config_load() -> AppConfig {
+    load_config()
+}
+
+#[tauri::command]
+async fn config_save(config: AppConfig) -> XplorarResult<()> {
+    save_config(&config)
+}
+
+// --- Phase 2: Archives & Built-in Viewers ---
+
+#[tauri::command]
+async fn archive_create_zip(sources: Vec<String>, output_zip: String) -> XplorarResult<usize> {
+    tokio::task::spawn_blocking(move || create_zip_archive(&sources, Path::new(&output_zip)))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn archive_extract(
+    archive_path: String,
+    internal_prefix: Option<String>,
+    dest_dir: String,
+) -> XplorarResult<usize> {
+    tokio::task::spawn_blocking(move || {
+        extract_archive(
+            Path::new(&archive_path),
+            internal_prefix.as_deref(),
+            Path::new(&dest_dir),
+        )
+    })
+    .await
+    .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn archive_delete_zip_entries(
+    archive_path: String,
+    internal_paths: Vec<String>,
+) -> XplorarResult<usize> {
+    tokio::task::spawn_blocking(move || delete_from_zip(Path::new(&archive_path), &internal_paths))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn viewer_read_text(
+    state: State<'_, AppState>,
+    uri: String,
+    max_bytes: Option<usize>,
+) -> XplorarResult<TextFileContent> {
+    read_text_file(&state.vfs, &uri, max_bytes.unwrap_or(2 * 1024 * 1024)).await
+}
+
+#[tauri::command]
+async fn viewer_write_text(path: String, content: String) -> XplorarResult<()> {
+    write_text_file(Path::new(&path), &content)
+}
+
+#[tauri::command]
+async fn viewer_read_hex_chunk(
+    state: State<'_, AppState>,
+    uri: String,
+    offset: u64,
+    length: usize,
+) -> XplorarResult<HexChunk> {
+    read_hex_chunk(&state.vfs, &uri, offset, length).await
+}
+
+#[tauri::command]
+async fn viewer_read_base64(
+    state: State<'_, AppState>,
+    uri: String,
+    max_bytes: Option<usize>,
+) -> XplorarResult<String> {
+    read_file_base64(&state.vfs, &uri, max_bytes.unwrap_or(50 * 1024 * 1024)).await
+}
+
+#[tauri::command]
+async fn viewer_load_subtitle_vtt(path: String) -> XplorarResult<String> {
+    load_subtitle_as_vtt(Path::new(&path))
+}
+
+#[tauri::command]
+async fn viewer_sqlite_tables(path: String) -> XplorarResult<Vec<SqliteTableInfo>> {
+    tokio::task::spawn_blocking(move || list_tables(Path::new(&path)))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn viewer_sqlite_page(
+    path: String,
+    table: String,
+    limit: i64,
+    offset: i64,
+) -> XplorarResult<SqlitePageResult> {
+    tokio::task::spawn_blocking(move || query_table_page(Path::new(&path), &table, limit, offset))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn viewer_get_thumbnail(path: String, max_dim: Option<u32>) -> XplorarResult<String> {
+    tokio::task::spawn_blocking(move || {
+        get_image_thumbnail_data_uri(Path::new(&path), max_dim.unwrap_or(96))
+    })
+    .await
+    .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+// --- Phase 3: Disk Map, Encrypted Vault, App Manager, Git ---
+
+#[tauri::command]
+async fn tool_disk_map(root_path: String, max_depth: Option<usize>) -> XplorarResult<DiskNode> {
+    scan_disk_map(root_path, max_depth.unwrap_or(4)).await
+}
+
+#[tauri::command]
+async fn vault_status(state: State<'_, AppState>) -> VaultStatus {
+    state.vault.status()
+}
+
+#[tauri::command]
+async fn vault_init(state: State<'_, AppState>, password: String) -> XplorarResult<VaultStatus> {
+    state.vault.init(&password)
+}
+
+#[tauri::command]
+async fn vault_unlock(state: State<'_, AppState>, password: String) -> XplorarResult<VaultStatus> {
+    state.vault.unlock(&password)
+}
+
+#[tauri::command]
+async fn vault_lock(state: State<'_, AppState>) -> VaultStatus {
+    state.vault.lock()
+}
+
+#[tauri::command]
+async fn vault_list(state: State<'_, AppState>) -> XplorarResult<Vec<VaultEntry>> {
+    state.vault.list_entries()
+}
+
+#[tauri::command]
+async fn vault_add_files(
+    state: State<'_, AppState>,
+    paths: Vec<String>,
+    delete_originals: bool,
+) -> XplorarResult<Vec<VaultEntry>> {
+    let vault = Arc::clone(&state.vault);
+    tokio::task::spawn_blocking(move || vault.add_files(&paths, delete_originals))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn vault_extract_file(
+    state: State<'_, AppState>,
+    id: String,
+    dest_dir: String,
+) -> XplorarResult<String> {
+    let vault = Arc::clone(&state.vault);
+    tokio::task::spawn_blocking(move || vault.extract_file(&id, Path::new(&dest_dir)))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn vault_delete_file(state: State<'_, AppState>, id: String) -> XplorarResult<()> {
+    state.vault.delete_file(&id)
+}
+
+#[tauri::command]
+async fn apps_list(include_system: bool) -> Vec<LinuxAppInfo> {
+    tokio::task::spawn_blocking(move || list_linux_apps(include_system))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn apps_launch(app: LinuxAppInfo) -> XplorarResult<()> {
+    launch_linux_app(&app)
+}
+
+#[tauri::command]
+async fn apps_uninstall_flatpak(app_id: String) -> XplorarResult<()> {
+    tokio::task::spawn_blocking(move || uninstall_flatpak(&app_id))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn git_inspect(path: String) -> XplorarResult<GitRepoSummary> {
+    tokio::task::spawn_blocking(move || inspect_git_repo(Path::new(&path)))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn git_commit_diff_cmd(repo_root: String, commit_hash: String) -> XplorarResult<String> {
+    tokio::task::spawn_blocking(move || git_commit_diff(Path::new(&repo_root), &commit_hash))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+// --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH Shell ---
+
+#[tauri::command]
+async fn lan_server_status(state: State<'_, AppState>) -> LanServerStatus {
+    state.lan_server.status()
+}
+
+#[tauri::command]
+async fn lan_server_start(
+    state: State<'_, AppState>,
+    root_dir: String,
+    port: u16,
+    pin: Option<String>,
+) -> XplorarResult<LanServerStatus> {
+    state
+        .lan_server
+        .start(std::path::PathBuf::from(root_dir), port, pin)
+        .await
+}
+
+#[tauri::command]
+async fn lan_server_stop(state: State<'_, AppState>) -> LanServerStatus {
+    state.lan_server.stop()
+}
+
+#[tauri::command]
+async fn remote_profiles_load() -> Vec<RemoteProfile> {
+    load_remote_profiles()
+}
+
+#[tauri::command]
+async fn remote_profiles_save(profiles: Vec<RemoteProfile>) -> XplorarResult<()> {
+    save_remote_profiles(&profiles)
+}
+
+#[tauri::command]
+async fn remote_browse(profile: RemoteProfile, sub_path: String) -> XplorarResult<Vec<RemoteEntry>> {
+    remote_list_dir(&profile, &sub_path).await
+}
+
+#[tauri::command]
+async fn remote_download_file(
+    profile: RemoteProfile,
+    remote_path: String,
+    local_dest_dir: String,
+) -> XplorarResult<String> {
+    remote_download(&profile, &remote_path, Path::new(&local_dest_dir)).await
+}
+
+#[tauri::command]
+async fn dlna_discover() -> Vec<DlnaDevice> {
+    tokio::task::spawn_blocking(|| discover_dlna_devices(1200))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn cloud_list_rclone_remotes() -> Vec<String> {
+    tokio::task::spawn_blocking(list_rclone_remotes)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn ssh_exec_command(
+    host: String,
+    port: Option<u16>,
+    username: Option<String>,
+    command: String,
+) -> XplorarResult<SshExecResult> {
+    run_ssh_command(host, port, username, command).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let state = AppState {
+        vfs: Arc::new(VfsRouter::with_default_providers()),
+        jobs: Arc::new(JobManager::new()),
+        vault: Arc::new(VaultService::default_location()),
+        lan_server: Arc::new(LanServerManager::new()),
+    };
+
+    tauri::Builder::default()
+        .manage(state)
+        .invoke_handler(tauri::generate_handler![
+            get_home_dir,
+            vfs_list_dir,
+            vfs_stat,
+            vfs_create_dir,
+            vfs_create_file,
+            vfs_rename,
+            vfs_delete,
+            vfs_set_permissions,
+            vfs_open_system,
+            vfs_query_mime,
+            vfs_clear_default_app,
+            list_system_drives,
+            unmount_system_drive,
+            trash_list,
+            trash_restore,
+            trash_purge,
+            job_start_transfer,
+            job_list,
+            job_cancel,
+            job_clear_finished,
+            tool_batch_rename_preview,
+            tool_batch_rename_apply,
+            tool_search,
+            config_load,
+            config_save,
+            archive_create_zip,
+            archive_extract,
+            archive_delete_zip_entries,
+            viewer_read_text,
+            viewer_write_text,
+            viewer_read_hex_chunk,
+            viewer_read_base64,
+            viewer_load_subtitle_vtt,
+            viewer_sqlite_tables,
+            viewer_sqlite_page,
+            viewer_get_thumbnail,
+            tool_disk_map,
+            vault_status,
+            vault_init,
+            vault_unlock,
+            vault_lock,
+            vault_list,
+            vault_add_files,
+            vault_extract_file,
+            vault_delete_file,
+            apps_list,
+            apps_launch,
+            apps_uninstall_flatpak,
+            git_inspect,
+            git_commit_diff_cmd,
+            lan_server_status,
+            lan_server_start,
+            lan_server_stop,
+            remote_profiles_load,
+            remote_profiles_save,
+            remote_browse,
+            remote_download_file,
+            dlna_discover,
+            cloud_list_rclone_remotes,
+            ssh_exec_command,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Linux Xplorar");
+}

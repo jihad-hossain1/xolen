@@ -1,0 +1,347 @@
+pub mod config;
+pub mod error;
+pub mod jobs;
+pub mod services;
+pub mod tools;
+pub mod vfs;
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::sync::Arc;
+
+    use tempfile::TempDir;
+    use tokio_util::sync::CancellationToken;
+
+    use crate::jobs::manager::{ConflictStrategy, JobKind, JobManager, JobStatus};
+    use crate::services::app_manager::parse_desktop_file;
+    use crate::services::disk_map::scan_disk_map;
+    use crate::services::file_viewer::{read_hex_chunk, read_text_file, srt_to_vtt};
+    use crate::services::lan_server::LanServerManager;
+    use crate::services::sqlite_reader::{list_tables, query_table_page};
+    use crate::services::vault::VaultService;
+    use crate::tools::batch_rename::{
+        apply_batch_rename, preview_batch_rename, BatchRenameRule, CaseTransform,
+    };
+    use crate::tools::search::{search_files, SearchQuery};
+    use crate::vfs::archive::{create_zip_archive, delete_from_zip, extract_archive};
+    use crate::vfs::{ListOptions, SortField, SortOrder, VfsRouter};
+
+    #[tokio::test]
+    async fn local_fs_crud_and_sorting() {
+        let dir = TempDir::new().unwrap();
+        let router = VfsRouter::with_default_providers();
+
+        let sub = dir.path().join("alpha_dir");
+        let f1 = dir.path().join("zeta.txt");
+        let f2 = dir.path().join(".hidden");
+
+        router.create_dir(&format!("file://{}", sub.display())).await.unwrap();
+        router.create_file(&format!("file://{}", f1.display())).await.unwrap();
+        router.create_file(&format!("file://{}", f2.display())).await.unwrap();
+
+        let opts = ListOptions {
+            show_hidden: false,
+            hidden_paths: vec![],
+            sort_field: SortField::Name,
+            sort_order: SortOrder::Asc,
+            folders_first: true,
+        };
+        let entries = router
+            .list_dir(&format!("file://{}", dir.path().display()), &opts)
+            .await
+            .unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].name, "alpha_dir");
+        assert_eq!(entries[1].name, "zeta.txt");
+
+        let renamed = dir.path().join("beta.txt");
+        router
+            .rename(
+                &format!("file://{}", f1.display()),
+                &format!("file://{}", renamed.display()),
+            )
+            .await
+            .unwrap();
+        assert!(renamed.exists());
+
+        router
+            .delete(&format!("file://{}", renamed.display()), true)
+            .await
+            .unwrap();
+        assert!(!renamed.exists());
+    }
+
+    #[test]
+    fn batch_rename_preview_and_apply() {
+        let dir = TempDir::new().unwrap();
+        let a = dir.path().join("photo_one.JPG");
+        let b = dir.path().join("photo_two.JPG");
+        fs::write(&a, b"a").unwrap();
+        fs::write(&b, b"b").unwrap();
+
+        let paths = vec![
+            a.to_string_lossy().to_string(),
+            b.to_string_lossy().to_string(),
+        ];
+        let rule = BatchRenameRule {
+            find: "photo_".to_string(),
+            replace: "trip_".to_string(),
+            add_counter: true,
+            counter_start: 1,
+            counter_step: 1,
+            counter_padding: 2,
+            case_transform: CaseTransform::Lowercase,
+            new_extension: Some("jpg".to_string()),
+            ..Default::default()
+        };
+
+        let preview = preview_batch_rename(&paths, &rule).unwrap();
+        assert_eq!(preview[0].new_name, "trip_one01.jpg");
+        assert_eq!(preview[1].new_name, "trip_two02.jpg");
+        assert!(preview.iter().all(|p| p.conflict.is_none()));
+
+        let count = apply_batch_rename(&paths, &rule).unwrap();
+        assert_eq!(count, 2);
+        assert!(dir.path().join("trip_one01.jpg").exists());
+        assert!(dir.path().join("trip_two02.jpg").exists());
+    }
+
+    #[tokio::test]
+    async fn search_by_name_and_content() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("notes.md"), "Hello Linux Xplorar world").unwrap();
+        fs::write(dir.path().join("other.txt"), "Unrelated content").unwrap();
+
+        let hits = search_files(
+            SearchQuery {
+                root_path: dir.path().to_string_lossy().to_string(),
+                name_pattern: "*.md".to_string(),
+                content_query: Some("xplorar".to_string()),
+                ..Default::default()
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].entry.name, "notes.md");
+        assert!(hits[0].matched_line.as_deref().unwrap().contains("Xplorar"));
+    }
+
+    #[tokio::test]
+    async fn job_manager_copy_completes() {
+        let src_dir = TempDir::new().unwrap();
+        let dst_dir = TempDir::new().unwrap();
+        let file = src_dir.path().join("sample.bin");
+        fs::write(&file, vec![42u8; 4096]).unwrap();
+
+        let mgr = Arc::new(JobManager::new());
+        let id = mgr.start_transfer(
+            JobKind::Copy,
+            vec![file.to_string_lossy().to_string()],
+            dst_dir.path().to_string_lossy().to_string(),
+            ConflictStrategy::Overwrite,
+            Arc::new(|_| {}),
+        );
+
+        for _ in 0..50 {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let jobs = mgr.list_jobs();
+            if let Some(j) = jobs.iter().find(|j| j.id == id) {
+                if j.status == JobStatus::Completed {
+                    assert!(dst_dir.path().join("sample.bin").exists());
+                    return;
+                }
+            }
+        }
+        panic!("Copy job did not complete in time");
+    }
+
+    #[tokio::test]
+    async fn archive_zip_vfs_roundtrip() {
+        let dir = TempDir::new().unwrap();
+        let src_folder = dir.path().join("docs");
+        fs::create_dir_all(&src_folder).unwrap();
+        fs::write(src_folder.join("readme.txt"), "Hello from archive!").unwrap();
+        fs::write(src_folder.join("extra.txt"), "Delete me").unwrap();
+
+        let zip_path = dir.path().join("bundle.zip");
+        let packed = create_zip_archive(
+            &[src_folder.to_string_lossy().to_string()],
+            &zip_path,
+        )
+        .unwrap();
+        assert_eq!(packed, 2);
+
+        let router = VfsRouter::with_default_providers();
+        let root_entries = router
+            .list_dir(
+                &format!("archive://{}!", zip_path.display()),
+                &ListOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(root_entries.len(), 1);
+        assert_eq!(root_entries[0].name, "docs");
+
+        let inner_uri = format!("archive://{}!docs/readme.txt", zip_path.display());
+        let text = read_text_file(&router, &inner_uri, 1024).await.unwrap();
+        assert_eq!(text.content, "Hello from archive!");
+
+        let chunk = read_hex_chunk(&router, &inner_uri, 0, 5).await.unwrap();
+        assert_eq!(chunk.bytes, b"Hello");
+
+        let removed = delete_from_zip(&zip_path, &["docs/extra.txt".to_string()]).unwrap();
+        assert_eq!(removed, 1);
+
+        let extract_dir = dir.path().join("out");
+        let extracted = extract_archive(&zip_path, None, &extract_dir).unwrap();
+        assert_eq!(extracted, 1);
+        assert!(extract_dir.join("docs/readme.txt").exists());
+        assert!(!extract_dir.join("docs/extra.txt").exists());
+    }
+
+    #[test]
+    fn sqlite_reader_lists_and_pages() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join("test.db");
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+            [],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO users (name) VALUES ('Alice'), ('Bob')", [])
+            .unwrap();
+        drop(conn);
+
+        let tables = list_tables(&db_path).unwrap();
+        assert_eq!(tables.len(), 1);
+        assert_eq!(tables[0].name, "users");
+        assert_eq!(tables[0].row_count, 2);
+
+        let page = query_table_page(&db_path, "users", 10, 0).unwrap();
+        assert_eq!(page.columns, vec!["id", "name"]);
+        assert_eq!(page.rows.len(), 2);
+        assert_eq!(page.rows[0][1], "Alice");
+    }
+
+    #[test]
+    fn srt_subtitle_converts_to_vtt() {
+        let srt = "1\n00:00:01,000 --> 00:00:03,500\nHello world\n";
+        let vtt = srt_to_vtt(srt);
+        assert!(vtt.starts_with("WEBVTT"));
+        assert!(vtt.contains("00:00:01.000 --> 00:00:03.500"));
+    }
+
+    #[tokio::test]
+    async fn disk_map_aggregates_and_sorts_sizes() {
+        let dir = TempDir::new().unwrap();
+        let big_dir = dir.path().join("big");
+        let small_dir = dir.path().join("small");
+        fs::create_dir_all(&big_dir).unwrap();
+        fs::create_dir_all(&small_dir).unwrap();
+        fs::write(big_dir.join("a.bin"), vec![1u8; 4096]).unwrap();
+        fs::write(small_dir.join("b.bin"), vec![2u8; 256]).unwrap();
+
+        let tree = scan_disk_map(dir.path().to_string_lossy().to_string(), 3)
+            .await
+            .unwrap();
+        assert_eq!(tree.size, 4096 + 256);
+        assert_eq!(tree.file_count, 2);
+        assert_eq!(tree.children[0].name, "big");
+        assert_eq!(tree.children[1].name, "small");
+    }
+
+    #[test]
+    fn vault_encrypt_lock_unlock_and_extract() {
+        let dir = TempDir::new().unwrap();
+        let vault_dir = dir.path().join("vault");
+        let secret_file = dir.path().join("secret.txt");
+        fs::write(&secret_file, b"Top secret Linux Xplorar payload").unwrap();
+
+        let vault = VaultService::new(vault_dir.clone());
+        assert!(!vault.status().initialized);
+
+        let st = vault.init("my-strong-pass").unwrap();
+        assert!(st.initialized && st.unlocked);
+
+        let added = vault
+            .add_files(&[secret_file.to_string_lossy().to_string()], false)
+            .unwrap();
+        assert_eq!(added.len(), 1);
+
+        // Ensure ciphertext on disk does not contain plaintext
+        let blob = fs::read(vault_dir.join("blobs").join(format!("{}.enc", added[0].id))).unwrap();
+        assert!(!blob.windows(10).any(|w| w == b"Top secret"));
+
+        vault.lock();
+        assert!(!vault.status().unlocked);
+        assert!(vault.unlock("wrong-password").is_err());
+        assert!(vault.unlock("my-strong-pass").is_ok());
+
+        let out_dir = dir.path().join("restored");
+        let restored = vault.extract_file(&added[0].id, &out_dir).unwrap();
+        assert_eq!(fs::read(restored).unwrap(), b"Top secret Linux Xplorar payload");
+
+        vault.delete_file(&added[0].id).unwrap();
+        assert!(vault.list_entries().unwrap().is_empty());
+    }
+
+    #[test]
+    fn desktop_file_parser_reads_metadata() {
+        let dir = TempDir::new().unwrap();
+        let f = dir.path().join("demo.desktop");
+        fs::write(
+            &f,
+            "[Desktop Entry]\nName=Demo App\nComment=Test app\nExec=/usr/bin/demo %U\nCategories=Utility;Development;\n",
+        )
+        .unwrap();
+        let parsed = parse_desktop_file(&f, false).unwrap();
+        assert_eq!(parsed.name, "Demo App");
+        assert_eq!(parsed.categories, vec!["Utility", "Development"]);
+    }
+
+    #[tokio::test]
+    async fn lan_web_server_lists_and_enforces_pin() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("hello.txt"), "LAN content!").unwrap();
+
+        let mgr = LanServerManager::new();
+        let st = mgr
+            .start(dir.path().to_path_buf(), 0, Some("4321".to_string()))
+            .await
+            .unwrap();
+        assert!(st.running);
+        assert!(st.qr_svg.is_some());
+
+        let base = format!("http://127.0.0.1:{}", st.port);
+        let client = reqwest::Client::new();
+
+        // Wrong PIN rejected
+        let unauth = client.get(format!("{base}/api/list?pin=0000")).send().await.unwrap();
+        assert_eq!(unauth.status().as_u16(), 401);
+
+        // Correct PIN lists files
+        let ok = client.get(format!("{base}/api/list?pin=4321")).send().await.unwrap();
+        assert_eq!(ok.status().as_u16(), 200);
+        let body = ok.text().await.unwrap();
+        assert!(body.contains("hello.txt"));
+
+        // Download works
+        let dl = client
+            .get(format!("{base}/api/download?path=hello.txt&pin=4321"))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert_eq!(dl, "LAN content!");
+
+        let stopped = mgr.stop();
+        assert!(!stopped.running);
+    }
+}

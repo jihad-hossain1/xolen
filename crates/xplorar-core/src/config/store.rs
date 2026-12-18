@@ -1,0 +1,98 @@
+use std::fs;
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::XplorarResult;
+use crate::vfs::{SortField, SortOrder};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FavoriteItem {
+    pub label: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AppConfig {
+    pub favorites: Vec<FavoriteItem>,
+    pub hidden_paths: Vec<String>,
+    pub show_hidden: bool,
+    pub folders_first: bool,
+    pub sort_field: SortField,
+    pub sort_order: SortOrder,
+    pub root_mode: bool,
+    pub toolbar_buttons: Vec<String>,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        let mut favorites = Vec::new();
+        if let Some(home) = dirs::home_dir() {
+            favorites.push(FavoriteItem {
+                label: "Home".to_string(),
+                path: home.to_string_lossy().to_string(),
+            });
+            for (label, sub) in [
+                ("Desktop", "Desktop"),
+                ("Documents", "Documents"),
+                ("Downloads", "Downloads"),
+                ("Pictures", "Pictures"),
+            ] {
+                let p = home.join(sub);
+                if p.exists() {
+                    favorites.push(FavoriteItem {
+                        label: label.to_string(),
+                        path: p.to_string_lossy().to_string(),
+                    });
+                }
+            }
+        }
+        Self {
+            favorites,
+            hidden_paths: Vec::new(),
+            show_hidden: false,
+            folders_first: true,
+            sort_field: SortField::Name,
+            sort_order: SortOrder::Asc,
+            root_mode: false,
+            toolbar_buttons: vec![
+                "copy".to_string(),
+                "move".to_string(),
+                "new_folder".to_string(),
+                "rename".to_string(),
+                "batch_rename".to_string(),
+                "delete".to_string(),
+                "search".to_string(),
+                "swap".to_string(),
+                "refresh".to_string(),
+            ],
+        }
+    }
+}
+
+pub fn config_file_path() -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .join("linux-xplorar")
+        .join("config.json")
+}
+
+pub fn load_config() -> AppConfig {
+    let path = config_file_path();
+    if let Ok(raw) = fs::read_to_string(path) {
+        if let Ok(cfg) = serde_json::from_str::<AppConfig>(&raw) {
+            return cfg;
+        }
+    }
+    AppConfig::default()
+}
+
+pub fn save_config(cfg: &AppConfig) -> XplorarResult<()> {
+    let path = config_file_path();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(cfg)?;
+    fs::write(path, json)?;
+    Ok(())
+}

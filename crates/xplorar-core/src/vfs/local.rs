@@ -1,0 +1,449 @@
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::fs::{self, Metadata};
+use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::UNIX_EPOCH;
+
+use async_trait::async_trait;
+use serde::{Deserialize, Serialize};
+
+use crate::error::{XplorarError, XplorarResult};
+use crate::vfs::{
+    EntryKind, ListOptions, SortField, SortOrder, VfsCapabilities, VfsEntry, VfsProvider, VfsUri,
+};
+
+const ARCHIVE_EXTENSIONS: &[&str] = &[
+    "zip", "jar", "apk", "tar", "gz", "tgz", "xz", "bz2", "7z", "rar", "deb", "rpm",
+];
+
+pub struct LocalFsProvider;
+
+impl LocalFsProvider {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for LocalFsProvider {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn metadata_to_entry(path: &Path, symlink_meta: &Metadata) -> VfsEntry {
+    let is_symlink = symlink_meta.file_type().is_symlink();
+    let symlink_target = if is_symlink {
+        fs::read_link(path)
+            .ok()
+            .map(|p| p.to_string_lossy().to_string())
+    } else {
+        None
+    };
+
+    let target_meta = if is_symlink {
+        fs::metadata(path).ok()
+    } else {
+        None
+    };
+    let effective_meta = target_meta.as_ref().unwrap_or(symlink_meta);
+
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.to_string_lossy().to_string());
+
+    let extension = if effective_meta.is_dir() {
+        None
+    } else {
+        path.extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+    };
+
+    let kind = if effective_meta.is_dir() {
+        EntryKind::Directory
+    } else if effective_meta.is_file() {
+        if let Some(ext) = &extension {
+            if ARCHIVE_EXTENSIONS.contains(&ext.as_str()) {
+                EntryKind::Archive
+            } else {
+                EntryKind::File
+            }
+        } else {
+            EntryKind::File
+        }
+    } else if is_symlink {
+        EntryKind::Symlink
+    } else {
+        EntryKind::Other
+    };
+
+    let modified_ms = effective_meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as i64);
+
+    let mode = effective_meta.permissions().mode();
+    let permissions_octal = Some(format!("{:04o}", mode & 0o7777));
+    let is_readonly = effective_meta.permissions().readonly();
+    let is_hidden = name.starts_with('.');
+    let path_str = path.to_string_lossy().to_string();
+
+    VfsEntry {
+        uri: format!("file://{}", path_str),
+        path: path_str,
+        name,
+        kind,
+        size: if effective_meta.is_dir() {
+            0
+        } else {
+            effective_meta.len()
+        },
+        modified_ms,
+        is_hidden,
+        is_readonly,
+        is_symlink,
+        symlink_target,
+        permissions_octal,
+        extension,
+        has_children_hint: matches!(kind, EntryKind::Directory | EntryKind::Archive),
+    }
+}
+
+pub fn sort_entries(entries: &mut [VfsEntry], opts: &ListOptions) {
+    entries.sort_by(|a, b| {
+        if opts.folders_first {
+            let a_dir = matches!(a.kind, EntryKind::Directory);
+            let b_dir = matches!(b.kind, EntryKind::Directory);
+            if a_dir != b_dir {
+                return if a_dir {
+                    Ordering::Less
+                } else {
+                    Ordering::Greater
+                };
+            }
+        }
+
+        let ord = match opts.sort_field {
+            SortField::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
+            SortField::Size => a.size.cmp(&b.size),
+            SortField::Modified => a.modified_ms.cmp(&b.modified_ms),
+            SortField::Extension => a
+                .extension
+                .as_deref()
+                .unwrap_or("")
+                .cmp(b.extension.as_deref().unwrap_or("")),
+        };
+
+        let ord = if ord == Ordering::Equal {
+            a.name.to_lowercase().cmp(&b.name.to_lowercase())
+        } else {
+            ord
+        };
+
+        match opts.sort_order {
+            SortOrder::Asc => ord,
+            SortOrder::Desc => ord.reverse(),
+        }
+    });
+}
+
+#[async_trait]
+impl VfsProvider for LocalFsProvider {
+    fn scheme(&self) -> &'static str {
+        "file"
+    }
+
+    fn capabilities(&self) -> VfsCapabilities {
+        VfsCapabilities {
+            read: true,
+            write: true,
+            rename: true,
+            delete: true,
+            trash: true,
+            chmod: true,
+        }
+    }
+
+    async fn list_dir(&self, uri: &VfsUri, opts: &ListOptions) -> XplorarResult<Vec<VfsEntry>> {
+        let dir_path = uri.as_local_path()?;
+        let opts = opts.clone();
+
+        tokio::task::spawn_blocking(move || {
+            let hidden_set: HashSet<String> = opts.hidden_paths.iter().cloned().collect();
+            let read_dir = fs::read_dir(&dir_path).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::PermissionDenied {
+                    XplorarError::PermissionDenied(dir_path.to_string_lossy().to_string())
+                } else if e.kind() == std::io::ErrorKind::NotFound {
+                    XplorarError::NotFound(dir_path.to_string_lossy().to_string())
+                } else {
+                    XplorarError::Io(e)
+                }
+            })?;
+
+            let mut entries = Vec::new();
+            for item in read_dir.flatten() {
+                let path = item.path();
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                let entry = metadata_to_entry(&path, &meta);
+                let is_user_hidden = hidden_set.contains(&entry.path);
+                if !opts.show_hidden && (entry.is_hidden || is_user_hidden) {
+                    continue;
+                }
+                entries.push(entry);
+            }
+
+            sort_entries(&mut entries, &opts);
+            Ok(entries)
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn stat(&self, uri: &VfsUri) -> XplorarResult<VfsEntry> {
+        let path = uri.as_local_path()?;
+        tokio::task::spawn_blocking(move || {
+            let meta = fs::symlink_metadata(&path)?;
+            Ok(metadata_to_entry(&path, &meta))
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn read_range(&self, uri: &VfsUri, offset: u64, len: usize) -> XplorarResult<Vec<u8>> {
+        let path = uri.as_local_path()?;
+        tokio::task::spawn_blocking(move || {
+            let mut file = fs::File::open(&path)?;
+            file.seek(SeekFrom::Start(offset))?;
+            let mut buf = vec![0u8; len];
+            let read_bytes = file.read(&mut buf)?;
+            buf.truncate(read_bytes);
+            Ok(buf)
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn create_dir(&self, uri: &VfsUri) -> XplorarResult<()> {
+        let path = uri.as_local_path()?;
+        tokio::task::spawn_blocking(move || {
+            if path.exists() {
+                return Err(XplorarError::AlreadyExists(
+                    path.to_string_lossy().to_string(),
+                ));
+            }
+            fs::create_dir_all(&path)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn create_file(&self, uri: &VfsUri) -> XplorarResult<()> {
+        let path = uri.as_local_path()?;
+        tokio::task::spawn_blocking(move || {
+            if path.exists() {
+                return Err(XplorarError::AlreadyExists(
+                    path.to_string_lossy().to_string(),
+                ));
+            }
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent)?;
+            }
+            fs::File::create(&path)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn rename(&self, from: &VfsUri, to: &VfsUri) -> XplorarResult<()> {
+        let from_path = from.as_local_path()?;
+        let to_path = to.as_local_path()?;
+        tokio::task::spawn_blocking(move || {
+            if !from_path.exists() {
+                return Err(XplorarError::NotFound(
+                    from_path.to_string_lossy().to_string(),
+                ));
+            }
+            if to_path.exists() {
+                return Err(XplorarError::AlreadyExists(
+                    to_path.to_string_lossy().to_string(),
+                ));
+            }
+            fs::rename(&from_path, &to_path)?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn delete(&self, uri: &VfsUri, permanent: bool) -> XplorarResult<()> {
+        let path = uri.as_local_path()?;
+        tokio::task::spawn_blocking(move || {
+            if !path.exists() && fs::symlink_metadata(&path).is_err() {
+                return Err(XplorarError::NotFound(path.to_string_lossy().to_string()));
+            }
+            if permanent {
+                let meta = fs::symlink_metadata(&path)?;
+                if meta.is_dir() {
+                    fs::remove_dir_all(&path)?;
+                } else {
+                    fs::remove_file(&path)?;
+                }
+            } else {
+                trash::delete(&path).map_err(|e| XplorarError::Trash(e.to_string()))?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+}
+
+pub fn set_permissions(path: &Path, octal_mode: u32) -> XplorarResult<()> {
+    let perms = fs::Permissions::from_mode(octal_mode);
+    fs::set_permissions(path, perms)?;
+    Ok(())
+}
+
+pub fn open_with_system_app(path: &Path) -> XplorarResult<()> {
+    Command::new("xdg-open")
+        .arg(path)
+        .spawn()
+        .map_err(|e| XplorarError::CommandFailed(format!("Failed to launch xdg-open: {e}")))?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MimeHandlerInfo {
+    pub mime_type: String,
+    pub default_desktop_file: Option<String>,
+}
+
+pub fn query_default_app(path: &Path) -> XplorarResult<MimeHandlerInfo> {
+    let mime_out = Command::new("xdg-mime")
+        .args(["query", "filetype"])
+        .arg(path)
+        .output()
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+
+    let mime_type = String::from_utf8_lossy(&mime_out.stdout).trim().to_string();
+    if mime_type.is_empty() {
+        return Ok(MimeHandlerInfo {
+            mime_type: "application/octet-stream".to_string(),
+            default_desktop_file: None,
+        });
+    }
+
+    let app_out = Command::new("xdg-mime")
+        .args(["query", "default", &mime_type])
+        .output()
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+
+    let desktop = String::from_utf8_lossy(&app_out.stdout).trim().to_string();
+    Ok(MimeHandlerInfo {
+        mime_type,
+        default_desktop_file: if desktop.is_empty() {
+            None
+        } else {
+            Some(desktop)
+        },
+    })
+}
+
+pub fn clear_default_app_handler(mime_type: &str) -> XplorarResult<bool> {
+    let Some(config_dir) = dirs::config_dir() else {
+        return Ok(false);
+    };
+    let mimeapps = config_dir.join("mimeapps.list");
+    if !mimeapps.exists() {
+        return Ok(false);
+    }
+
+    let content = fs::read_to_string(&mimeapps)?;
+    let prefix = format!("{mime_type}=");
+    let mut removed = false;
+    let filtered: Vec<&str> = content
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim();
+            if trimmed.starts_with(&prefix) {
+                removed = true;
+                false
+            } else {
+                true
+            }
+        })
+        .collect();
+
+    if removed {
+        fs::write(&mimeapps, format!("{}\n", filtered.join("\n")))?;
+    }
+    Ok(removed)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrashEntry {
+    pub id: String,
+    pub name: String,
+    pub original_parent: String,
+    pub original_path: String,
+    pub deleted_at_secs: i64,
+}
+
+pub fn list_trash_entries() -> XplorarResult<Vec<TrashEntry>> {
+    let items =
+        trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+    let mut result: Vec<TrashEntry> = items
+        .into_iter()
+        .map(|item| {
+            let orig_path = item.original_path();
+            TrashEntry {
+                id: item.id.to_string_lossy().to_string(),
+                name: item.name.to_string_lossy().to_string(),
+                original_parent: item.original_parent.to_string_lossy().to_string(),
+                original_path: orig_path.to_string_lossy().to_string(),
+                deleted_at_secs: item.time_deleted,
+            }
+        })
+        .collect();
+    result.sort_by(|a, b| b.deleted_at_secs.cmp(&a.deleted_at_secs));
+    Ok(result)
+}
+
+pub fn restore_trash_entries(ids: &[String]) -> XplorarResult<usize> {
+    let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
+    let items =
+        trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+    let to_restore: Vec<_> = items
+        .into_iter()
+        .filter(|item| id_set.contains(item.id.to_string_lossy().as_ref()))
+        .collect();
+    let count = to_restore.len();
+    trash::os_limited::restore_all(to_restore)
+        .map_err(|e| XplorarError::Trash(e.to_string()))?;
+    Ok(count)
+}
+
+pub fn purge_trash_entries(ids: &[String]) -> XplorarResult<usize> {
+    let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
+    let items =
+        trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+    let to_purge: Vec<_> = items
+        .into_iter()
+        .filter(|item| id_set.contains(item.id.to_string_lossy().as_ref()))
+        .collect();
+    let count = to_purge.len();
+    trash::os_limited::purge_all(to_purge).map_err(|e| XplorarError::Trash(e.to_string()))?;
+    Ok(count)
+}
+
+pub fn home_dir_path() -> PathBuf {
+    dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
+}

@@ -1,0 +1,263 @@
+export type EntryKind = "directory" | "file" | "symlink" | "archive" | "other";
+
+export interface VfsEntry {
+  uri: string;
+  path: string;
+  name: string;
+  kind: EntryKind;
+  size: number;
+  modified_ms: number | null;
+  is_hidden: boolean;
+  is_readonly: boolean;
+  is_symlink: boolean;
+  symlink_target: string | null;
+  permissions_octal: string | null;
+  extension: string | null;
+  has_children_hint: boolean;
+}
+
+export type SortField = "name" | "size" | "modified" | "extension";
+export type SortOrder = "asc" | "desc";
+
+export interface ListOptions {
+  show_hidden: boolean;
+  hidden_paths: string[];
+  sort_field: SortField;
+  sort_order: SortOrder;
+  folders_first: boolean;
+}
+
+export interface DriveInfo {
+  name: string;
+  label: string;
+  device_path: string;
+  mount_point: string;
+  fs_type: string | null;
+  total_bytes: number;
+  is_removable: boolean;
+}
+
+export interface TrashEntry {
+  id: string;
+  name: string;
+  original_parent: string;
+  original_path: string;
+  deleted_at_secs: number;
+}
+
+export interface MimeHandlerInfo {
+  mime_type: string;
+  default_desktop_file: string | null;
+}
+
+export type JobKind = "copy" | "move" | "delete";
+export type JobStatus = "running" | "completed" | "cancelled" | "failed";
+export type ConflictStrategy = "rename" | "overwrite" | "skip";
+
+export interface JobProgress {
+  id: string;
+  kind: JobKind;
+  status: JobStatus;
+  current_item: string;
+  items_done: number;
+  items_total: number;
+  bytes_done: number;
+  bytes_total: number;
+  error: string | null;
+}
+
+export type CaseTransform = "none" | "lowercase" | "uppercase" | "title_case";
+
+export interface BatchRenameRule {
+  find: string;
+  replace: string;
+  use_regex: boolean;
+  case_sensitive: boolean;
+  prefix: string;
+  suffix: string;
+  add_counter: boolean;
+  counter_start: number;
+  counter_step: number;
+  counter_padding: number;
+  case_transform: CaseTransform;
+  new_extension: string | null;
+}
+
+export interface BatchRenamePreviewItem {
+  source_path: string;
+  old_name: string;
+  new_name: string;
+  target_path: string;
+  conflict: string | null;
+  unchanged: boolean;
+}
+
+export interface SearchQuery {
+  root_path: string;
+  name_pattern: string;
+  use_regex: boolean;
+  case_sensitive: boolean;
+  content_query: string | null;
+  min_size: number | null;
+  max_size: number | null;
+  include_hidden: boolean;
+  search_in_archives?: boolean;
+  max_results: number | null;
+}
+
+export interface SearchHit {
+  entry: VfsEntry;
+  matched_line: string | null;
+}
+
+export interface FavoriteItem {
+  label: string;
+  path: string;
+}
+
+export interface AppConfig {
+  favorites: FavoriteItem[];
+  hidden_paths: string[];
+  show_hidden: boolean;
+  folders_first: boolean;
+  sort_field: SortField;
+  sort_order: SortOrder;
+  root_mode: boolean;
+  toolbar_buttons: string[];
+}
+
+export type PaneId = "left" | "right";
+
+export interface TextFileContent {
+  content: string;
+  total_size: number;
+  truncated: boolean;
+}
+
+export interface HexChunk {
+  offset: number;
+  total_size: number;
+  bytes: number[];
+}
+
+export interface SqliteTableInfo {
+  name: string;
+  kind: string;
+  row_count: number;
+  sql: string | null;
+}
+
+export interface SqlitePageResult {
+  table: string;
+  columns: string[];
+  rows: string[][];
+  total_rows: number;
+  offset: number;
+  limit: number;
+}
+
+export type ViewerKind = "image" | "text" | "hex" | "sqlite" | "pdf" | "audio" | "video";
+
+export interface DiskNode {
+  name: string;
+  path: string;
+  size: number;
+  is_dir: boolean;
+  file_count: number;
+  children: DiskNode[];
+}
+
+export interface VaultEntry {
+  id: string;
+  name: string;
+  original_path: string;
+  size: number;
+  added_at_ms: number;
+}
+
+export interface VaultStatus {
+  initialized: boolean;
+  unlocked: boolean;
+  item_count: number;
+  vault_dir: string;
+}
+
+export type AppSource = "desktop" | "flatpak" | "app_image" | "system_package";
+
+export interface LinuxAppInfo {
+  id: string;
+  name: string;
+  comment: string | null;
+  source: AppSource;
+  exec: string | null;
+  path: string | null;
+  version: string | null;
+  categories: string[];
+  is_system: boolean;
+}
+
+export interface GitCommitInfo {
+  hash: string;
+  short_hash: string;
+  author: string;
+  date: string;
+  message: string;
+}
+
+export interface GitStatusEntry {
+  status: string;
+  path: string;
+}
+
+export interface GitRepoSummary {
+  repo_root: string;
+  branch: string;
+  branches: string[];
+  remote_url: string | null;
+  status: GitStatusEntry[];
+  commits: GitCommitInfo[];
+}
+
+export interface LanServerStatus {
+  running: boolean;
+  url: string | null;
+  port: number;
+  root_dir: string | null;
+  pin_protected: boolean;
+  qr_svg: string | null;
+}
+
+export type RemoteProtocol = "ftp" | "sftp" | "webdav" | "smb" | "cloud_rclone";
+
+export interface RemoteProfile {
+  id: string;
+  name: string;
+  protocol: RemoteProtocol;
+  host: string;
+  port: number | null;
+  username: string | null;
+  password: string | null;
+  base_path: string;
+}
+
+export interface RemoteEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+}
+
+export interface DlnaDevice {
+  location: string;
+  server: string;
+  usn: string;
+}
+
+export interface SshExecResult {
+  stdout: string;
+  stderr: string;
+  exit_code: number;
+}
+
+
+

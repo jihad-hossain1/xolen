@@ -1,0 +1,214 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  AppConfig,
+  BatchRenamePreviewItem,
+  BatchRenameRule,
+  ConflictStrategy,
+  DiskNode,
+  DlnaDevice,
+  DriveInfo,
+  GitRepoSummary,
+  HexChunk,
+  JobKind,
+  JobProgress,
+  LanServerStatus,
+  LinuxAppInfo,
+  ListOptions,
+  MimeHandlerInfo,
+  RemoteEntry,
+  RemoteProfile,
+  SearchHit,
+  SearchQuery,
+  SqlitePageResult,
+  SqliteTableInfo,
+  SshExecResult,
+  TextFileContent,
+  TrashEntry,
+  VaultEntry,
+  VaultStatus,
+  VfsEntry,
+} from "../types/vfs";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export const ipc = {
+  getHomeDir: () => invoke<string>("get_home_dir"),
+
+  listDir: (uri: string, options: ListOptions) =>
+    invoke<VfsEntry[]>("vfs_list_dir", { uri, options }),
+
+  stat: (uri: string) => invoke<VfsEntry>("vfs_stat", { uri }),
+
+  createDir: (uri: string, useRoot = false) =>
+    invoke<void>("vfs_create_dir", { uri, useRoot }),
+
+  createFile: (uri: string) => invoke<void>("vfs_create_file", { uri }),
+
+  rename: (fromUri: string, toUri: string, useRoot = false) =>
+    invoke<void>("vfs_rename", { fromUri, toUri, useRoot }),
+
+  deleteItems: (uris: string[], permanent: boolean, useRoot = false) =>
+    invoke<void>("vfs_delete", { uris, permanent, useRoot }),
+
+  setPermissions: (path: string, octalMode: string, useRoot = false) =>
+    invoke<void>("vfs_set_permissions", { path, octalMode, useRoot }),
+
+  openSystem: (path: string) => invoke<void>("vfs_open_system", { path }),
+
+  queryMime: (path: string) => invoke<MimeHandlerInfo>("vfs_query_mime", { path }),
+
+  clearDefaultApp: (mimeType: string) =>
+    invoke<boolean>("vfs_clear_default_app", { mimeType }),
+
+  listDrives: () => invoke<DriveInfo[]>("list_system_drives"),
+
+  unmountDrive: (devicePath: string) =>
+    invoke<void>("unmount_system_drive", { devicePath }),
+
+  trashList: () => invoke<TrashEntry[]>("trash_list"),
+
+  trashRestore: (ids: string[]) => invoke<number>("trash_restore", { ids }),
+
+  trashPurge: (ids: string[]) => invoke<number>("trash_purge", { ids }),
+
+  startTransfer: (
+    kind: JobKind,
+    sources: string[],
+    destinationDir: string,
+    conflict: ConflictStrategy = "rename",
+    useRoot = false,
+  ) =>
+    invoke<string>("job_start_transfer", {
+      kind,
+      sources,
+      destinationDir,
+      conflict,
+      useRoot,
+    }),
+
+  listJobs: () => invoke<JobProgress[]>("job_list"),
+
+  cancelJob: (id: string) => invoke<boolean>("job_cancel", { id }),
+
+  clearFinishedJobs: () => invoke<void>("job_clear_finished"),
+
+  batchRenamePreview: (paths: string[], rule: BatchRenameRule) =>
+    invoke<BatchRenamePreviewItem[]>("tool_batch_rename_preview", { paths, rule }),
+
+  batchRenameApply: (paths: string[], rule: BatchRenameRule) =>
+    invoke<number>("tool_batch_rename_apply", { paths, rule }),
+
+  search: (query: SearchQuery) => invoke<SearchHit[]>("tool_search", { query }),
+
+  loadConfig: () => invoke<AppConfig>("config_load"),
+
+  saveConfig: (config: AppConfig) => invoke<void>("config_save", { config }),
+
+  onJobProgress: (cb: (progress: JobProgress) => void): Promise<UnlistenFn> => {
+    if (!isTauriRuntime()) {
+      return Promise.resolve(() => {});
+    }
+    return listen<JobProgress>("job:progress", (event) => cb(event.payload));
+  },
+
+  // --- Phase 2: Archives & Built-in Viewers ---
+  assetUrl: (localPath: string) =>
+    isTauriRuntime() ? convertFileSrc(localPath) : localPath,
+
+  archiveCreateZip: (sources: string[], outputZip: string) =>
+    invoke<number>("archive_create_zip", { sources, outputZip }),
+
+  archiveExtract: (archivePath: string, internalPrefix: string | null, destDir: string) =>
+    invoke<number>("archive_extract", { archivePath, internalPrefix, destDir }),
+
+  archiveDeleteZipEntries: (archivePath: string, internalPaths: string[]) =>
+    invoke<number>("archive_delete_zip_entries", { archivePath, internalPaths }),
+
+  readText: (uri: string, maxBytes?: number) =>
+    invoke<TextFileContent>("viewer_read_text", { uri, maxBytes }),
+
+  writeText: (path: string, content: string) =>
+    invoke<void>("viewer_write_text", { path, content }),
+
+  readHexChunk: (uri: string, offset: number, length: number) =>
+    invoke<HexChunk>("viewer_read_hex_chunk", { uri, offset, length }),
+
+  readBase64: (uri: string, maxBytes?: number) =>
+    invoke<string>("viewer_read_base64", { uri, maxBytes }),
+
+  loadSubtitleVtt: (path: string) =>
+    invoke<string>("viewer_load_subtitle_vtt", { path }),
+
+  sqliteTables: (path: string) =>
+    invoke<SqliteTableInfo[]>("viewer_sqlite_tables", { path }),
+
+  sqlitePage: (path: string, table: string, limit: number, offset: number) =>
+    invoke<SqlitePageResult>("viewer_sqlite_page", { path, table, limit, offset }),
+
+  getThumbnail: (path: string, maxDim = 64) =>
+    invoke<string>("viewer_get_thumbnail", { path, maxDim }),
+
+  // --- Phase 3: Disk Map, Vault, App Manager, Git ---
+  diskMap: (rootPath: string, maxDepth = 4) =>
+    invoke<DiskNode>("tool_disk_map", { rootPath, maxDepth }),
+
+  vaultStatus: () => invoke<VaultStatus>("vault_status"),
+
+  vaultInit: (password: string) => invoke<VaultStatus>("vault_init", { password }),
+
+  vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
+
+  vaultLock: () => invoke<VaultStatus>("vault_lock"),
+
+  vaultList: () => invoke<VaultEntry[]>("vault_list"),
+
+  vaultAddFiles: (paths: string[], deleteOriginals = false) =>
+    invoke<VaultEntry[]>("vault_add_files", { paths, deleteOriginals }),
+
+  vaultExtractFile: (id: string, destDir: string) =>
+    invoke<string>("vault_extract_file", { id, destDir }),
+
+  vaultDeleteFile: (id: string) => invoke<void>("vault_delete_file", { id }),
+
+  appsList: (includeSystem: boolean) =>
+    invoke<LinuxAppInfo[]>("apps_list", { includeSystem }),
+
+  appsLaunch: (app: LinuxAppInfo) => invoke<void>("apps_launch", { app }),
+
+  appsUninstallFlatpak: (appId: string) =>
+    invoke<void>("apps_uninstall_flatpak", { appId }),
+
+  gitInspect: (path: string) => invoke<GitRepoSummary>("git_inspect", { path }),
+
+  gitCommitDiff: (repoRoot: string, commitHash: string) =>
+    invoke<string>("git_commit_diff_cmd", { repoRoot, commitHash }),
+
+  // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH ---
+  lanServerStatus: () => invoke<LanServerStatus>("lan_server_status"),
+
+  lanServerStart: (rootDir: string, port: number, pin: string | null) =>
+    invoke<LanServerStatus>("lan_server_start", { rootDir, port, pin }),
+
+  lanServerStop: () => invoke<LanServerStatus>("lan_server_stop"),
+
+  remoteProfilesLoad: () => invoke<RemoteProfile[]>("remote_profiles_load"),
+
+  remoteProfilesSave: (profiles: RemoteProfile[]) =>
+    invoke<void>("remote_profiles_save", { profiles }),
+
+  remoteBrowse: (profile: RemoteProfile, subPath: string) =>
+    invoke<RemoteEntry[]>("remote_browse", { profile, subPath }),
+
+  remoteDownloadFile: (profile: RemoteProfile, remotePath: string, localDestDir: string) =>
+    invoke<string>("remote_download_file", { profile, remotePath, localDestDir }),
+
+  dlnaDiscover: () => invoke<DlnaDevice[]>("dlna_discover"),
+
+  cloudListRcloneRemotes: () => invoke<string[]>("cloud_list_rclone_remotes"),
+
+  sshExec: (host: string, port: number | null, username: string | null, command: string) =>
+    invoke<SshExecResult>("ssh_exec_command", { host, port, username, command }),
+};

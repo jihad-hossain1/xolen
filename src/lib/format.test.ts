@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { formatBytes, joinPath, parentPath } from "./format";
+
+describe("format utilities", () => {
+  it("formats byte sizes cleanly", () => {
+    expect(formatBytes(0)).toBe("0 B");
+    expect(formatBytes(512)).toBe("512 B");
+    expect(formatBytes(1024)).toBe("1.0 KB");
+    expect(formatBytes(1024 * 1024 * 2.5)).toBe("2.5 MB");
+  });
+
+  it("resolves parent and joined POSIX paths", () => {
+    expect(parentPath("/home/user/docs")).toBe("/home/user");
+    expect(parentPath("/home")).toBe("/");
+    expect(parentPath("/")).toBe("/");
+    expect(joinPath("/", "etc")).toBe("/etc");
+    expect(joinPath("/home/user/", "notes.md")).toBe("/home/user/notes.md");
+  });
+});

@@ -1,0 +1,630 @@
+use std::collections::{BTreeMap, HashSet};
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+use async_trait::async_trait;
+use flate2::read::GzDecoder;
+use walkdir::WalkDir;
+use zip::write::SimpleFileOptions;
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
+
+use crate::error::{XplorarError, XplorarResult};
+use crate::vfs::local::sort_entries;
+use crate::vfs::{EntryKind, ListOptions, VfsCapabilities, VfsEntry, VfsProvider, VfsUri};
+
+pub struct ArchiveVfsProvider;
+
+impl ArchiveVfsProvider {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for ArchiveVfsProvider {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveFormat {
+    Zip,
+    Tar,
+    TarGz,
+    SevenZ,
+}
+
+pub fn detect_archive_format(path: &Path) -> Option<ArchiveFormat> {
+    let lower = path.to_string_lossy().to_lowercase();
+    if lower.ends_with(".tar.gz") || lower.ends_with(".tgz") {
+        Some(ArchiveFormat::TarGz)
+    } else if lower.ends_with(".tar") {
+        Some(ArchiveFormat::Tar)
+    } else if lower.ends_with(".7z") {
+        Some(ArchiveFormat::SevenZ)
+    } else if lower.ends_with(".zip")
+        || lower.ends_with(".apk")
+        || lower.ends_with(".jar")
+        || lower.ends_with(".epub")
+    {
+        Some(ArchiveFormat::Zip)
+    } else {
+        None
+    }
+}
+
+/// Splits `archive:///path/to/file.zip!inner/dir` into (`PathBuf("/path/to/file.zip")`, `"inner/dir"`).
+pub fn parse_archive_uri_path(raw_path: &str) -> XplorarResult<(PathBuf, String)> {
+    if let Some((archive_part, inner)) = raw_path.split_once('!') {
+        let normalized_inner = inner.trim_matches('/').to_string();
+        Ok((PathBuf::from(archive_part), normalized_inner))
+    } else {
+        Ok((PathBuf::from(raw_path), String::new()))
+    }
+}
+
+#[derive(Debug, Clone)]
+struct RawArchiveItem {
+    full_path: String,
+    size: u64,
+    is_dir: bool,
+}
+
+fn read_archive_index(archive_path: &Path) -> XplorarResult<Vec<RawArchiveItem>> {
+    let fmt = detect_archive_format(archive_path)
+        .ok_or_else(|| XplorarError::InvalidArgument(format!("Unsupported archive: {}", archive_path.display())))?;
+
+    match fmt {
+        ArchiveFormat::Zip => {
+            let file = File::open(archive_path)?;
+            let mut archive = ZipArchive::new(file)
+                .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+            let mut items = Vec::with_capacity(archive.len());
+            for i in 0..archive.len() {
+                if let Ok(entry) = archive.by_index(i) {
+                    let clean = entry.name().trim_matches('/').to_string();
+                    if clean.is_empty() {
+                        continue;
+                    }
+                    items.push(RawArchiveItem {
+                        full_path: clean,
+                        size: entry.size(),
+                        is_dir: entry.is_dir(),
+                    });
+                }
+            }
+            Ok(items)
+        }
+        ArchiveFormat::Tar => {
+            let file = File::open(archive_path)?;
+            let mut archive = tar::Archive::new(file);
+            collect_tar_items(&mut archive)
+        }
+        ArchiveFormat::TarGz => {
+            let file = File::open(archive_path)?;
+            let dec = GzDecoder::new(file);
+            let mut archive = tar::Archive::new(dec);
+            collect_tar_items(&mut archive)
+        }
+        ArchiveFormat::SevenZ => {
+            let file = File::open(archive_path)?;
+            let len = file.metadata()?.len();
+            let reader = sevenz_rust::SevenZReader::new(file, len, sevenz_rust::Password::empty())
+                .map_err(|e| XplorarError::CommandFailed(format!("Invalid 7z: {e}")))?;
+            let items = reader
+                .archive()
+                .files
+                .iter()
+                .filter_map(|f| {
+                    let clean = f.name().trim_matches('/').to_string();
+                    if clean.is_empty() {
+                        None
+                    } else {
+                        Some(RawArchiveItem {
+                            full_path: clean,
+                            size: f.size(),
+                            is_dir: f.is_directory(),
+                        })
+                    }
+                })
+                .collect();
+            Ok(items)
+        }
+    }
+}
+
+fn collect_tar_items<R: Read>(archive: &mut tar::Archive<R>) -> XplorarResult<Vec<RawArchiveItem>> {
+    let mut items = Vec::new();
+    for entry_res in archive.entries()? {
+        let Ok(entry) = entry_res else { continue };
+        let Ok(path) = entry.path() else { continue };
+        let clean = path.to_string_lossy().trim_matches('/').to_string();
+        if clean.is_empty() {
+            continue;
+        }
+        items.push(RawArchiveItem {
+            full_path: clean,
+            size: entry.size(),
+            is_dir: entry.header().entry_type().is_dir(),
+        });
+    }
+    Ok(items)
+}
+
+fn build_dir_entries(
+    archive_path: &Path,
+    inner_prefix: &str,
+    items: &[RawArchiveItem],
+    opts: &ListOptions,
+) -> Vec<VfsEntry> {
+    let prefix_with_slash = if inner_prefix.is_empty() {
+        String::new()
+    } else {
+        format!("{inner_prefix}/")
+    };
+
+    let mut children: BTreeMap<String, (bool, u64)> = BTreeMap::new();
+
+    for item in items {
+        let rel = if prefix_with_slash.is_empty() {
+            item.full_path.as_str()
+        } else if let Some(stripped) = item.full_path.strip_prefix(&prefix_with_slash) {
+            stripped
+        } else {
+            continue;
+        };
+
+        if rel.is_empty() {
+            continue;
+        }
+
+        if let Some((first_seg, _rest)) = rel.split_once('/') {
+            children.entry(first_seg.to_string()).or_insert((true, 0));
+        } else {
+            children
+                .entry(rel.to_string())
+                .and_modify(|e| {
+                    if item.is_dir {
+                        e.0 = true;
+                    } else {
+                        e.1 = item.size;
+                    }
+                })
+                .or_insert((item.is_dir, item.size));
+        }
+    }
+
+    let archive_str = archive_path.to_string_lossy();
+    let mut result: Vec<VfsEntry> = children
+        .into_iter()
+        .filter(|(name, _)| opts.show_hidden || !name.starts_with('.'))
+        .map(|(name, (is_dir, size))| {
+            let full_inner = if inner_prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{inner_prefix}/{name}")
+            };
+            let virtual_path = format!("{archive_str}!{full_inner}");
+            let ext = if is_dir {
+                None
+            } else {
+                Path::new(&name)
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_lowercase())
+            };
+            VfsEntry {
+                uri: format!("archive://{virtual_path}"),
+                path: virtual_path,
+                name: name.clone(),
+                kind: if is_dir {
+                    EntryKind::Directory
+                } else {
+                    EntryKind::File
+                },
+                size: if is_dir { 0 } else { size },
+                modified_ms: None,
+                is_hidden: name.starts_with('.'),
+                is_readonly: detect_archive_format(archive_path) != Some(ArchiveFormat::Zip),
+                is_symlink: false,
+                symlink_target: None,
+                permissions_octal: None,
+                extension: ext,
+                has_children_hint: is_dir,
+            }
+        })
+        .collect();
+
+    sort_entries(&mut result, opts);
+    result
+}
+
+pub fn read_archive_entry_bytes(archive_path: &Path, inner_path: &str) -> XplorarResult<Vec<u8>> {
+    let fmt = detect_archive_format(archive_path)
+        .ok_or_else(|| XplorarError::InvalidArgument("Unsupported archive format".to_string()))?;
+
+    match fmt {
+        ArchiveFormat::Zip => {
+            let file = File::open(archive_path)?;
+            let mut archive = ZipArchive::new(file)
+                .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+            let mut entry = archive
+                .by_name(inner_path)
+                .map_err(|_| XplorarError::NotFound(inner_path.to_string()))?;
+            let mut buf = Vec::with_capacity(entry.size() as usize);
+            entry.read_to_end(&mut buf)?;
+            Ok(buf)
+        }
+        ArchiveFormat::Tar => {
+            let file = File::open(archive_path)?;
+            let mut archive = tar::Archive::new(file);
+            read_tar_entry(&mut archive, inner_path)
+        }
+        ArchiveFormat::TarGz => {
+            let file = File::open(archive_path)?;
+            let dec = GzDecoder::new(file);
+            let mut archive = tar::Archive::new(dec);
+            read_tar_entry(&mut archive, inner_path)
+        }
+        ArchiveFormat::SevenZ => {
+            let mut found: Option<Vec<u8>> = None;
+            sevenz_rust::decompress_file_with_extract_fn(
+                archive_path,
+                std::env::temp_dir(),
+                |entry, reader, _dest| {
+                    let clean = entry.name().trim_matches('/');
+                    if clean == inner_path {
+                        let mut buf = Vec::new();
+                        reader.read_to_end(&mut buf)?;
+                        found = Some(buf);
+                    }
+                    Ok(true)
+                },
+            )
+            .map_err(|e| XplorarError::CommandFailed(format!("7z read failed: {e}")))?;
+            found.ok_or_else(|| XplorarError::NotFound(inner_path.to_string()))
+        }
+    }
+}
+
+fn read_tar_entry<R: Read>(archive: &mut tar::Archive<R>, target: &str) -> XplorarResult<Vec<u8>> {
+    for entry_res in archive.entries()? {
+        let mut entry = entry_res?;
+        let path = entry.path()?.to_string_lossy().trim_matches('/').to_string();
+        if path == target {
+            let mut buf = Vec::new();
+            entry.read_to_end(&mut buf)?;
+            return Ok(buf);
+        }
+    }
+    Err(XplorarError::NotFound(target.to_string()))
+}
+
+pub fn create_zip_archive(sources: &[String], output_zip: &Path) -> XplorarResult<usize> {
+    if let Some(parent) = output_zip.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let out_file = File::create(output_zip)?;
+    let mut writer = ZipWriter::new(out_file);
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let mut count = 0usize;
+
+    for raw in sources {
+        let src = Path::new(raw);
+        let base_parent = src.parent().unwrap_or_else(|| Path::new("/"));
+
+        if src.is_dir() {
+            for dent in WalkDir::new(src).into_iter().flatten() {
+                let p = dent.path();
+                let rel = p
+                    .strip_prefix(base_parent)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if rel.is_empty() {
+                    continue;
+                }
+                if dent.file_type().is_dir() {
+                    writer
+                        .add_directory(format!("{rel}/"), options)
+                        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                } else if dent.file_type().is_file() {
+                    writer
+                        .start_file(&rel, options)
+                        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                    let mut f = File::open(p)?;
+                    io::copy(&mut f, &mut writer)?;
+                    count += 1;
+                }
+            }
+        } else if src.is_file() {
+            let name = src
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "file".to_string());
+            writer
+                .start_file(&name, options)
+                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+            let mut f = File::open(src)?;
+            io::copy(&mut f, &mut writer)?;
+            count += 1;
+        }
+    }
+
+    writer
+        .finish()
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+    Ok(count)
+}
+
+pub fn extract_archive(
+    archive_path: &Path,
+    internal_prefix: Option<&str>,
+    dest_dir: &Path,
+) -> XplorarResult<usize> {
+    fs::create_dir_all(dest_dir)?;
+    let fmt = detect_archive_format(archive_path)
+        .ok_or_else(|| XplorarError::InvalidArgument("Unsupported archive format".to_string()))?;
+
+    let prefix = internal_prefix
+        .map(|s| s.trim_matches('/').to_string())
+        .filter(|s| !s.is_empty());
+
+    match fmt {
+        ArchiveFormat::Zip => {
+            let file = File::open(archive_path)?;
+            let mut archive = ZipArchive::new(file)
+                .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+            let mut extracted = 0usize;
+            for i in 0..archive.len() {
+                let mut entry = archive
+                    .by_index(i)
+                    .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                let Some(enclosed) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                    continue;
+                };
+                let rel_str = enclosed.to_string_lossy().trim_matches('/').to_string();
+                let target_rel = if let Some(pref) = &prefix {
+                    if rel_str == *pref {
+                        PathBuf::from(enclosed.file_name().unwrap_or_default())
+                    } else if let Some(rest) = rel_str.strip_prefix(&format!("{pref}/")) {
+                        PathBuf::from(rest)
+                    } else {
+                        continue;
+                    }
+                } else {
+                    enclosed
+                };
+
+                let out_path = dest_dir.join(target_rel);
+                if entry.is_dir() {
+                    fs::create_dir_all(&out_path)?;
+                } else {
+                    if let Some(p) = out_path.parent() {
+                        fs::create_dir_all(p)?;
+                    }
+                    let mut out_file = File::create(&out_path)?;
+                    io::copy(&mut entry, &mut out_file)?;
+                    extracted += 1;
+                }
+            }
+            Ok(extracted)
+        }
+        ArchiveFormat::Tar => {
+            let file = File::open(archive_path)?;
+            let mut archive = tar::Archive::new(file);
+            archive.unpack(dest_dir)?;
+            Ok(1)
+        }
+        ArchiveFormat::TarGz => {
+            let file = File::open(archive_path)?;
+            let dec = GzDecoder::new(file);
+            let mut archive = tar::Archive::new(dec);
+            archive.unpack(dest_dir)?;
+            Ok(1)
+        }
+        ArchiveFormat::SevenZ => {
+            sevenz_rust::decompress_file(archive_path, dest_dir)
+                .map_err(|e| XplorarError::CommandFailed(format!("7z extract failed: {e}")))?;
+            Ok(1)
+        }
+    }
+}
+
+pub fn delete_from_zip(archive_path: &Path, internal_paths: &[String]) -> XplorarResult<usize> {
+    let remove_set: HashSet<String> = internal_paths
+        .iter()
+        .map(|s| s.trim_matches('/').to_string())
+        .collect();
+
+    let tmp_path = archive_path.with_extension(format!("zip.tmp.{}", uuid::Uuid::new_v4()));
+    let mut removed = 0usize;
+
+    {
+        let src_file = File::open(archive_path)?;
+        let mut src = ZipArchive::new(src_file)
+            .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+
+        let dst_file = File::create(&tmp_path)?;
+        let mut dst = ZipWriter::new(dst_file);
+
+        for i in 0..src.len() {
+            let entry = src
+                .by_index(i)
+                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+            let clean = entry.name().trim_matches('/').to_string();
+            let should_remove = remove_set
+                .iter()
+                .any(|rem| clean == *rem || clean.starts_with(&format!("{rem}/")));
+            if should_remove {
+                removed += 1;
+                continue;
+            }
+            dst.raw_copy_file(entry)
+                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+        }
+
+        dst.finish()
+            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+    }
+
+    fs::rename(&tmp_path, archive_path)?;
+    Ok(removed)
+}
+
+pub fn search_inside_archive(
+    archive_path: &Path,
+    needle_lower: &str,
+) -> XplorarResult<Vec<VfsEntry>> {
+    let items = read_archive_index(archive_path)?;
+    let archive_str = archive_path.to_string_lossy();
+    let mut hits = Vec::new();
+    for item in items {
+        let name = item
+            .full_path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&item.full_path)
+            .to_string();
+        if name.to_lowercase().contains(needle_lower) {
+            let vpath = format!("{archive_str}!{}", item.full_path);
+            hits.push(VfsEntry {
+                uri: format!("archive://{vpath}"),
+                path: vpath,
+                name: name.clone(),
+                kind: if item.is_dir {
+                    EntryKind::Directory
+                } else {
+                    EntryKind::File
+                },
+                size: item.size,
+                modified_ms: None,
+                is_hidden: name.starts_with('.'),
+                is_readonly: true,
+                is_symlink: false,
+                symlink_target: None,
+                permissions_octal: None,
+                extension: Path::new(&name)
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_lowercase()),
+                has_children_hint: item.is_dir,
+            });
+        }
+    }
+    Ok(hits)
+}
+
+#[async_trait]
+impl VfsProvider for ArchiveVfsProvider {
+    fn scheme(&self) -> &'static str {
+        "archive"
+    }
+
+    fn capabilities(&self) -> VfsCapabilities {
+        VfsCapabilities {
+            read: true,
+            write: true,
+            rename: false,
+            delete: true,
+            trash: false,
+            chmod: false,
+        }
+    }
+
+    async fn list_dir(&self, uri: &VfsUri, opts: &ListOptions) -> XplorarResult<Vec<VfsEntry>> {
+        let (archive_path, inner_prefix) = parse_archive_uri_path(&uri.path)?;
+        let opts = opts.clone();
+        tokio::task::spawn_blocking(move || {
+            let items = read_archive_index(&archive_path)?;
+            Ok(build_dir_entries(&archive_path, &inner_prefix, &items, &opts))
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn stat(&self, uri: &VfsUri) -> XplorarResult<VfsEntry> {
+        let (archive_path, inner_path) = parse_archive_uri_path(&uri.path)?;
+        tokio::task::spawn_blocking(move || {
+            let items = read_archive_index(&archive_path)?;
+            let found = items
+                .into_iter()
+                .find(|i| i.full_path == inner_path)
+                .ok_or_else(|| XplorarError::NotFound(inner_path.clone()))?;
+            let name = found
+                .full_path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&found.full_path)
+                .to_string();
+            let vpath = format!("{}!{}", archive_path.to_string_lossy(), found.full_path);
+            Ok(VfsEntry {
+                uri: format!("archive://{vpath}"),
+                path: vpath,
+                name: name.clone(),
+                kind: if found.is_dir {
+                    EntryKind::Directory
+                } else {
+                    EntryKind::File
+                },
+                size: found.size,
+                modified_ms: None,
+                is_hidden: name.starts_with('.'),
+                is_readonly: true,
+                is_symlink: false,
+                symlink_target: None,
+                permissions_octal: None,
+                extension: Path::new(&name)
+                    .extension()
+                    .map(|e| e.to_string_lossy().to_lowercase()),
+                has_children_hint: found.is_dir,
+            })
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn read_range(&self, uri: &VfsUri, offset: u64, len: usize) -> XplorarResult<Vec<u8>> {
+        let (archive_path, inner_path) = parse_archive_uri_path(&uri.path)?;
+        tokio::task::spawn_blocking(move || {
+            let data = read_archive_entry_bytes(&archive_path, &inner_path)?;
+            let start = (offset as usize).min(data.len());
+            let end = start.saturating_add(len).min(data.len());
+            Ok(data[start..end].to_vec())
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+
+    async fn create_dir(&self, _uri: &VfsUri) -> XplorarResult<()> {
+        Err(XplorarError::InvalidArgument(
+            "Creating directories directly inside archives is not supported yet".to_string(),
+        ))
+    }
+
+    async fn create_file(&self, _uri: &VfsUri) -> XplorarResult<()> {
+        Err(XplorarError::InvalidArgument(
+            "Creating files directly inside archives is not supported yet".to_string(),
+        ))
+    }
+
+    async fn rename(&self, _from: &VfsUri, _to: &VfsUri) -> XplorarResult<()> {
+        Err(XplorarError::InvalidArgument(
+            "Renaming inside archives is not supported yet".to_string(),
+        ))
+    }
+
+    async fn delete(&self, uri: &VfsUri, _permanent: bool) -> XplorarResult<()> {
+        let (archive_path, inner_path) = parse_archive_uri_path(&uri.path)?;
+        tokio::task::spawn_blocking(move || {
+            if detect_archive_format(&archive_path) != Some(ArchiveFormat::Zip) {
+                return Err(XplorarError::InvalidArgument(
+                    "Deleting entries is only supported for ZIP archives".to_string(),
+                ));
+            }
+            delete_from_zip(&archive_path, &[inner_path])?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    }
+}

@@ -1,0 +1,113 @@
+use std::process::Command;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{XplorarError, XplorarResult};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DriveInfo {
+    pub name: String,
+    pub label: String,
+    pub device_path: String,
+    pub mount_point: String,
+    pub fs_type: Option<String>,
+    pub total_bytes: u64,
+    pub is_removable: bool,
+}
+
+#[derive(Debug, Deserialize)]
+struct LsblkOutput {
+    blockdevices: Vec<LsblkDevice>,
+}
+
+#[derive(Debug, Deserialize)]
+struct LsblkDevice {
+    name: String,
+    label: Option<String>,
+    mountpoint: Option<String>,
+    mountpoints: Option<Vec<Option<String>>>,
+    size: Option<u64>,
+    rm: Option<bool>,
+    fstype: Option<String>,
+    children: Option<Vec<LsblkDevice>>,
+}
+
+fn collect_devices(devs: &[LsblkDevice], parent_rm: bool, out: &mut Vec<DriveInfo>) {
+    for dev in devs {
+        let is_rm = dev.rm.unwrap_or(false) || parent_rm;
+        let mount_point = dev.mountpoint.clone().or_else(|| {
+            dev.mountpoints
+                .as_ref()
+                .and_then(|mps| mps.iter().flatten().next().cloned())
+        });
+
+        if let Some(mp) = mount_point {
+            if !mp.is_empty() && mp != "[SWAP]" && !mp.starts_with("/boot") {
+                let label = dev
+                    .label
+                    .clone()
+                    .filter(|l| !l.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        if mp == "/" {
+                            "Root Filesystem".to_string()
+                        } else {
+                            mp.rsplit('/').next().unwrap_or(&dev.name).to_string()
+                        }
+                    });
+                out.push(DriveInfo {
+                    name: dev.name.clone(),
+                    label,
+                    device_path: format!("/dev/{}", dev.name),
+                    mount_point: mp,
+                    fs_type: dev.fstype.clone(),
+                    total_bytes: dev.size.unwrap_or(0),
+                    is_removable: is_rm,
+                });
+            }
+        }
+
+        if let Some(children) = &dev.children {
+            collect_devices(children, is_rm, out);
+        }
+    }
+}
+
+pub fn list_drives() -> XplorarResult<Vec<DriveInfo>> {
+    let output = Command::new("lsblk")
+        .args(["-J", "-b", "-o", "NAME,LABEL,MOUNTPOINT,MOUNTPOINTS,SIZE,RM,FSTYPE"])
+        .output();
+
+    if let Ok(out) = output {
+        if out.status.success() {
+            if let Ok(parsed) = serde_json::from_slice::<LsblkOutput>(&out.stdout) {
+                let mut drives = Vec::new();
+                collect_devices(&parsed.blockdevices, false, &mut drives);
+                return Ok(drives);
+            }
+        }
+    }
+
+    // Fallback: minimal root entry
+    Ok(vec![DriveInfo {
+        name: "root".to_string(),
+        label: "Root Filesystem".to_string(),
+        device_path: "/".to_string(),
+        mount_point: "/".to_string(),
+        fs_type: None,
+        total_bytes: 0,
+        is_removable: false,
+    }])
+}
+
+pub fn unmount_drive(device_path: &str) -> XplorarResult<()> {
+    let out = Command::new("udisksctl")
+        .args(["unmount", "-b", device_path])
+        .output()
+        .map_err(|e| XplorarError::CommandFailed(format!("udisksctl failed: {e}")))?;
+
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(XplorarError::CommandFailed(stderr));
+    }
+    Ok(())
+}

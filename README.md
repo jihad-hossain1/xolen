@@ -1,0 +1,48 @@
+# Linux Xplorar
+
+A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Tauri v2 (Rust + React + TypeScript + Tailwind CSS)**.
+
+## Features
+
+- **Dual-Pane Tree Explorer:** Side-by-side collapsible folder trees, active/inactive pane focus, always-available checkboxes (folder checkbox toggles children), center action toolbar, favorites, hidden folders, FreeDesktop Trash, removable USB drive detection/unmount, and `pkexec` Root mode.
+- **File Operations & Tools:** Async chunked Copy/Move job queue with progress & cancel, Batch Rename (find/replace, regex, counter, case, extension), recursive file & content search (including inside archives), Unix permissions (`chmod`), and MIME default-app handler inspection/reset.
+- **Virtual Archives:** Browse ZIP, APK, JAR, TAR, TAR.GZ, and 7z archives inline as folders; pack selected items to ZIP; extract to the opposite pane.
+- **Built-in Viewers:** Fast Image Viewer (zoom/rotate/slideshow), Text/Code Editor (find/replace, save), chunked Hex Viewer, read-only SQLite `.db` Explorer, PDF Viewer (`pdfjs-dist`), Video Player with automatic `.srt`/`.vtt` subtitles, and persistent Audio Mini-Player.
+- **Power Tools:** Parallel **Disk Map** treemap analyzer, **Encrypted Vault** (Argon2id + AES-256-GCM), **Linux App Manager** (`.desktop`, Flatpak, AppImage), **Git Repository Explorer**, and customizable toolbar settings.
+- **Network, SSH & LAN Web Server:** WebDAV, FTP, SFTP, LAN/SMB, DLNA/UPnP discovery, Cloud Storage (`rclone`), built-in **SSH Shell**, and an embedded **Axum LAN Web File Server** with PIN protection and QR code for phone/PC browser access.
+
+## Prerequisites (Fedora 42)
+
+```bash
+sudo dnf install -y \
+  webkit2gtk4.1-devel \
+  gtk3-devel \
+  librsvg2-devel \
+  libsoup3-devel \
+  javascriptcoregtk4.1-devel \
+  libappindicator-gtk3-devel
+```
+
+## Development & Testing
+
+```bash
+# Install frontend dependencies
+npm install
+
+# Run Rust core unit & integration tests
+cargo test -p xplorar-core
+
+# Run frontend typecheck, build & unit tests
+npm run build
+npm test
+
+# Launch the desktop app in dev mode
+npm run tauri dev
+
+# Build release Linux bundles (AppImage / RPM / DEB)
+npm run tauri build
+```
+
+## License
+
+MIT — see [LICENSE](./LICENSE).
