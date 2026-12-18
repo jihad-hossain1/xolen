@@ -43,6 +43,12 @@ npm run tauri dev
 npm run tauri build
 ```
 
+```bash
+git push origin main
+git tag v0.1.0
+git push origin v0.1.0
+```
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).
