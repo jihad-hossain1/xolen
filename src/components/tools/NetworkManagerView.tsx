@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Cloud, Download, Folder, File, Globe, Plus, Radio, Trash2, X } from "lucide-react";
+import { Cloud, CornerLeftUp, Download, Folder, File, Globe, Plug, Plus, Radio, Trash2, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
-import { formatBytes } from "../../lib/format";
+import { formatBytes, parentPath } from "../../lib/format";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import type { DlnaDevice, RemoteEntry, RemoteProfile, RemoteProtocol } from "../../types/vfs";
 
@@ -81,9 +81,23 @@ export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose 
     const updated = profiles.filter((p) => p.id !== id);
     await ipc.remoteProfilesSave(updated);
     setProfiles(updated);
+    setError(null);
     if (selected?.id === id) {
       setSelected(null);
       setEntries([]);
+    }
+  };
+
+  const handleTestConnection = async (prof: RemoteProfile) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const msg = await ipc.remoteTest(prof);
+      pushToast("success", msg);
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -229,12 +243,22 @@ export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose 
                     <div className="truncate font-medium">{p.name}</div>
                     <div className="truncate font-mono text-[10px] uppercase text-zinc-500">
                       {p.protocol} · {p.host}
+                      {p.port ? `:${p.port}` : ""}
                     </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleTestConnection(p)}
+                    className="rounded p-1 text-emerald-400 hover:bg-emerald-500/20"
+                    title="Test connection"
+                  >
+                    <Plug className="h-3 w-3" />
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleDeleteProfile(p.id)}
                     className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
+                    title="Delete server"
                   >
                     <Trash2 className="h-3 w-3" />
                   </button>
@@ -292,8 +316,32 @@ export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose 
 
           {/* Right: Remote directory listing */}
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="border-b border-zinc-800 bg-zinc-950/60 px-3 py-1.5 font-mono text-xs text-zinc-400">
-              {selected ? `${selected.name}: ${currentPath || "/"}` : "Select a server to browse"}
+            <div className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/60 px-3 py-1.5 font-mono text-xs text-zinc-400">
+              <div className="flex items-center gap-2 truncate">
+                {selected && currentPath && currentPath !== "/" && (
+                  <button
+                    type="button"
+                    onClick={() => void browse(selected, parentPath(currentPath))}
+                    className="rounded border border-zinc-700 bg-zinc-800 p-0.5 text-zinc-200 hover:bg-zinc-700"
+                    title="Up one folder"
+                  >
+                    <CornerLeftUp className="h-3.5 w-3.5" />
+                  </button>
+                )}
+                <span className="truncate">
+                  {selected ? `${selected.name}: ${currentPath || "/"}` : "Select a server to browse"}
+                </span>
+              </div>
+              {selected && (
+                <button
+                  type="button"
+                  onClick={() => void handleTestConnection(selected)}
+                  className="flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-sans text-[11px] text-emerald-300 hover:bg-zinc-700"
+                >
+                  <Plug className="h-3 w-3" />
+                  Test
+                </button>
+              )}
             </div>
             {error && <div className="bg-rose-500/15 px-3 py-2 text-xs text-rose-300">{error}</div>}
             <div className="flex-1 overflow-y-auto p-2">

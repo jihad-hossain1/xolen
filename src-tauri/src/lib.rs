@@ -19,7 +19,8 @@ use xplorar_core::services::git_explorer::{git_commit_diff, inspect_git_repo, Gi
 use xplorar_core::services::lan_server::{LanServerManager, LanServerStatus};
 use xplorar_core::services::remote::{
     discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
-    remote_list_dir, save_remote_profiles, DlnaDevice, RemoteEntry, RemoteProfile,
+    remote_list_dir, remote_test_connection, save_remote_profiles, DlnaDevice, RemoteEntry,
+    RemoteProfile,
 };
 use xplorar_core::services::sqlite_reader::{
     list_tables, query_table_page, SqlitePageResult, SqliteTableInfo,
@@ -495,6 +496,11 @@ async fn remote_browse(profile: RemoteProfile, sub_path: String) -> XplorarResul
 }
 
 #[tauri::command]
+async fn remote_test(profile: RemoteProfile) -> XplorarResult<String> {
+    remote_test_connection(&profile).await
+}
+
+#[tauri::command]
 async fn remote_download_file(
     profile: RemoteProfile,
     remote_path: String,
@@ -595,6 +601,7 @@ pub fn run() {
             remote_profiles_load,
             remote_profiles_save,
             remote_browse,
+            remote_test,
             remote_download_file,
             dlna_discover,
             cloud_list_rclone_remotes,

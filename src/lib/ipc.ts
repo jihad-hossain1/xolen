@@ -202,6 +202,9 @@ export const ipc = {
   remoteBrowse: (profile: RemoteProfile, subPath: string) =>
     invoke<RemoteEntry[]>("remote_browse", { profile, subPath }),
 
+  remoteTest: (profile: RemoteProfile) =>
+    invoke<string>("remote_test", { profile }),
+
   remoteDownloadFile: (profile: RemoteProfile, remotePath: string, localDestDir: string) =>
     invoke<string>("remote_download_file", { profile, remotePath, localDestDir }),
 
