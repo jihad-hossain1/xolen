@@ -49,51 +49,43 @@ def patch_main_activity(android_root: pathlib.Path) -> None:
 
     kt_path = candidates[0]
     text = kt_path.read_text(encoding="utf-8")
-    if "ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION" in text:
+    pkg_match = re.search(r"^package\s+([^\s]+)", text, flags=re.MULTILINE)
+    if not pkg_match:
+        print(f"Could not detect package in {kt_path}; skipping.")
+        return
+    pkg_name = pkg_match.group(1)
+
+    desired = f"""package {pkg_name}
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import androidx.activity.enableEdgeToEdge
+
+class MainActivity : TauriActivity() {{
+  override fun onCreate(savedInstanceState: Bundle?) {{
+    enableEdgeToEdge()
+    super.onCreate(savedInstanceState)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {{
+      try {{
+        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {{
+          data = Uri.parse("package:$packageName")
+        }}
+        startActivity(intent)
+      }} catch (_: Exception) {{
+        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+      }}
+    }}
+  }}
+}}
+"""
+    if text == desired:
         print(f"MainActivity.kt already patched: {kt_path}")
         return
-
-    imports = (
-        "import android.content.Intent\n"
-        "import android.net.Uri\n"
-        "import android.os.Build\n"
-        "import android.os.Bundle\n"
-        "import android.os.Environment\n"
-        "import android.provider.Settings\n"
-    )
-    text = re.sub(r"(package\s+[^\n]+\n)", r"\1\n" + imports + "\n", text, count=1)
-
-    on_create = """
-  override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
-      try {
-        val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-          data = Uri.parse("package:$packageName")
-        }
-        startActivity(intent)
-      } catch (_: Exception) {
-        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
-      }
-    }
-  }
-"""
-    # Replace empty class body or append inside class body
-    if re.search(r"class\s+MainActivity\s*:\s*TauriActivity\(\)\s*\{\s*\}", text):
-        text = re.sub(
-            r"class\s+MainActivity\s*:\s*TauriActivity\(\)\s*\{\s*\}",
-            "class MainActivity : TauriActivity() {\n" + on_create + "}",
-            text,
-            count=1,
-        )
-    elif re.search(r"class\s+MainActivity\s*:\s*TauriActivity\(\)", text) and "override fun onCreate" not in text:
-        text = text.replace(
-            "class MainActivity : TauriActivity()",
-            "class MainActivity : TauriActivity() {\n" + on_create + "}",
-            1,
-        )
-
-    kt_path.write_text(text, encoding="utf-8")
+    kt_path.write_text(desired, encoding="utf-8")
     print(f"Patched {kt_path}")
 
 
