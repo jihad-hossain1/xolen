@@ -1,4 +1,4 @@
-name: Release Linux & Android
+name: Release Linux
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-app
+  group: release-linux
   cancel-in-progress: false
 
 jobs:
@@ -149,154 +149,7 @@ jobs:
         with:
           tagName: v${{ needs.determine-version.outputs.version }}
           releaseName: "Linux Xplorar v${{ needs.determine-version.outputs.version }}"
-          releaseBody: "Automated Linux (AppImage, DEB, RPM) and Android (APK) release built automatically after all tests passed."
+          releaseBody: "Automated Linux release (AppImage, DEB, RPM) built automatically after all tests passed."
           releaseDraft: false
           prerelease: false
           releaseCommitish: ${{ github.sha }}
-
-  release-android:
-    name: Build & Attach Android APK (arm64)
-    needs: [determine-version, release-linux]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Setup Android SDK & NDK
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          if [ ! -d "$SDK_ROOT" ]; then
-            echo "Android SDK not found at $SDK_ROOT" >&2
-            exit 1
-          fi
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-          if [ -z "$SDKMANAGER" ]; then
-            echo "sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2
-            exit 1
-          fi
-          echo "Using SDK_ROOT=$SDK_ROOT and SDKMANAGER=$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-          "$SDKMANAGER" --install "platform-tools" "build-tools;34.0.0" "platforms;android-34" "ndk;26.3.11579264"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "NDK_HOME=$SDK_ROOT/ndk/26.3.11579264" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/26.3.11579264" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android
-
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Sync version for Android build
-        env:
-          RELEASE_VERSION: ${{ needs.determine-version.outputs.version }}
-        run: |
-          python3 - <<'PY'
-          import json, os, re, pathlib
-          v = os.environ["RELEASE_VERSION"]
-          for p in ("package.json", "src-tauri/tauri.conf.json"):
-              path = pathlib.Path(p)
-              data = json.loads(path.read_text(encoding="utf-8"))
-              data["version"] = v
-              path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-          cargo = pathlib.Path("Cargo.toml")
-          txt, count = re.subn(r'(?m)^(version\s*=\s*")[^"]+(")', rf"\g<1>{v}\g<2>", cargo.read_text(encoding="utf-8"), count=1)
-          if count != 1:
-              raise SystemExit("Failed to update version in Cargo.toml")
-          cargo.write_text(txt, encoding="utf-8")
-          PY
-
-      - name: Initialize & configure Android project
-        run: |
-          npx tauri android init --ci --skip-targets-install
-          python3 .github/scripts/configure-android.py src-tauri/gen/android
-
-      - name: Build optimized Android release APK (arm64)
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          RELEASE_VERSION: ${{ needs.determine-version.outputs.version }}
-        run: |
-          set -euo pipefail
-          npx tauri android build --apk --target aarch64
-
-          APK_RAW=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" | sort | head -n 1)
-          if [ -z "$APK_RAW" ]; then
-            echo "No release APK found under src-tauri/gen/android/app/build/outputs/apk" >&2
-            exit 1
-          fi
-          echo "Built raw release APK: $APK_RAW"
-          ls -lh "$APK_RAW"
-
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          ALIGNED_APK="$RUNNER_TEMP/linux-xplorar-aligned.apk"
-          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_RAW" "$ALIGNED_APK"
-
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "Signing release APK with configured release keystore..."
-            KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
-            OUT_APK="linux-xplorar-v${RELEASE_VERSION}-android-arm64.apk"
-            "$BUILD_TOOLS/apksigner" sign \
-              --v1-signing-enabled true \
-              --v2-signing-enabled true \
-              --ks "$KEYSTORE_FILE" \
-              --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
-              --key-alias "$ANDROID_KEY_ALIAS" \
-              --key-pass "env:ANDROID_KEY_PASSWORD" \
-              --out "$OUT_APK" \
-              "$ALIGNED_APK"
-          else
-            echo "ANDROID_KEYSTORE_BASE64 not set; signing optimized release APK with fallback debug keystore..."
-            DEBUG_KS="$HOME/.android/debug.keystore"
-            if [ ! -f "$DEBUG_KS" ]; then
-              mkdir -p "$HOME/.android"
-              keytool -genkeypair -v \
-                -keystore "$DEBUG_KS" \
-                -storepass android \
-                -alias androiddebugkey \
-                -keypass android \
-                -keyalg RSA \
-                -keysize 2048 \
-                -validity 10000 \
-                -dname "CN=Android Debug,O=Android,C=US"
-            fi
-            OUT_APK="linux-xplorar-v${RELEASE_VERSION}-android-arm64-devsigned.apk"
-            "$BUILD_TOOLS/apksigner" sign \
-              --v1-signing-enabled true \
-              --v2-signing-enabled true \
-              --ks "$DEBUG_KS" \
-              --ks-pass pass:android \
-              --key-alias androiddebugkey \
-              --key-pass pass:android \
-              --out "$OUT_APK" \
-              "$ALIGNED_APK"
-          fi
-
-          "$BUILD_TOOLS/apksigner" verify --print-certs "$OUT_APK"
-          ls -lh "$OUT_APK"
-
-      - name: Attach APK to GitHub Release
-        uses: softprops/action-gh-release@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ needs.determine-version.outputs.version }}
-          files: linux-xplorar-v*.apk

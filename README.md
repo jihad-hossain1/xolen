@@ -143,13 +143,19 @@ npm run tauri dev
 npm run tauri build
 ```
 
-### Automated GitHub Actions Release (Linux + Android APK)
+### Automated GitHub Actions Release (Linux)
 
-Merging or pushing to `main` (or pushing a `v*` tag / running **Actions → Release Linux & Android**) triggers `.github/workflows/release.yml`:
+Merging or pushing to `main` (or pushing a `v*` tag / running **Actions → Release Linux**) triggers `.github/workflows/release.yml`:
 1. **`verify`** — runs `cargo test -p xplorar-core`, `npm run build`, and `npm test`.
 2. **`determine-version`** — uses the current version if its tag doesn't exist yet, or automatically increments the patch version from existing tags (e.g. `v0.1.0` → `v0.1.1`) without creating extra commits on `main`.
 3. **`release-linux`** — builds and publishes `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases.
-4. **`release-android`** — builds an **optimized release** ARM64 Android `.apk` (`aarch64-linux-android` with `[profile.release]` `opt-level = "z"`, `lto = "thin"`, `strip = true`, `panic = "abort"`, plus R8 optimization and storage/LAN permissions configured by `.github/scripts/configure-android.py`), aligns & verifies it with `zipalign`/`apksigner`, and attaches it to the **same** GitHub Release.
+
+### Manual Android Release APK Workflow
+
+Android builds live in a separate **manual-only** workflow (`.github/workflows/release-android.yml`):
+1. Open **Actions → Release Android APK (Manual) → Run workflow**.
+2. Optionally enter a release tag (leave blank to attach to the latest `v*` release tag, or `v<package.json version>` if none exists).
+3. Builds an **optimized release** ARM64 `.apk` (`aarch64-linux-android` with `[profile.release]` `opt-level = "z"`, `lto = "thin"`, `strip = true`, `panic = "abort"`, plus R8 optimization and storage/LAN permissions configured by `.github/scripts/configure-android.py`), aligns & verifies it with `zipalign`/`apksigner`, and attaches it to that GitHub Release.
    - **Signed release APK:** add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` under **Settings → Secrets and variables → Actions** to output `...-android-arm64.apk`.
    - **Zero-setup fallback:** when those secrets are not set, the workflow still builds the optimized **release** APK and signs it with a fallback debug keystore (`...-android-arm64-devsigned.apk`) so it stays small and sideloadable. (Note: switching from a fallback debug key to a permanent release keystore later requires uninstalling the old APK once before installing the newly signed one.)
 

@@ -38,10 +38,12 @@ When adding or removing IPC features:
    - `src-tauri/tauri.conf.json` (`"version"`)
 2. Run `bash .agents/skills/verify-and-release/scripts/verify.sh`.
 3. Commit the changes and let the user push/merge (never push unprompted):
-   - Merging or pushing to `main` automatically triggers `.github/workflows/release.yml` (`verify` → `determine-version` → `release-linux` → `release-android`):
+   - Merging or pushing to `main` automatically triggers `.github/workflows/release.yml` (`verify` → `determine-version` → `release-linux`):
      - Auto-increments the patch version if `v<version>` already exists on GitHub (no extra bot commits on `main`).
      - Publishes `.AppImage`, `.deb`, and `.rpm` bundles on `ubuntu-22.04`.
-     - Initializes & patches Android (`python3 .github/scripts/configure-android.py`), builds the optimized `aarch64` **release** `.apk` (`[profile.release]` + R8), aligns and signs it via `zipalign`/`apksigner` (using `ANDROID_KEYSTORE_*` secrets when set, else a fallback debug keystore producing `...-android-arm64-devsigned.apk`), verifies the signature, and attaches it to the same GitHub Release.
+   - Android release APKs are built **manually only** via `.github/workflows/release-android.yml` (**Actions → Release Android APK (Manual) → Run workflow**):
+     - Optionally accepts a `tag` input (defaults to the latest `v*` tag).
+     - Initializes & patches Android (`python3 .github/scripts/configure-android.py`), builds the optimized `aarch64` **release** `.apk` (`[profile.release]` + R8), aligns and signs it via `zipalign`/`apksigner` (using `ANDROID_KEYSTORE_*` secrets when set, else a fallback debug keystore producing `...-android-arm64-devsigned.apk`), verifies the signature, and attaches it to that GitHub Release.
    - For a specific major/minor release, bump all three files above, commit, and optionally tag:
      ```bash
      git tag vX.Y.Z
