@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { Check, Copy, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes, formatDate } from "../../lib/format";
 import { useXplorarStore } from "../../store/useXplorarStore";
@@ -17,6 +17,18 @@ export const PropertiesDialog: React.FC<PropertiesDialogProps> = ({ entry, onClo
 
   const [octal, setOctal] = useState(entry.permissions_octal ?? "0644");
   const [mime, setMime] = useState<MimeHandlerInfo | null>(null);
+  const [copiedPath, setCopiedPath] = useState(false);
+
+  const handleCopyFullPath = async () => {
+    try {
+      await navigator.clipboard.writeText(entry.path);
+      setCopiedPath(true);
+      pushToast("success", "Copied full path to clipboard");
+      setTimeout(() => setCopiedPath(false), 1800);
+    } catch {
+      pushToast("error", "Could not access system clipboard");
+    }
+  };
 
   useEffect(() => {
     if (entry.kind !== "directory") {
@@ -69,7 +81,27 @@ export const PropertiesDialog: React.FC<PropertiesDialogProps> = ({ entry, onClo
         <div className="space-y-3 p-4 text-xs">
           <div className="grid grid-cols-3 gap-2">
             <span className="text-zinc-400">Full Path</span>
-            <span className="col-span-2 break-all font-mono text-zinc-200">{entry.path}</span>
+            <div className="col-span-2 flex items-start justify-between gap-2">
+              <span className="break-all font-mono text-zinc-200 select-all">{entry.path}</span>
+              <button
+                type="button"
+                onClick={() => void handleCopyFullPath()}
+                className="flex shrink-0 items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-700"
+                title="Copy full path"
+              >
+                {copiedPath ? (
+                  <>
+                    <Check className="h-3 w-3 text-emerald-400" />
+                    <span>Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" />
+                    <span>Copy Full Path</span>
+                  </>
+                )}
+              </button>
+            </div>
 
             <span className="text-zinc-400">Type</span>
             <span className="col-span-2 capitalize text-zinc-200">{entry.kind}</span>
