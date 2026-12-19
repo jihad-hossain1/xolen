@@ -3,6 +3,7 @@ import {
   AppWindow,
   Archive,
   Binary,
+  BookOpen,
   CheckSquare,
   ChevronRight,
   ClipboardCopy,
@@ -303,6 +304,17 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
                 Built-in Viewers
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  openViewer(entry, "markdown", siblingEntries);
+                  onClose();
+                }}
+                className={itemBtn}
+              >
+                <BookOpen className="h-3.5 w-3.5 text-amber-400" />
+                <span>Markdown Preview</span>
+              </button>
               <button
                 type="button"
                 onClick={() => {

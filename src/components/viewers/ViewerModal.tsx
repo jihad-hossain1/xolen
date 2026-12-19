@@ -1,9 +1,10 @@
 import React, { useEffect } from "react";
-import { Binary, ExternalLink, FileText, X } from "lucide-react";
+import { Binary, BookOpen, ExternalLink, FileText, X } from "lucide-react";
 import { useViewerStore } from "../../store/useViewerStore";
 import { ipc } from "../../lib/ipc";
 import { ImageViewer } from "./ImageViewer";
 import { TextEditor } from "./TextEditor";
+import { MarkdownViewer } from "./MarkdownViewer";
 import { HexViewer } from "./HexViewer";
 import { SqliteViewer } from "./SqliteViewer";
 import { PdfViewer } from "./PdfViewer";
@@ -27,6 +28,7 @@ export const ViewerModal: React.FC = () => {
   if (!activeViewer) return null;
 
   const { entry, kind, siblings } = activeViewer;
+  const isMarkdownExt = ["md", "markdown", "mdx"].includes((entry.extension ?? "").toLowerCase());
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
@@ -44,6 +46,22 @@ export const ViewerModal: React.FC = () => {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {(isMarkdownExt || kind === "markdown") && (
+              <button
+                type="button"
+                onClick={() => setViewerKind("markdown")}
+                className={`flex items-center gap-1 rounded border px-2 py-1 ${
+                  kind === "markdown"
+                    ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                    : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                }`}
+                title="Markdown Preview"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                Markdown
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => setViewerKind("text")}
@@ -105,6 +123,9 @@ export const ViewerModal: React.FC = () => {
             />
           )}
           {kind === "text" && <TextEditor entry={entry} />}
+          {kind === "markdown" && (
+            <MarkdownViewer entry={entry} onSelectEntry={setViewerEntry} />
+          )}
           {kind === "hex" && <HexViewer entry={entry} />}
           {kind === "sqlite" && <SqliteViewer entry={entry} />}
           {kind === "pdf" && <PdfViewer entry={entry} />}

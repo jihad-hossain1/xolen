@@ -5,8 +5,9 @@ const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "
 const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"]);
 const VIDEO_EXTS = new Set(["mp4", "webm", "mkv", "mov", "ogv", "m4v"]);
 const SQLITE_EXTS = new Set(["db", "sqlite", "sqlite3", "db3"]);
+const MARKDOWN_EXTS = new Set(["md", "markdown", "mdx"]);
 const TEXT_EXTS = new Set([
-  "txt", "md", "markdown", "json", "toml", "yaml", "yml", "xml", "html", "htm", "css",
+  "txt", "json", "toml", "yaml", "yml", "xml", "html", "htm", "css",
   "js", "jsx", "ts", "tsx", "rs", "py", "sh", "bash", "zsh", "c", "h", "cpp", "hpp",
   "go", "java", "kt", "rb", "php", "sql", "ini", "conf", "cfg", "env", "log", "csv",
   "gitignore", "dockerfile", "makefile", "srt", "vtt", "desktop",
@@ -20,6 +21,7 @@ export function detectViewerKind(entry: VfsEntry): ViewerKind | null {
   if (VIDEO_EXTS.has(ext)) return "video";
   if (ext === "pdf") return "pdf";
   if (SQLITE_EXTS.has(ext)) return "sqlite";
+  if (MARKDOWN_EXTS.has(ext)) return "markdown";
   if (TEXT_EXTS.has(ext)) return "text";
   return null;
 }

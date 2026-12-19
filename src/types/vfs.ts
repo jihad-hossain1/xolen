@@ -167,7 +167,7 @@ export interface SqlitePageResult {
   limit: number;
 }
 
-export type ViewerKind = "image" | "text" | "hex" | "sqlite" | "pdf" | "audio" | "video";
+export type ViewerKind = "image" | "text" | "markdown" | "hex" | "sqlite" | "pdf" | "audio" | "video";
 
 export interface DiskNode {
   name: string;
