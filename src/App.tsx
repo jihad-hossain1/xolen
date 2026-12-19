@@ -22,20 +22,22 @@ import { useXplorarStore } from "./store/useXplorarStore";
 import type { VfsEntry } from "./types/vfs";
 
 type PromptState =
-  | { kind: "new_folder" }
-  | { kind: "new_file" }
-  | { kind: "create_zip" }
+  | { kind: "new_folder"; parentDir?: string }
+  | { kind: "new_file"; parentDir?: string }
+  | { kind: "create_zip"; sources?: string[]; outputDir?: string }
   | { kind: "rename"; path: string; currentName: string }
   | null;
 
 export const App: React.FC = () => {
   const init = useXplorarStore((s) => s.init);
   const currentTheme = useXplorarStore((s) => normalizeThemeId(s.config.theme));
+  const dualPane = useXplorarStore((s) => s.config.dual_pane ?? true);
   const activePane = useXplorarStore((s) => s.activePane);
   const panes = useXplorarStore((s) => s.panes);
   const toasts = useXplorarStore((s) => s.toasts);
   const dismissToast = useXplorarStore((s) => s.dismissToast);
   const setActivePane = useXplorarStore((s) => s.setActivePane);
+  const toggleDualPane = useXplorarStore((s) => s.toggleDualPane);
   const createNewFolder = useXplorarStore((s) => s.createNewFolder);
   const createNewFile = useXplorarStore((s) => s.createNewFile);
   const renamePath = useXplorarStore((s) => s.renamePath);
@@ -49,13 +51,13 @@ export const App: React.FC = () => {
 
   const [prompt, setPrompt] = useState<PromptState>(null);
   const [showSearch, setShowSearch] = useState(false);
-  const [showDiskMap, setShowDiskMap] = useState(false);
+  const [diskMapPath, setDiskMapPath] = useState<string | null>(null);
   const [showVault, setShowVault] = useState(false);
   const [showApps, setShowApps] = useState(false);
   const [showGit, setShowGit] = useState(false);
   const [showNetwork, setShowNetwork] = useState(false);
   const [showSsh, setShowSsh] = useState(false);
-  const [showWebServer, setShowWebServer] = useState(false);
+  const [lanSharePath, setLanSharePath] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [batchRenamePaths, setBatchRenamePaths] = useState<string[] | null>(null);
   const [propertiesEntry, setPropertiesEntry] = useState<VfsEntry | null>(null);
@@ -103,9 +105,12 @@ export const App: React.FC = () => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
-      if (e.key === "Tab") {
+      if (e.key === "Tab" && dualPane) {
         e.preventDefault();
         setActivePane(activePane === "left" ? "right" : "left");
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
+        e.preventDefault();
+        void toggleDualPane();
       } else if (e.key === "F5") {
         e.preventDefault();
         void transferToOtherPane("copy");
@@ -144,43 +149,88 @@ export const App: React.FC = () => {
     <div className="flex h-screen w-screen flex-col bg-zinc-950 text-zinc-100">
       <TopBar
         onOpenSearch={() => setShowSearch(true)}
-        onOpenDiskMap={() => setShowDiskMap(true)}
+        onOpenDiskMap={() => setDiskMapPath(panes[activePane].rootPath)}
         onOpenVault={() => setShowVault(true)}
         onOpenApps={() => setShowApps(true)}
         onOpenGit={() => setShowGit(true)}
         onOpenNetwork={() => setShowNetwork(true)}
         onOpenSsh={() => setShowSsh(true)}
-        onOpenWebServer={() => setShowWebServer(true)}
+        onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
         onOpenSettings={() => setShowSettings(true)}
       />
 
       <main className="flex min-h-0 flex-1 overflow-hidden">
-        <TreePane
-          paneId="left"
-          onOpenProperties={setPropertiesEntry}
-          onRenameEntry={(entry) =>
-            setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
-          }
-          onBatchRename={openBatchRenameForActive}
-        />
+        {dualPane ? (
+          <>
+            <TreePane
+              paneId="left"
+              onOpenProperties={setPropertiesEntry}
+              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onShareLan={(p) => setLanSharePath(p)}
+              onRenameEntry={(entry) =>
+                setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
+              }
+              onBatchRename={openBatchRenameForActive}
+              onNewFolder={(parentDir) => setPrompt({ kind: "new_folder", parentDir })}
+              onNewTextFile={(parentDir) => setPrompt({ kind: "new_file", parentDir })}
+              onCreateZip={(sources, outputDir) =>
+                setPrompt({ kind: "create_zip", sources, outputDir })
+              }
+            />
 
-        <CenterToolbar
-          onNewFolder={() => setPrompt({ kind: "new_folder" })}
-          onNewFile={() => setPrompt({ kind: "new_file" })}
-          onRename={openRenameForActive}
-          onBatchRename={openBatchRenameForActive}
-          onCreateZip={() => setPrompt({ kind: "create_zip" })}
-          onSearch={() => setShowSearch(true)}
-        />
+            <CenterToolbar
+              onNewFolder={() => setPrompt({ kind: "new_folder" })}
+              onNewFile={() => setPrompt({ kind: "new_file" })}
+              onRename={openRenameForActive}
+              onBatchRename={openBatchRenameForActive}
+              onCreateZip={() => setPrompt({ kind: "create_zip" })}
+              onSearch={() => setShowSearch(true)}
+            />
 
-        <TreePane
-          paneId="right"
-          onOpenProperties={setPropertiesEntry}
-          onRenameEntry={(entry) =>
-            setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
-          }
-          onBatchRename={openBatchRenameForActive}
-        />
+            <TreePane
+              paneId="right"
+              onOpenProperties={setPropertiesEntry}
+              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onShareLan={(p) => setLanSharePath(p)}
+              onRenameEntry={(entry) =>
+                setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
+              }
+              onBatchRename={openBatchRenameForActive}
+              onNewFolder={(parentDir) => setPrompt({ kind: "new_folder", parentDir })}
+              onNewTextFile={(parentDir) => setPrompt({ kind: "new_file", parentDir })}
+              onCreateZip={(sources, outputDir) =>
+                setPrompt({ kind: "create_zip", sources, outputDir })
+              }
+            />
+          </>
+        ) : (
+          <>
+            <TreePane
+              paneId={activePane}
+              onOpenProperties={setPropertiesEntry}
+              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onShareLan={(p) => setLanSharePath(p)}
+              onRenameEntry={(entry) =>
+                setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
+              }
+              onBatchRename={openBatchRenameForActive}
+              onNewFolder={(parentDir) => setPrompt({ kind: "new_folder", parentDir })}
+              onNewTextFile={(parentDir) => setPrompt({ kind: "new_file", parentDir })}
+              onCreateZip={(sources, outputDir) =>
+                setPrompt({ kind: "create_zip", sources, outputDir })
+              }
+            />
+
+            <CenterToolbar
+              onNewFolder={() => setPrompt({ kind: "new_folder" })}
+              onNewFile={() => setPrompt({ kind: "new_file" })}
+              onRename={openRenameForActive}
+              onBatchRename={openBatchRenameForActive}
+              onCreateZip={() => setPrompt({ kind: "create_zip" })}
+              onSearch={() => setShowSearch(true)}
+            />
+          </>
+        )}
       </main>
 
       <AudioMiniPlayer />
@@ -192,18 +242,25 @@ export const App: React.FC = () => {
         <PromptDialog
           title="New Folder"
           label="Folder name"
+          placeholder="new-folder"
           confirmLabel="Create"
-          onConfirm={(name) => void createNewFolder(name)}
+          onConfirm={(name) => void createNewFolder(name, prompt.parentDir)}
           onClose={() => setPrompt(null)}
         />
       )}
 
       {prompt?.kind === "new_file" && (
         <PromptDialog
-          title="New File"
-          label="File name"
+          title="New Text File (any extension)"
+          label="Filename with extension (e.g. notes.md, script.sh, config.json)"
+          initialValue="untitled.txt"
+          placeholder="notes.md"
           confirmLabel="Create"
-          onConfirm={(name) => void createNewFile(name)}
+          checkboxLabel="Open in Text Editor after creating"
+          checkboxDefault={true}
+          onConfirm={(name, openAfter) =>
+            void createNewFile(name, prompt.parentDir, Boolean(openAfter))
+          }
           onClose={() => setPrompt(null)}
         />
       )}
@@ -214,7 +271,9 @@ export const App: React.FC = () => {
           label="Archive filename"
           initialValue="archive.zip"
           confirmLabel="Compress"
-          onConfirm={(name) => void packSelectedToZip(name)}
+          onConfirm={(name) =>
+            void packSelectedToZip(name, prompt.sources, prompt.outputDir)
+          }
           onClose={() => setPrompt(null)}
         />
       )}
@@ -246,10 +305,10 @@ export const App: React.FC = () => {
         />
       )}
 
-      {showDiskMap && (
+      {diskMapPath && (
         <DiskMapView
-          initialPath={panes[activePane].rootPath}
-          onClose={() => setShowDiskMap(false)}
+          initialPath={diskMapPath}
+          onClose={() => setDiskMapPath(null)}
         />
       )}
 
@@ -268,10 +327,10 @@ export const App: React.FC = () => {
 
       {showSsh && <SshTerminalView onClose={() => setShowSsh(false)} />}
 
-      {showWebServer && (
+      {lanSharePath && (
         <WebServerPanel
-          defaultRoot={panes[activePane].rootPath}
-          onClose={() => setShowWebServer(false)}
+          defaultRoot={lanSharePath}
+          onClose={() => setLanSharePath(null)}
         />
       )}
 

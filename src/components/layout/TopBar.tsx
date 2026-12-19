@@ -3,6 +3,7 @@ import {
   ArrowDownAZ,
   ArrowUpAZ,
   Check,
+  Columns2,
   Eye,
   EyeOff,
   FolderKanban,
@@ -16,6 +17,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldOff,
+  Square,
   Terminal,
   Wifi,
 } from "lucide-react";
@@ -52,6 +54,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const navigateRoot = useXplorarStore((s) => s.navigateRoot);
   const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
   const toggleRootMode = useXplorarStore((s) => s.toggleRootMode);
+  const toggleDualPane = useXplorarStore((s) => s.toggleDualPane);
   const setSort = useXplorarStore((s) => s.setSort);
   const setTheme = useXplorarStore((s) => s.setTheme);
 
@@ -59,6 +62,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
   const activeTheme = normalizeThemeId(config.theme);
+  const dualPane = config.dual_pane ?? true;
 
   useEffect(() => {
     setPathInput(pane.rootPath);
@@ -90,9 +94,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         <span>Linux Xplorar</span>
       </div>
 
-      <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-400">
-        {activePane} pane
-      </span>
+      {dualPane && (
+        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-400">
+          {activePane} pane
+        </span>
+      )}
 
       <form onSubmit={handleSubmitPath} className="flex-1">
         <input
@@ -242,6 +248,19 @@ export const TopBar: React.FC<TopBarProps> = ({
         >
           <Wifi className="h-3.5 w-3.5" />
           <span className="hidden xl:inline">LAN</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void toggleDualPane()}
+          className={`rounded border p-1 ${
+            dualPane
+              ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+              : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+          }`}
+          title={dualPane ? "Switch to Single-Pane view (Ctrl+\\)" : "Switch to Two-Panel view (Ctrl+\\)"}
+        >
+          {dualPane ? <Columns2 className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5" />}
         </button>
 
         <div ref={themeMenuRef} className="relative">

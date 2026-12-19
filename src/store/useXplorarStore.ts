@@ -59,6 +59,7 @@ interface XplorarStore {
   toggleSelect: (pane: PaneId, path: string, isDir?: boolean) => void;
   clearSelection: (pane: PaneId) => void;
   selectAllInDir: (pane: PaneId, dirPath: string) => void;
+  invertSelectionInDir: (pane: PaneId, dirPath: string) => void;
 
   setViewMode: (pane: PaneId, mode: "tree" | "trash") => Promise<void>;
   loadDrives: () => Promise<void>;
@@ -67,24 +68,29 @@ interface XplorarStore {
   restoreTrash: (ids: string[]) => Promise<void>;
   purgeTrash: (ids: string[]) => Promise<void>;
 
-  transferToOtherPane: (kind: JobKind) => Promise<void>;
-  copyToClipboard: (mode: "copy" | "cut") => void;
+  transferToOtherPane: (kind: JobKind, explicitPaths?: string[]) => Promise<void>;
+  duplicatePaths: (paths: string[]) => Promise<void>;
+  copyToClipboard: (mode: "copy" | "cut", explicitPaths?: string[]) => void;
+  copyPathsText: (paths: string[]) => Promise<void>;
   pasteFromClipboard: () => Promise<void>;
-  createNewFolder: (name: string) => Promise<void>;
-  createNewFile: (name: string) => Promise<void>;
+  createNewFolder: (name: string, parentDir?: string) => Promise<void>;
+  createNewFile: (name: string, parentDir?: string, openInEditor?: boolean) => Promise<void>;
   renamePath: (oldPath: string, newName: string) => Promise<void>;
-  deleteSelected: (permanent: boolean) => Promise<void>;
+  deleteSelected: (permanent: boolean, explicitPaths?: string[]) => Promise<void>;
   openItem: (entry: VfsEntry, siblings?: VfsEntry[]) => Promise<void>;
-  packSelectedToZip: (zipName: string) => Promise<void>;
+  packSelectedToZip: (zipName: string, explicitSources?: string[], outputDir?: string) => Promise<void>;
   extractArchiveToOtherPane: (archivePath: string, internalPrefix?: string | null) => Promise<void>;
 
   toggleShowHidden: () => Promise<void>;
   toggleRootMode: () => Promise<void>;
+  toggleDualPane: () => Promise<void>;
+  setDualPane: (enabled: boolean) => Promise<void>;
   setTheme: (theme: ThemeId) => Promise<void>;
   setSort: (field: SortField, order: SortOrder) => Promise<void>;
   addFavorite: (label: string, path: string) => Promise<void>;
   removeFavorite: (path: string) => Promise<void>;
   hideFolder: (path: string) => Promise<void>;
+  unhidePath: (path: string) => Promise<void>;
   unhideAllFolders: () => Promise<void>;
 
   upsertJob: (job: JobProgress) => void;
@@ -115,6 +121,7 @@ const DEFAULT_CONFIG: AppConfig = {
     "refresh",
   ],
   theme: readCachedTheme(),
+  dual_pane: true,
 };
 
 function makeEmptyPane(rootPath: string): PaneState {
@@ -175,7 +182,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       set({
         initialized: true,
         homeDir: home,
-        config: { ...cfg, theme: normalizedTheme },
+        config: { ...cfg, theme: normalizedTheme, dual_pane: cfg.dual_pane ?? true },
         drives,
         panes: {
           left: makeEmptyPane(home),
@@ -381,7 +388,27 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
           ...s.panes,
           [pane]: {
             ...p,
-            selectedPaths: children.map((c) => c.path),
+            selectedPaths: Array.from(new Set([...p.selectedPaths, ...children.map((c) => c.path)])),
+          },
+        },
+      };
+    }),
+
+  invertSelectionInDir: (pane, dirPath) =>
+    set((s) => {
+      const p = s.panes[pane];
+      const children = p.childrenMap[dirPath] ?? [];
+      const selected = new Set(p.selectedPaths);
+      for (const c of children) {
+        if (selected.has(c.path)) selected.delete(c.path);
+        else selected.add(c.path);
+      }
+      return {
+        panes: {
+          ...s.panes,
+          [pane]: {
+            ...p,
+            selectedPaths: Array.from(selected),
           },
         },
       };
@@ -450,18 +477,20 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
   },
 
-  transferToOtherPane: async (kind) => {
+  transferToOtherPane: async (kind, explicitPaths) => {
     const srcPaneId = get().activePane;
     const dstPaneId: PaneId = srcPaneId === "left" ? "right" : "left";
     const srcPane = get().panes[srcPaneId];
     const dstPane = get().panes[dstPaneId];
 
     const sources =
-      srcPane.selectedPaths.length > 0
-        ? srcPane.selectedPaths
-        : srcPane.focusedPath && srcPane.focusedPath !== srcPane.rootPath
-          ? [srcPane.focusedPath]
-          : [];
+      explicitPaths && explicitPaths.length > 0
+        ? explicitPaths
+        : srcPane.selectedPaths.length > 0
+          ? srcPane.selectedPaths
+          : srcPane.focusedPath && srcPane.focusedPath !== srcPane.rootPath
+            ? [srcPane.focusedPath]
+            : [];
 
     if (sources.length === 0) {
       get().pushToast("info", "Select or focus at least one item first.");
@@ -484,17 +513,58 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
   },
 
-  copyToClipboard: (mode) => {
+  duplicatePaths: async (paths) => {
+    if (paths.length === 0) return;
+    const grouped = new Map<string, string[]>();
+    for (const p of paths) {
+      const dir = parentPath(p);
+      const list = grouped.get(dir) ?? [];
+      list.push(p);
+      grouped.set(dir, list);
+    }
+    try {
+      for (const [dir, groupPaths] of grouped.entries()) {
+        await ipc.startTransfer("copy", groupPaths, dir, "rename", get().config.root_mode);
+      }
+      get().pushToast("info", `Duplicating ${paths.length} item(s)...`);
+      if (get().config.root_mode) {
+        await get().refreshBothPanes();
+      }
+    } catch (err) {
+      get().pushToast("error", String(err));
+    }
+  },
+
+  copyToClipboard: (mode, explicitPaths) => {
     const pane = get().panes[get().activePane];
     const paths =
-      pane.selectedPaths.length > 0
-        ? pane.selectedPaths
-        : pane.focusedPath
-          ? [pane.focusedPath]
-          : [];
+      explicitPaths && explicitPaths.length > 0
+        ? explicitPaths
+        : pane.selectedPaths.length > 0
+          ? pane.selectedPaths
+          : pane.focusedPath
+            ? [pane.focusedPath]
+            : [];
     if (paths.length === 0) return;
     set({ clipboard: { mode, paths } });
-    get().pushToast("info", `${mode === "copy" ? "Copied" : "Cut"} ${paths.length} item(s)`);
+    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(paths.join("\n")).catch(() => {});
+    }
+    get().pushToast(
+      "info",
+      `${mode === "copy" ? "Copied to clipboard" : "Cut"}: ${paths.length} item(s)`,
+    );
+  },
+
+  copyPathsText: async (paths) => {
+    if (paths.length === 0) return;
+    const text = paths.join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      get().pushToast("success", `Copied ${paths.length === 1 ? "path" : `${paths.length} paths`} to clipboard`);
+    } catch {
+      get().pushToast("error", "Could not access system clipboard");
+    }
   },
 
   pasteFromClipboard: async () => {
@@ -516,10 +586,11 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
   },
 
-  createNewFolder: async (name) => {
+  createNewFolder: async (name, parentDir) => {
     const paneId = get().activePane;
     const pane = get().panes[paneId];
-    const target = joinPath(pane.rootPath, name.trim());
+    const baseDir = parentDir ?? pane.rootPath;
+    const target = joinPath(baseDir, name.trim());
     try {
       await ipc.createDir(`file://${target}`, get().config.root_mode);
       await get().refreshBothPanes();
@@ -529,14 +600,21 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
   },
 
-  createNewFile: async (name) => {
+  createNewFile: async (name, parentDir, openInEditor = false) => {
     const paneId = get().activePane;
     const pane = get().panes[paneId];
-    const target = joinPath(pane.rootPath, name.trim());
+    const baseDir = parentDir ?? pane.rootPath;
+    const cleanName = name.trim();
+    const target = joinPath(baseDir, cleanName);
+    const uri = `file://${target}`;
     try {
-      await ipc.createFile(`file://${target}`);
+      await ipc.createFile(uri);
       await get().refreshBothPanes();
-      get().pushToast("success", `Created file "${name}"`);
+      get().pushToast("success", `Created file "${cleanName}"`);
+      if (openInEditor) {
+        const entry = await ipc.stat(uri);
+        useViewerStore.getState().openViewer(entry, "text", []);
+      }
     } catch (err) {
       get().pushToast("error", String(err));
     }
@@ -553,15 +631,17 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
   },
 
-  deleteSelected: async (permanent) => {
+  deleteSelected: async (permanent, explicitPaths) => {
     const paneId = get().activePane;
     const pane = get().panes[paneId];
     const targets =
-      pane.selectedPaths.length > 0
-        ? pane.selectedPaths
-        : pane.focusedPath && pane.focusedPath !== pane.rootPath
-          ? [pane.focusedPath]
-          : [];
+      explicitPaths && explicitPaths.length > 0
+        ? explicitPaths
+        : pane.selectedPaths.length > 0
+          ? pane.selectedPaths
+          : pane.focusedPath && pane.focusedPath !== pane.rootPath
+            ? [pane.focusedPath]
+            : [];
 
     if (targets.length === 0) return;
 
@@ -610,21 +690,23 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
   },
 
-  packSelectedToZip: async (zipName) => {
+  packSelectedToZip: async (zipName, explicitSources, outputDir) => {
     const paneId = get().activePane;
     const pane = get().panes[paneId];
     const sources =
-      pane.selectedPaths.length > 0
-        ? pane.selectedPaths
-        : pane.focusedPath && pane.focusedPath !== pane.rootPath
-          ? [pane.focusedPath]
-          : [];
+      explicitSources && explicitSources.length > 0
+        ? explicitSources
+        : pane.selectedPaths.length > 0
+          ? pane.selectedPaths
+          : pane.focusedPath && pane.focusedPath !== pane.rootPath
+            ? [pane.focusedPath]
+            : [];
     if (sources.length === 0) {
       get().pushToast("info", "Select one or more items to compress.");
       return;
     }
     const finalName = zipName.toLowerCase().endsWith(".zip") ? zipName : `${zipName}.zip`;
-    const outZip = joinPath(pane.rootPath, finalName);
+    const outZip = joinPath(outputDir ?? pane.rootPath, finalName);
     try {
       const count = await ipc.archiveCreateZip(sources, outZip);
       get().clearSelection(paneId);
@@ -673,6 +755,17 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   },
 
+  setDualPane: async (enabled) => {
+    const nextCfg = { ...get().config, dual_pane: enabled };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  toggleDualPane: async () => {
+    const current = get().config.dual_pane ?? true;
+    await get().setDualPane(!current);
+  },
+
   setSort: async (field, order) => {
     const nextCfg = { ...get().config, sort_field: field, sort_order: order };
     set({ config: nextCfg });
@@ -707,6 +800,17 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
     await get().refreshBothPanes();
     get().pushToast("info", `Hidden ${path}`);
+  },
+
+  unhidePath: async (path) => {
+    const nextCfg = {
+      ...get().config,
+      hidden_paths: get().config.hidden_paths.filter((p) => p !== path),
+    };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+    await get().refreshBothPanes();
+    get().pushToast("success", `Unhidden ${path}`);
   },
 
   unhideAllFolders: async () => {

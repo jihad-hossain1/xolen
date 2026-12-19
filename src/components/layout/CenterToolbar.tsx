@@ -2,6 +2,7 @@ import React from "react";
 import {
   Archive,
   ArrowLeftRight,
+  ClipboardPaste,
   Copy,
   FilePlus,
   FolderPlus,
@@ -10,6 +11,7 @@ import {
   Pencil,
   RefreshCw,
   Replace,
+  Scissors,
   Search,
   Trash2,
 } from "lucide-react";
@@ -33,8 +35,12 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
   onSearch,
 }) => {
   const activePane = useXplorarStore((s) => s.activePane);
+  const dualPane = useXplorarStore((s) => s.config.dual_pane ?? true);
   const toolbarButtons = useXplorarStore((s) => s.config.toolbar_buttons);
+  const clipboard = useXplorarStore((s) => s.clipboard);
   const transferToOtherPane = useXplorarStore((s) => s.transferToOtherPane);
+  const copyToClipboard = useXplorarStore((s) => s.copyToClipboard);
+  const pasteFromClipboard = useXplorarStore((s) => s.pasteFromClipboard);
   const deleteSelected = useXplorarStore((s) => s.deleteSelected);
   const swapPanes = useXplorarStore((s) => s.swapPanes);
   const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
@@ -46,33 +52,78 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
     "flex flex-col items-center justify-center gap-0.5 rounded px-1.5 py-2 text-[10px] text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 active:bg-zinc-700 transition-colors";
 
   return (
-    <aside className="flex w-16 shrink-0 flex-col items-stretch gap-1 border-x border-zinc-800 bg-zinc-900/95 px-1 py-2 overflow-y-auto">
-      {has("copy") && (
-        <button
-          type="button"
-          onClick={() => void transferToOtherPane("copy")}
-          className={btnClass}
-          title={`Copy selected to other pane (F5)`}
-        >
-          <Copy className="h-4 w-4 text-amber-400" />
-          <span>Copy {arrow}</span>
-        </button>
-      )}
-
-      {has("move") && (
-        <button
-          type="button"
-          onClick={() => void transferToOtherPane("move")}
-          className={btnClass}
-          title={`Move selected to other pane (F6)`}
-        >
-          {activePane === "left" ? (
-            <MoveRight className="h-4 w-4 text-sky-400" />
-          ) : (
-            <MoveLeft className="h-4 w-4 text-sky-400" />
+    <aside
+      className={`flex w-16 shrink-0 flex-col items-stretch gap-1 bg-zinc-900/95 px-1 py-2 overflow-y-auto ${
+        dualPane ? "border-x border-zinc-800" : "border-l border-zinc-800"
+      }`}
+    >
+      {dualPane ? (
+        <>
+          {has("copy") && (
+            <button
+              type="button"
+              onClick={() => void transferToOtherPane("copy")}
+              className={btnClass}
+              title={`Copy selected to other pane (F5)`}
+            >
+              <Copy className="h-4 w-4 text-amber-400" />
+              <span>Copy {arrow}</span>
+            </button>
           )}
-          <span>Move {arrow}</span>
-        </button>
+
+          {has("move") && (
+            <button
+              type="button"
+              onClick={() => void transferToOtherPane("move")}
+              className={btnClass}
+              title={`Move selected to other pane (F6)`}
+            >
+              {activePane === "left" ? (
+                <MoveRight className="h-4 w-4 text-sky-400" />
+              ) : (
+                <MoveLeft className="h-4 w-4 text-sky-400" />
+              )}
+              <span>Move {arrow}</span>
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          {has("copy") && (
+            <button
+              type="button"
+              onClick={() => copyToClipboard("copy")}
+              className={btnClass}
+              title="Copy to clipboard (Ctrl+C)"
+            >
+              <Copy className="h-4 w-4 text-amber-400" />
+              <span>Copy</span>
+            </button>
+          )}
+
+          {has("move") && (
+            <button
+              type="button"
+              onClick={() => copyToClipboard("cut")}
+              className={btnClass}
+              title="Cut to clipboard (Ctrl+X)"
+            >
+              <Scissors className="h-4 w-4 text-sky-400" />
+              <span>Cut</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={!clipboard || clipboard.paths.length === 0}
+            onClick={() => void pasteFromClipboard()}
+            className={`${btnClass} disabled:opacity-35`}
+            title="Paste here (Ctrl+V)"
+          >
+            <ClipboardPaste className="h-4 w-4 text-emerald-400" />
+            <span>Paste</span>
+          </button>
+        </>
       )}
 
       <div className="my-1 border-t border-zinc-800" />
@@ -143,7 +194,7 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
         </button>
       )}
 
-      {has("swap") && (
+      {dualPane && has("swap") && (
         <button type="button" onClick={swapPanes} className={btnClass} title="Swap left & right panes">
           <ArrowLeftRight className="h-4 w-4" />
           <span>Swap</span>

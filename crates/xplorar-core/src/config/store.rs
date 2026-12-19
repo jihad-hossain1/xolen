@@ -16,6 +16,10 @@ fn default_theme() -> String {
     "system".to_string()
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub favorites: Vec<FavoriteItem>,
@@ -28,6 +32,8 @@ pub struct AppConfig {
     pub toolbar_buttons: Vec<String>,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_true")]
+    pub dual_pane: bool,
 }
 
 impl Default for AppConfig {
@@ -73,6 +79,7 @@ impl Default for AppConfig {
                 "refresh".to_string(),
             ],
             theme: default_theme(),
+            dual_pane: true,
         }
     }
 }

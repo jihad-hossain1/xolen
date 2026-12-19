@@ -8,7 +8,8 @@ use xplorar_core::config::store::{load_config, save_config, AppConfig};
 use xplorar_core::error::XplorarResult;
 use xplorar_core::jobs::manager::{ConflictStrategy, JobKind, JobManager, JobProgress};
 use xplorar_core::services::app_manager::{
-    launch_linux_app, list_linux_apps, uninstall_flatpak, LinuxAppInfo,
+    launch_linux_app, list_apps_for_file, list_linux_apps, open_file_with_exec, uninstall_flatpak,
+    DesktopAppMatch, LinuxAppInfo,
 };
 use xplorar_core::services::disk_map::{scan_disk_map, DiskNode};
 use xplorar_core::services::file_viewer::{
@@ -442,6 +443,18 @@ async fn apps_uninstall_flatpak(app_id: String) -> XplorarResult<()> {
 }
 
 #[tauri::command]
+async fn apps_for_file(path: String) -> XplorarResult<Vec<DesktopAppMatch>> {
+    tokio::task::spawn_blocking(move || list_apps_for_file(Path::new(&path)))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn apps_open_file_with(exec: String, path: String) -> XplorarResult<()> {
+    open_file_with_exec(&exec, Path::new(&path))
+}
+
+#[tauri::command]
 async fn git_inspect(path: String) -> XplorarResult<GitRepoSummary> {
     tokio::task::spawn_blocking(move || inspect_git_repo(Path::new(&path)))
         .await
@@ -593,6 +606,8 @@ pub fn run() {
             apps_list,
             apps_launch,
             apps_uninstall_flatpak,
+            apps_for_file,
+            apps_open_file_with,
             git_inspect,
             git_commit_diff_cmd,
             lan_server_status,

@@ -134,6 +134,7 @@ export interface AppConfig {
   root_mode: boolean;
   toolbar_buttons: string[];
   theme?: ThemeId;
+  dual_pane?: boolean;
 }
 
 export type PaneId = "left" | "right";
@@ -204,6 +205,13 @@ export interface LinuxAppInfo {
   version: string | null;
   categories: string[];
   is_system: boolean;
+}
+
+export interface DesktopAppMatch {
+  id: string;
+  name: string;
+  exec: string;
+  desktop_path: string;
 }
 
 export interface GitCommitInfo {

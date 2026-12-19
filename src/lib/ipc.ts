@@ -5,6 +5,7 @@ import type {
   BatchRenamePreviewItem,
   BatchRenameRule,
   ConflictStrategy,
+  DesktopAppMatch,
   DiskNode,
   DlnaDevice,
   DriveInfo,
@@ -180,6 +181,12 @@ export const ipc = {
 
   appsUninstallFlatpak: (appId: string) =>
     invoke<void>("apps_uninstall_flatpak", { appId }),
+
+  appsForFile: (path: string) =>
+    invoke<DesktopAppMatch[]>("apps_for_file", { path }),
+
+  appsOpenFileWith: (exec: string, path: string) =>
+    invoke<void>("apps_open_file_with", { exec, path }),
 
   gitInspect: (path: string) => invoke<GitRepoSummary>("git_inspect", { path }),
 

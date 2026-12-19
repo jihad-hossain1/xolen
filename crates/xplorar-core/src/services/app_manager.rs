@@ -28,6 +28,156 @@ pub struct LinuxAppInfo {
     pub is_system: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesktopAppMatch {
+    pub id: String,
+    pub name: String,
+    pub exec: String,
+    pub desktop_path: String,
+}
+
+fn parse_desktop_mime_types(path: &Path) -> Option<(String, String, Vec<String>)> {
+    let content = fs::read_to_string(path).ok()?;
+    let mut in_entry = false;
+    let mut name = None;
+    let mut exec = None;
+    let mut mimes = Vec::new();
+    let mut no_display = false;
+
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('[') {
+            in_entry = trimmed == "[Desktop Entry]";
+            continue;
+        }
+        if !in_entry || trimmed.starts_with('#') || trimmed.is_empty() {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            match k.trim() {
+                "Name" if name.is_none() => name = Some(v.trim().to_string()),
+                "Exec" if exec.is_none() => exec = Some(v.trim().to_string()),
+                "MimeType" => {
+                    mimes = v
+                        .split(';')
+                        .map(|s| s.trim().to_lowercase())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                }
+                "NoDisplay" if v.trim().eq_ignore_ascii_case("true") => no_display = true,
+                _ => {}
+            }
+        }
+    }
+
+    if no_display || mimes.is_empty() {
+        return None;
+    }
+    Some((name?, exec?, mimes))
+}
+
+fn mime_matches(pattern: &str, target: &str) -> bool {
+    if pattern == target {
+        return true;
+    }
+    if let Some((pat_type, pat_sub)) = pattern.split_once('/') {
+        if let Some((tgt_type, _)) = target.split_once('/') {
+            return pat_sub == "*" && pat_type == tgt_type;
+        }
+    }
+    false
+}
+
+pub fn list_apps_for_file(file_path: &Path) -> XplorarResult<Vec<DesktopAppMatch>> {
+    let mime_info = crate::vfs::local::query_default_app(file_path)?;
+    let mime_lower = mime_info.mime_type.to_lowercase();
+    let (super_type, _) = mime_lower.split_once('/').unwrap_or((&mime_lower, ""));
+
+    let mut dirs_to_scan: Vec<PathBuf> = vec![
+        PathBuf::from("/usr/share/applications"),
+        PathBuf::from("/usr/local/share/applications"),
+    ];
+    if let Some(data) = dirs::data_local_dir() {
+        dirs_to_scan.push(data.join("applications"));
+    }
+
+    let mut matches = Vec::new();
+    let mut seen_names = std::collections::HashSet::new();
+
+    for dir in dirs_to_scan {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                continue;
+            }
+            let Some((name, exec, mimes)) = parse_desktop_mime_types(&p) else {
+                continue;
+            };
+            let matched = mimes
+                .iter()
+                .any(|m| mime_matches(m, &mime_lower) || (super_type == "text" && m == "text/plain"));
+            if !matched {
+                continue;
+            }
+            if !seen_names.insert(name.to_lowercase()) {
+                continue;
+            }
+            let id = p
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| name.clone());
+            matches.push(DesktopAppMatch {
+                id,
+                name,
+                exec,
+                desktop_path: p.to_string_lossy().to_string(),
+            });
+        }
+    }
+
+    matches.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    matches.truncate(20);
+    Ok(matches)
+}
+
+pub fn open_file_with_exec(exec_raw: &str, file_path: &Path) -> XplorarResult<()> {
+    let tokens: Vec<&str> = exec_raw.split_whitespace().collect();
+    let Some((prog, raw_args)) = tokens.split_first() else {
+        return Err(XplorarError::InvalidArgument("Empty Exec command".to_string()));
+    };
+
+    let file_str = file_path.to_string_lossy().to_string();
+    let file_uri = format!("file://{file_str}");
+    let mut args: Vec<String> = Vec::new();
+    let mut substituted = false;
+
+    for tok in raw_args {
+        match *tok {
+            "%f" | "%F" => {
+                args.push(file_str.clone());
+                substituted = true;
+            }
+            "%u" | "%U" => {
+                args.push(file_uri.clone());
+                substituted = true;
+            }
+            t if t.starts_with('%') => {}
+            other => args.push(other.to_string()),
+        }
+    }
+    if !substituted {
+        args.push(file_str);
+    }
+
+    let clean_prog = prog.trim_matches('"');
+    Command::new(clean_prog)
+        .args(&args)
+        .spawn()
+        .map_err(|e| XplorarError::CommandFailed(format!("Failed to launch {clean_prog}: {e}")))?;
+    Ok(())
+}
+
 pub fn parse_desktop_file(path: &Path, is_system: bool) -> Option<LinuxAppInfo> {
     let content = fs::read_to_string(path).ok()?;
     let mut in_entry = false;

@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, Eye, Palette, Settings, Trash2, X } from "lucide-react";
+import { Check, Columns2, Eye, Palette, Settings, Trash2, X } from "lucide-react";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { normalizeThemeId, resolveTheme, THEME_OPTIONS } from "../../lib/themes";
@@ -25,10 +25,12 @@ const ALL_TOOLBAR_BUTTONS = [
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   const config = useXplorarStore((s) => s.config);
   const setTheme = useXplorarStore((s) => s.setTheme);
+  const setDualPane = useXplorarStore((s) => s.setDualPane);
   const removeFavorite = useXplorarStore((s) => s.removeFavorite);
   const unhideAllFolders = useXplorarStore((s) => s.unhideAllFolders);
   const activeTheme = normalizeThemeId(config.theme);
   const resolvedTheme = resolveTheme(activeTheme);
+  const dualPane = config.dual_pane ?? true;
 
   const toggleToolbarBtn = async (id: string) => {
     const exists = config.toolbar_buttons.includes(id);
@@ -99,6 +101,28 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
                 );
               })}
             </div>
+          </div>
+
+          {/* Layout — Two-Panel View */}
+          <div>
+            <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-zinc-200">
+              <Columns2 className="h-3.5 w-3.5 text-amber-400" />
+              <span>Workspace Layout</span>
+            </h3>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2.5">
+              <div>
+                <div className="font-semibold text-zinc-100">Two-Panel (Dual-Pane) View</div>
+                <div className="text-[11px] text-zinc-400">
+                  Show two folder trees side-by-side for direct pane-to-pane copy/move (Shortcut: Ctrl+\)
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={dualPane}
+                onChange={(e) => void setDualPane(e.target.checked)}
+                className="h-4 w-4 cursor-pointer accent-amber-500"
+              />
+            </label>
           </div>
 
           {/* Center Toolbar Buttons */}

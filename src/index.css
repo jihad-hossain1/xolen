@@ -182,3 +182,7 @@ body,
 ::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
 }
+
+button {
+  cursor: pointer;
+}
