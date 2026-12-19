@@ -259,7 +259,7 @@ jobs:
               --v2-signing-enabled true \
               --ks "$KEYSTORE_FILE" \
               --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
-              --key-alias "$ANDROID_KEY_ALIAS" \
+              --ks-key-alias "$ANDROID_KEY_ALIAS" \
               --key-pass "env:ANDROID_KEY_PASSWORD" \
               --out "$OUT_APK" \
               "$ALIGNED_APK"
@@ -284,7 +284,7 @@ jobs:
               --v2-signing-enabled true \
               --ks "$DEBUG_KS" \
               --ks-pass pass:android \
-              --key-alias androiddebugkey \
+              --ks-key-alias androiddebugkey \
               --key-pass pass:android \
               --out "$OUT_APK" \
               "$ALIGNED_APK"
