@@ -50,12 +50,12 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
   const arrow = activePane === "left" ? "→" : "←";
 
   const btnClass =
-    "flex flex-col items-center justify-center gap-0.5 rounded px-1.5 py-2 text-[10px] text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 active:bg-zinc-700 transition-colors";
+    "flex shrink-0 min-w-[48px] flex-col items-center justify-center gap-0.5 rounded px-1.5 py-1.5 text-[10px] text-zinc-300 hover:bg-zinc-800 hover:text-amber-300 active:bg-zinc-700 transition-colors md:min-w-0 md:py-2";
 
   return (
     <aside
-      className={`flex w-16 shrink-0 flex-col items-stretch gap-1 bg-zinc-900/95 px-1 py-2 overflow-y-auto ${
-        dualPane ? "border-x border-zinc-800" : "border-l border-zinc-800"
+      className={`flex w-full shrink-0 flex-row items-center gap-1 overflow-x-auto border-t border-zinc-800 bg-zinc-900/95 px-1.5 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-16 md:flex-col md:items-stretch md:overflow-x-hidden md:overflow-y-auto md:border-t-0 md:px-1 md:py-2 ${
+        dualPane ? "md:border-x border-b md:border-b-0" : "md:border-l"
       }`}
     >
       {dualPane ? (
@@ -127,7 +127,7 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
         </>
       )}
 
-      <div className="my-1 border-t border-zinc-800" />
+      <div className="mx-0.5 h-6 border-l border-zinc-800 md:mx-0 md:my-1 md:h-auto md:border-l-0 md:border-t" />
 
       {has("new_folder") && (
         <button type="button" onClick={onNewFolder} className={btnClass} title="New folder (F7)">
@@ -186,7 +186,7 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
         </button>
       )}
 
-      <div className="my-1 border-t border-zinc-800" />
+      <div className="mx-0.5 h-6 border-l border-zinc-800 md:mx-0 md:my-1 md:h-auto md:border-l-0 md:border-t" />
 
       {has("search") && (
         <button type="button" onClick={onSearch} className={btnClass} title="Search (Ctrl+F)">

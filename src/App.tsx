@@ -147,7 +147,7 @@ export const App: React.FC = () => {
   });
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-zinc-950 text-zinc-100">
+    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       <TopBar
         onOpenSearch={() => setShowSearch(true)}
         onOpenDiskMap={() => setDiskMapPath(panes[activePane].rootPath)}
@@ -160,7 +160,7 @@ export const App: React.FC = () => {
         onOpenSettings={() => setShowSettings(true)}
       />
 
-      <main className="flex min-h-0 flex-1 overflow-hidden">
+      <main className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
         {dualPane ? (
           <>
             <TreePane

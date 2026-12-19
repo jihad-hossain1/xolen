@@ -58,17 +58,38 @@ def patch_main_activity(android_root: pathlib.Path) -> None:
     desired = f"""package {pkg_name}
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
-import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {{
   override fun onCreate(savedInstanceState: Bundle?) {{
-    enableEdgeToEdge()
     super.onCreate(savedInstanceState)
+    // Keep WebView cleanly between status bar and navigation bar (no edge-to-edge overlap)
+    WindowCompat.setDecorFitsSystemWindows(window, true)
+    val isNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    val barColor = if (isNight) Color.parseColor("#18181b") else Color.parseColor("#f4f6f9")
+    val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+    insetsController.isAppearanceLightStatusBars = !isNight
+    insetsController.isAppearanceLightNavigationBars = !isNight
+    @Suppress("DEPRECATION")
+    window.statusBarColor = barColor
+    @Suppress("DEPRECATION")
+    window.navigationBarColor = barColor
+    val content = findViewById<android.view.View>(android.R.id.content)
+    content.setBackgroundColor(barColor)
+    ViewCompat.setOnApplyWindowInsetsListener(content) {{ v, insets ->
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      insets
+    }}
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {{
       try {{
         val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {{
