@@ -11,10 +11,7 @@ use image::ImageFormat;
 use crate::error::{XplorarError, XplorarResult};
 
 fn cache_dir() -> PathBuf {
-    dirs::cache_dir()
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join("linux-xplorar")
-        .join("thumbnails")
+    crate::platform::app_cache_dir().join("thumbnails")
 }
 
 pub fn get_image_thumbnail_data_uri(path: &Path, max_dim: u32) -> XplorarResult<String> {

@@ -143,9 +143,15 @@ npm run tauri dev
 npm run tauri build
 ```
 
-### Automated GitHub Actions Release
+### Automated GitHub Actions Release (Linux + Android APK)
 
-Merging or pushing to `main` (or pushing a `v*` tag / running **Actions → Release Linux**) triggers `.github/workflows/release.yml`, which runs all Rust and frontend checks before building & publishing `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases. If the current `package.json` version tag already exists (e.g. `v0.1.0`), the workflow automatically increments the patch version (`v0.1.1`, `v0.1.2`, …) for the published release without creating extra commits on `main`.
+Merging or pushing to `main` (or pushing a `v*` tag / running **Actions → Release Linux & Android**) triggers `.github/workflows/release.yml`:
+1. **`verify`** — runs `cargo test -p xplorar-core`, `npm run build`, and `npm test`.
+2. **`determine-version`** — uses the current version if its tag doesn't exist yet, or automatically increments the patch version from existing tags (e.g. `v0.1.0` → `v0.1.1`) without creating extra commits on `main`.
+3. **`release-linux`** — builds and publishes `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases.
+4. **`release-android`** — builds the ARM64 Android `.apk` (`aarch64-linux-android`) with storage/LAN permissions configured by `.github/scripts/configure-android.py` and attaches it to the **same** GitHub Release.
+   - **Zero-setup default:** builds a sideloadable debug APK (`...-android-arm64-debug.apk`).
+   - **Optional signed release APK:** add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` under **Settings → Secrets and variables → Actions**.
 
 To cut a specific minor/major release manually, bump `version` in `package.json`, `Cargo.toml`, and `src-tauri/tauri.conf.json`, then merge to `main` (or push the tag):
 
@@ -155,6 +161,8 @@ git push origin main
 git tag v0.2.0
 git push origin v0.2.0
 ```
+
+> **Android feature note:** Core file browsing, archives, viewers (Markdown/Text/Hex/Image/PDF/SQLite/Video/Audio), Disk Map, Encrypted Vault, FTP, WebDAV, DLNA, and the LAN Web Server work on Android with long-press context menus. Desktop-only features (`pkexec` Root mode, FreeDesktop Trash, `lsblk`/`udisksctl`, Flatpak/`.desktop` App Manager, `smbclient`, `rclone`, `ssh`, `git`) are automatically hidden on Android.
 
 ---
 

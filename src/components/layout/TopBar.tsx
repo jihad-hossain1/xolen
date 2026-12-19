@@ -51,6 +51,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const activePane = useXplorarStore((s) => s.activePane);
   const pane = useXplorarStore((s) => s.panes[s.activePane]);
   const config = useXplorarStore((s) => s.config);
+  const platform = useXplorarStore((s) => s.platform);
   const navigateRoot = useXplorarStore((s) => s.navigateRoot);
   const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
   const toggleRootMode = useXplorarStore((s) => s.toggleRootMode);
@@ -152,23 +153,25 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span>Hidden</span>
         </button>
 
-        <button
-          type="button"
-          onClick={() => void toggleRootMode()}
-          className={`flex items-center gap-1 rounded border px-2 py-1 ${
-            config.root_mode
-              ? "border-red-500/70 bg-red-500/20 text-red-300"
-              : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
-          }`}
-          title="Toggle pkexec Root Mode for elevated operations"
-        >
-          {config.root_mode ? (
-            <ShieldAlert className="h-3.5 w-3.5" />
-          ) : (
-            <ShieldOff className="h-3.5 w-3.5" />
-          )}
-          <span>Root</span>
-        </button>
+        {platform.supports_root && (
+          <button
+            type="button"
+            onClick={() => void toggleRootMode()}
+            className={`flex items-center gap-1 rounded border px-2 py-1 ${
+              config.root_mode
+                ? "border-red-500/70 bg-red-500/20 text-red-300"
+                : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+            }`}
+            title="Toggle pkexec Root Mode for elevated operations"
+          >
+            {config.root_mode ? (
+              <ShieldAlert className="h-3.5 w-3.5" />
+            ) : (
+              <ShieldOff className="h-3.5 w-3.5" />
+            )}
+            <span>Root</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -200,25 +203,29 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden lg:inline">Vault</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenApps}
-          className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-sky-300 hover:bg-zinc-700"
-          title="Linux Application Manager"
-        >
-          <Package className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">Apps</span>
-        </button>
+        {platform.supports_app_manager && (
+          <button
+            type="button"
+            onClick={onOpenApps}
+            className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-sky-300 hover:bg-zinc-700"
+            title="Linux Application Manager"
+          >
+            <Package className="h-3.5 w-3.5" />
+            <span className="hidden lg:inline">Apps</span>
+          </button>
+        )}
 
-        <button
-          type="button"
-          onClick={onOpenGit}
-          className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-orange-300 hover:bg-zinc-700"
-          title="Inspect Git repository"
-        >
-          <GitBranch className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">Git</span>
-        </button>
+        {platform.supports_git && (
+          <button
+            type="button"
+            onClick={onOpenGit}
+            className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-orange-300 hover:bg-zinc-700"
+            title="Inspect Git repository"
+          >
+            <GitBranch className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">Git</span>
+          </button>
+        )}
 
         <button
           type="button"
@@ -230,15 +237,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="hidden xl:inline">Net</span>
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenSsh}
-          className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-emerald-300 hover:bg-zinc-700"
-          title="Built-in SSH Shell"
-        >
-          <Terminal className="h-3.5 w-3.5" />
-          <span className="hidden xl:inline">SSH</span>
-        </button>
+        {platform.supports_ssh && (
+          <button
+            type="button"
+            onClick={onOpenSsh}
+            className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-emerald-300 hover:bg-zinc-700"
+            title="Built-in SSH Shell"
+          >
+            <Terminal className="h-3.5 w-3.5" />
+            <span className="hidden xl:inline">SSH</span>
+          </button>
+        )}
 
         <button
           type="button"

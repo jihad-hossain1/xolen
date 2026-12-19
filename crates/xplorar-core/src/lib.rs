@@ -1,6 +1,7 @@
 pub mod config;
 pub mod error;
 pub mod jobs;
+pub mod platform;
 pub mod services;
 pub mod tools;
 pub mod vfs;
@@ -352,5 +353,12 @@ mod tests {
 
         let stopped = mgr.stop();
         assert!(!stopped.running);
+    }
+
+    #[test]
+    fn platform_capabilities_reports_valid_os() {
+        let caps = crate::platform::PlatformCapabilities::current();
+        assert!(!caps.platform.is_empty());
+        assert!(caps.supports_drives);
     }
 }

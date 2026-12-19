@@ -10,6 +10,7 @@ import type {
   JobProgress,
   ListOptions,
   PaneId,
+  PlatformCapabilities,
   SortField,
   SortOrder,
   ThemeId,
@@ -36,6 +37,7 @@ export interface ToastMessage {
 
 interface XplorarStore {
   initialized: boolean;
+  platform: PlatformCapabilities;
   homeDir: string;
   activePane: PaneId;
   panes: Record<PaneId, PaneState>;
@@ -148,8 +150,22 @@ function buildListOptions(cfg: AppConfig): ListOptions {
   };
 }
 
+const DEFAULT_PLATFORM: PlatformCapabilities = {
+  platform: "linux",
+  supports_trash: true,
+  supports_root: true,
+  supports_drives: true,
+  supports_app_manager: true,
+  supports_git: true,
+  supports_ssh: true,
+  supports_system_open: true,
+  supports_smb: true,
+  supports_rclone: true,
+};
+
 export const useXplorarStore = create<XplorarStore>((set, get) => ({
   initialized: false,
+  platform: DEFAULT_PLATFORM,
   homeDir: "/",
   activePane: "left",
   panes: {
@@ -171,7 +187,8 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       return;
     }
     try {
-      const [home, cfg, drives] = await Promise.all([
+      const [platform, home, cfg, drives] = await Promise.all([
+        ipc.getPlatformCapabilities().catch(() => DEFAULT_PLATFORM),
         ipc.getHomeDir(),
         ipc.loadConfig(),
         ipc.listDrives(),
@@ -179,11 +196,20 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
 
       const normalizedTheme = normalizeThemeId(cfg.theme);
       applyThemeToDocument(normalizedTheme);
+      const isNarrowMobile =
+        platform.platform === "android" &&
+        typeof window !== "undefined" &&
+        window.innerWidth < 768;
 
       set({
         initialized: true,
+        platform,
         homeDir: home,
-        config: { ...cfg, theme: normalizedTheme, dual_pane: cfg.dual_pane ?? true },
+        config: {
+          ...cfg,
+          theme: normalizedTheme,
+          dual_pane: isNarrowMobile ? false : (cfg.dual_pane ?? true),
+        },
         drives,
         panes: {
           left: makeEmptyPane(home),

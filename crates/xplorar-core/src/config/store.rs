@@ -39,9 +39,14 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         let mut favorites = Vec::new();
-        if let Some(home) = dirs::home_dir() {
+        let home = crate::platform::app_home_dir();
+        if home.exists() {
             favorites.push(FavoriteItem {
-                label: "Home".to_string(),
+                label: if cfg!(target_os = "android") {
+                    "Internal".to_string()
+                } else {
+                    "Home".to_string()
+                },
                 path: home.to_string_lossy().to_string(),
             });
             for (label, sub) in [
@@ -49,6 +54,7 @@ impl Default for AppConfig {
                 ("Documents", "Documents"),
                 ("Downloads", "Downloads"),
                 ("Pictures", "Pictures"),
+                ("DCIM", "DCIM"),
             ] {
                 let p = home.join(sub);
                 if p.exists() {
@@ -85,10 +91,7 @@ impl Default for AppConfig {
 }
 
 pub fn config_file_path() -> PathBuf {
-    dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join("linux-xplorar")
-        .join("config.json")
+    crate::platform::app_config_dir().join("config.json")
 }
 
 pub fn load_config() -> AppConfig {

@@ -35,6 +35,7 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
   onSearch,
 }) => {
   const activePane = useXplorarStore((s) => s.activePane);
+  const platform = useXplorarStore((s) => s.platform);
   const dualPane = useXplorarStore((s) => s.config.dual_pane ?? true);
   const toolbarButtons = useXplorarStore((s) => s.config.toolbar_buttons);
   const clipboard = useXplorarStore((s) => s.clipboard);
@@ -176,12 +177,12 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
       {has("delete") && (
         <button
           type="button"
-          onClick={() => void deleteSelected(false)}
+          onClick={() => void deleteSelected(!platform.supports_trash)}
           className={btnClass}
-          title="Move selected to Trash (Delete)"
+          title={platform.supports_trash ? "Move selected to Trash (Delete)" : "Delete selected"}
         >
           <Trash2 className="h-4 w-4 text-rose-400" />
-          <span>Trash</span>
+          <span>{platform.supports_trash ? "Trash" : "Delete"}</span>
         </button>
       )}
 

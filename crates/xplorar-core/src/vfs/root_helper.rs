@@ -1,25 +1,36 @@
 use std::path::Path;
+#[cfg(not(target_os = "android"))]
 use std::process::Command;
 
 use crate::error::{XplorarError, XplorarResult};
 
 fn run_pkexec(program: &str, args: &[&str]) -> XplorarResult<String> {
-    let out = Command::new("pkexec")
-        .arg(program)
-        .args(args)
-        .output()
-        .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke pkexec: {e}")))?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let out = Command::new("pkexec")
+            .arg(program)
+            .args(args)
+            .output()
+            .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke pkexec: {e}")))?;
 
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(XplorarError::PermissionDenied(if stderr.is_empty() {
-            "Elevated operation cancelled or failed".to_string()
-        } else {
-            stderr
-        }));
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(XplorarError::PermissionDenied(if stderr.is_empty() {
+                "Elevated operation cancelled or failed".to_string()
+            } else {
+                stderr
+            }));
+        }
+
+        Ok(String::from_utf8_lossy(&out.stdout).to_string())
     }
-
-    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+    #[cfg(target_os = "android")]
+    {
+        let _ = (program, args);
+        Err(XplorarError::PermissionDenied(
+            "Elevated pkexec root operations are only available on Linux desktop".to_string(),
+        ))
+    }
 }
 
 pub fn root_copy(src: &Path, dst: &Path) -> XplorarResult<()> {

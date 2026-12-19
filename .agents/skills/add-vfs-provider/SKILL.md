@@ -30,6 +30,7 @@ description: >-
 - Always configure explicit connect and read/write timeouts (e.g., 6s connect, 15s read/write) so offline LAN devices never hang the UI.
 - Wire a `remote_test_connection` path for every new protocol so the **Test** button in `NetworkManagerView.tsx` works.
 - Document required external CLI tools (e.g., `rclone`, `smbclient`) and auth troubleshooting steps in `README.md`.
+- For Linux-only protocols/CLIs, expose a capability flag in `PlatformCapabilities` (`crates/xplorar-core/src/platform.rs`) and hide the option in `NetworkManagerView.tsx` on Android.
 
 ## 4. Verification
 

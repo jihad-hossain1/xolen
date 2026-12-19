@@ -17,6 +17,7 @@ import type {
   LinuxAppInfo,
   ListOptions,
   MimeHandlerInfo,
+  PlatformCapabilities,
   RemoteEntry,
   RemoteProfile,
   SearchHit,
@@ -36,6 +37,9 @@ export function isTauriRuntime(): boolean {
 }
 
 export const ipc = {
+  getPlatformCapabilities: () =>
+    invoke<PlatformCapabilities>("get_platform_capabilities"),
+
   getHomeDir: () => invoke<string>("get_home_dir"),
 
   listDir: (uri: string, options: ListOptions) =>

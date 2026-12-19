@@ -51,10 +51,7 @@ impl VaultService {
     }
 
     pub fn default_location() -> Self {
-        let dir = dirs::data_local_dir()
-            .unwrap_or_else(|| PathBuf::from("/tmp"))
-            .join("linux-xplorar")
-            .join("vault");
+        let dir = crate::platform::app_data_dir().join("vault");
         Self::new(dir)
     }
 

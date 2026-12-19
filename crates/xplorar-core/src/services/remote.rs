@@ -48,10 +48,7 @@ pub struct DlnaDevice {
 }
 
 fn profiles_file() -> PathBuf {
-    dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join("linux-xplorar")
-        .join("remotes.json")
+    crate::platform::app_config_dir().join("remotes.json")
 }
 
 pub fn load_remote_profiles() -> Vec<RemoteProfile> {
