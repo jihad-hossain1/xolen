@@ -223,7 +223,7 @@ jobs:
 
       - name: Initialize & configure Android project
         run: |
-          npx tauri android init --ci
+          npx tauri android init --ci --skip-targets-install
           python3 .github/scripts/configure-android.py src-tauri/gen/android
 
       - name: Build Android APK (signed release if keystore configured, else sideloadable debug)
