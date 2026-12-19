@@ -11,6 +11,7 @@ interface NetworkManagerViewProps {
 
 export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose }) => {
   const activePane = useXplorarStore((s) => s.activePane);
+  const platform = useXplorarStore((s) => s.platform);
   const destDir = useXplorarStore((s) => s.panes[activePane].rootPath);
   const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
   const pushToast = useXplorarStore((s) => s.pushToast);
@@ -36,8 +37,10 @@ export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose 
 
   useEffect(() => {
     ipc.remoteProfilesLoad().then(setProfiles);
-    ipc.cloudListRcloneRemotes().then(setRcloneRemotes).catch(() => {});
-  }, []);
+    if (platform.supports_rclone) {
+      ipc.cloudListRcloneRemotes().then(setRcloneRemotes).catch(() => {});
+    }
+  }, [platform.supports_rclone]);
 
   const browse = async (prof: RemoteProfile, path: string) => {
     setSelected(prof);
@@ -175,9 +178,11 @@ export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose 
             >
               <option value="webdav">WebDAV (Nextcloud / Box / HTTPS)</option>
               <option value="ftp">FTP</option>
-              <option value="sftp">SFTP (OpenSSH)</option>
-              <option value="smb">LAN / SMB (Samba)</option>
-              <option value="cloud_rclone">Cloud (rclone: GDrive/OneDrive/Dropbox)</option>
+              {platform.supports_ssh && <option value="sftp">SFTP (OpenSSH)</option>}
+              {platform.supports_smb && <option value="smb">LAN / SMB (Samba)</option>}
+              {platform.supports_rclone && (
+                <option value="cloud_rclone">Cloud (rclone: GDrive/OneDrive/Dropbox)</option>
+              )}
             </select>
             <input
               required

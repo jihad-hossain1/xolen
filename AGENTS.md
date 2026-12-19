@@ -22,6 +22,7 @@ Always follow these repository rules when adding, modifying, or removing any fea
 6. **Errors & Notifications**: Never set persistent `pane.error` for transient child-folder, archive, or action errors — use `pushToast("error", ...)` (auto-dismissing + `×` button) and remove failed child/archive paths from `expandedPaths`. Only set `pane.error` when `path === pane.rootPath`.
 7. **Zero Dead Code on Removal**: When removing a feature, delete its Rust service, `tauri::command` handler, `generate_handler![]` entry, `src/lib/ipc.ts` wrapper, `src/types/vfs.ts` types, store actions, UI triggers, unused npm/Cargo dependencies, and stale `README.md` entries.
 8. **Archive URI Safety**: Whenever handling a `VfsEntry`, check `entry.uri.startsWith("archive://")` before assuming local filesystem write, `xdg-open`, chmod, or delete support.
+9. **Android Cross-Platform Safety**: Never call `dirs::*` directly inside `crates/xplorar-core/` — use `crate::platform::{app_home_dir, app_config_dir, app_data_dir, app_cache_dir}` (initialized from Tauri's `app.path()` in `.setup()`). Guard Linux-only crates/CLIs (`trash`, `xdg-open`, `xdg-mime`, `pkexec`, `lsblk`, `udisksctl`, `flatpak`, `smbclient`, `rclone`, `ssh`, `git`) with `#[cfg(not(target_os = "android"))]` and hide unsupported controls in React via `useXplorarStore((s) => s.platform)`.
 
 ## Mandatory Completion Gate
 

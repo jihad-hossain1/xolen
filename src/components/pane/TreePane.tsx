@@ -85,6 +85,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
   const isActive = useXplorarStore((s) => s.activePane === paneId);
   const pane = useXplorarStore((s) => s.panes[paneId]);
   const config = useXplorarStore((s) => s.config);
+  const platform = useXplorarStore((s) => s.platform);
   const drives = useXplorarStore((s) => s.drives);
   const trashEntries = useXplorarStore((s) => s.trashEntries);
 
@@ -109,6 +110,14 @@ export const TreePane: React.FC<TreePaneProps> = ({
   const [selectedTrashIds, setSelectedTrashIds] = useState<string[]>([]);
 
   const parentRef = useRef<HTMLDivElement>(null);
+  const longPressTimer = useRef<number | null>(null);
+
+  const clearLongPress = () => {
+    if (longPressTimer.current !== null) {
+      window.clearTimeout(longPressTimer.current);
+      longPressTimer.current = null;
+    }
+  };
 
   const flatRows = useMemo<FlatTreeRow[]>(() => {
     const rows: FlatTreeRow[] = [];
@@ -232,18 +241,20 @@ export const TreePane: React.FC<TreePaneProps> = ({
             </div>
           ))}
 
-          <button
-            type="button"
-            onClick={() => void setViewMode(paneId, pane.viewMode === "trash" ? "tree" : "trash")}
-            className={`flex items-center gap-1 rounded px-2 py-0.5 ${
-              pane.viewMode === "trash"
-                ? "bg-rose-500/20 text-rose-300"
-                : "bg-zinc-800/60 text-zinc-300 hover:bg-zinc-700"
-            }`}
-          >
-            <Trash2 className="h-3 w-3 text-rose-400" />
-            <span>Trash</span>
-          </button>
+          {platform.supports_trash && (
+            <button
+              type="button"
+              onClick={() => void setViewMode(paneId, pane.viewMode === "trash" ? "tree" : "trash")}
+              className={`flex items-center gap-1 rounded px-2 py-0.5 ${
+                pane.viewMode === "trash"
+                  ? "bg-rose-500/20 text-rose-300"
+                  : "bg-zinc-800/60 text-zinc-300 hover:bg-zinc-700"
+              }`}
+            >
+              <Trash2 className="h-3 w-3 text-rose-400" />
+              <span>Trash</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -366,6 +377,20 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       setFocused(paneId, entry.path);
                       setContextMenu({ x: e.clientX, y: e.clientY, entry });
                     }}
+                    onTouchStart={(e) => {
+                      const touch = e.touches[0];
+                      if (!touch) return;
+                      clearLongPress();
+                      const tx = touch.clientX;
+                      const ty = touch.clientY;
+                      longPressTimer.current = window.setTimeout(() => {
+                        setFocused(paneId, entry.path);
+                        setContextMenu({ x: tx, y: ty, entry });
+                      }, 500);
+                    }}
+                    onTouchMove={clearLongPress}
+                    onTouchEnd={clearLongPress}
+                    onTouchCancel={clearLongPress}
                     className={`flex cursor-pointer items-center justify-between gap-2 pr-2 text-xs ${
                       isSelected
                         ? "bg-amber-500/20 text-amber-100"

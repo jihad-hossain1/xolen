@@ -76,6 +76,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const pane = useXplorarStore((s) => s.panes[paneId]);
   const config = useXplorarStore((s) => s.config);
+  const platform = useXplorarStore((s) => s.platform);
   const dualPane = config.dual_pane ?? true;
   const clipboard = useXplorarStore((s) => s.clipboard);
 
@@ -179,7 +180,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   // Fetch matching Linux .desktop apps when hovering "Open with"
   useEffect(() => {
-    if (activeSubmenu !== "open_with" || !isFile || isInArchive || !isTauriRuntime()) return;
+    if (
+      activeSubmenu !== "open_with" ||
+      !isFile ||
+      isInArchive ||
+      !platform.supports_system_open ||
+      !isTauriRuntime()
+    ) {
+      return;
+    }
     let active = true;
     setLoadingApps(true);
     ipc
@@ -371,7 +380,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 <span>SQLite Explorer</span>
               </button>
 
-              {!isInArchive && (
+              {!isInArchive && platform.supports_system_open && (
                 <>
                   {divider}
                   <button
@@ -776,13 +785,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           <button
             type="button"
             onClick={() => {
-              void deleteSelected(false, targetPaths);
+              void deleteSelected(!platform.supports_trash, targetPaths);
               onClose();
             }}
             className={`${itemBtn} text-rose-400 hover:bg-rose-500/15`}
           >
             <Trash2 className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-            <span>Delete (Move to Trash)</span>
+            <span>{platform.supports_trash ? "Delete (Move to Trash)" : "Delete Permanently"}</span>
           </button>
         </>
       )}

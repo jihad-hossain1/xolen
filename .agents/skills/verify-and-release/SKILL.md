@@ -38,11 +38,15 @@ When adding or removing IPC features:
    - `src-tauri/tauri.conf.json` (`"version"`)
 2. Run `bash .agents/skills/verify-and-release/scripts/verify.sh`.
 3. Commit the changes and let the user push/merge (never push unprompted):
-   - Merging or pushing to `main` automatically triggers `.github/workflows/release.yml`, runs verification, auto-increments the patch version if `v<version>` already exists on GitHub, and publishes `.AppImage`, `.deb`, and `.rpm` bundles to GitHub Releases.
+   - Merging or pushing to `main` automatically triggers `.github/workflows/release.yml` (`verify` → `determine-version` → `release-linux` → `release-android`):
+     - Auto-increments the patch version if `v<version>` already exists on GitHub (no extra bot commits on `main`).
+     - Publishes `.AppImage`, `.deb`, and `.rpm` bundles on `ubuntu-22.04`.
+     - Initializes & patches Android (`python3 .github/scripts/configure-android.py`), builds the `aarch64` `.apk` (signed release if `ANDROID_KEYSTORE_*` secrets are set, otherwise sideloadable debug APK), and attaches it to the same GitHub Release.
    - For a specific major/minor release, bump all three files above, commit, and optionally tag:
      ```bash
      git tag vX.Y.Z
      git push origin main
      git push origin vX.Y.Z
      ```
-4. Note for CI workflows: keep `actions/checkout@v7` and `actions/setup-node@v7` (Node 24 native) in `.github/workflows/*.yml`, and keep `npm ci` before any temporary version bump in `release.yml`.
+4. Note for CI workflows: keep `actions/checkout@v7` and `actions/setup-node@v7` (Node 24 native) in `.github/workflows/*.yml`, and keep `npm ci` before any version sync step.
+5. When modifying Android permissions or `MainActivity.kt` hooks, update `.github/scripts/configure-android.py` (keep it idempotent) and verify it with a dry-run test.

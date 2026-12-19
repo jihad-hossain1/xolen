@@ -1,3 +1,4 @@
+#[cfg(not(target_os = "android"))]
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -15,11 +16,13 @@ pub struct DriveInfo {
     pub is_removable: bool,
 }
 
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Deserialize)]
 struct LsblkOutput {
     blockdevices: Vec<LsblkDevice>,
 }
 
+#[cfg(not(target_os = "android"))]
 #[derive(Debug, Deserialize)]
 struct LsblkDevice {
     name: String,
@@ -32,6 +35,7 @@ struct LsblkDevice {
     children: Option<Vec<LsblkDevice>>,
 }
 
+#[cfg(not(target_os = "android"))]
 fn collect_devices(devs: &[LsblkDevice], parent_rm: bool, out: &mut Vec<DriveInfo>) {
     for dev in devs {
         let is_rm = dev.rm.unwrap_or(false) || parent_rm;
@@ -73,41 +77,89 @@ fn collect_devices(devs: &[LsblkDevice], parent_rm: bool, out: &mut Vec<DriveInf
 }
 
 pub fn list_drives() -> XplorarResult<Vec<DriveInfo>> {
-    let output = Command::new("lsblk")
-        .args(["-J", "-b", "-o", "NAME,LABEL,MOUNTPOINT,MOUNTPOINTS,SIZE,RM,FSTYPE"])
-        .output();
-
-    if let Ok(out) = output {
-        if out.status.success() {
-            if let Ok(parsed) = serde_json::from_slice::<LsblkOutput>(&out.stdout) {
-                let mut drives = Vec::new();
-                collect_devices(&parsed.blockdevices, false, &mut drives);
-                return Ok(drives);
+    #[cfg(target_os = "android")]
+    {
+        let mut drives = vec![DriveInfo {
+            name: "internal".to_string(),
+            label: "Internal Storage".to_string(),
+            device_path: "/storage/emulated/0".to_string(),
+            mount_point: "/storage/emulated/0".to_string(),
+            fs_type: Some("fuse".to_string()),
+            total_bytes: 0,
+            is_removable: false,
+        }];
+        if let Ok(rd) = std::fs::read_dir("/storage") {
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name == "emulated" || name == "self" {
+                    continue;
+                }
+                let p = entry.path();
+                if p.is_dir() {
+                    let mp = p.to_string_lossy().to_string();
+                    drives.push(DriveInfo {
+                        name: name.clone(),
+                        label: format!("SD / USB ({name})"),
+                        device_path: mp.clone(),
+                        mount_point: mp,
+                        fs_type: None,
+                        total_bytes: 0,
+                        is_removable: true,
+                    });
+                }
             }
         }
+        Ok(drives)
     }
 
-    // Fallback: minimal root entry
-    Ok(vec![DriveInfo {
-        name: "root".to_string(),
-        label: "Root Filesystem".to_string(),
-        device_path: "/".to_string(),
-        mount_point: "/".to_string(),
-        fs_type: None,
-        total_bytes: 0,
-        is_removable: false,
-    }])
+    #[cfg(not(target_os = "android"))]
+    {
+        let output = Command::new("lsblk")
+            .args(["-J", "-b", "-o", "NAME,LABEL,MOUNTPOINT,MOUNTPOINTS,SIZE,RM,FSTYPE"])
+            .output();
+
+        if let Ok(out) = output {
+            if out.status.success() {
+                if let Ok(parsed) = serde_json::from_slice::<LsblkOutput>(&out.stdout) {
+                    let mut drives = Vec::new();
+                    collect_devices(&parsed.blockdevices, false, &mut drives);
+                    return Ok(drives);
+                }
+            }
+        }
+
+        // Fallback: minimal root entry
+        Ok(vec![DriveInfo {
+            name: "root".to_string(),
+            label: "Root Filesystem".to_string(),
+            device_path: "/".to_string(),
+            mount_point: "/".to_string(),
+            fs_type: None,
+            total_bytes: 0,
+            is_removable: false,
+        }])
+    }
 }
 
 pub fn unmount_drive(device_path: &str) -> XplorarResult<()> {
-    let out = Command::new("udisksctl")
-        .args(["unmount", "-b", device_path])
-        .output()
-        .map_err(|e| XplorarError::CommandFailed(format!("udisksctl failed: {e}")))?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let out = Command::new("udisksctl")
+            .args(["unmount", "-b", device_path])
+            .output()
+            .map_err(|e| XplorarError::CommandFailed(format!("udisksctl failed: {e}")))?;
 
-    if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(XplorarError::CommandFailed(stderr));
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(XplorarError::CommandFailed(stderr));
+        }
+        Ok(())
     }
-    Ok(())
+    #[cfg(target_os = "android")]
+    {
+        let _ = device_path;
+        Err(XplorarError::InvalidArgument(
+            "Unmounting drives must be done from Android Settings → Storage".to_string(),
+        ))
+    }
 }

@@ -277,5 +277,18 @@ export interface SshExecResult {
   exit_code: number;
 }
 
+export interface PlatformCapabilities {
+  platform: string;
+  supports_trash: boolean;
+  supports_root: boolean;
+  supports_drives: boolean;
+  supports_app_manager: boolean;
+  supports_git: boolean;
+  supports_ssh: boolean;
+  supports_system_open: boolean;
+  supports_smb: boolean;
+  supports_rclone: boolean;
+}
+
 
 

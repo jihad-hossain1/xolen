@@ -16,6 +16,7 @@ Follow these checklists strictly so every feature addition or removal stays cons
    - Core logic, filesystem, crypto, parsing, networking → `crates/xplorar-core/src/services/` (or `vfs/` / `tools/`).
    - Export module from its parent `mod.rs`.
    - Keep `xplorar-core` free of `tauri` dependencies.
+   - Use `crate::platform::*` instead of `dirs::*` for paths, and guard Linux-only crates/CLIs with `#[cfg(not(target_os = "android"))]` (add a flag to `PlatformCapabilities` in `crates/xplorar-core/src/platform.rs` if the feature is desktop-only).
 2. **Add Rust unit tests**:
    - Add tests in `crates/xplorar-core/src/lib.rs` (use `tempfile::TempDir` for filesystem tests).
 3. **Wire Tauri v2 IPC** (`src-tauri/src/lib.rs`):

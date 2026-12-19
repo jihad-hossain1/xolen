@@ -4,6 +4,7 @@ use std::fs::{self, Metadata};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "android"))]
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
@@ -290,7 +291,17 @@ impl VfsProvider for LocalFsProvider {
                     fs::remove_file(&path)?;
                 }
             } else {
-                trash::delete(&path).map_err(|e| XplorarError::Trash(e.to_string()))?;
+                #[cfg(not(target_os = "android"))]
+                {
+                    trash::delete(&path).map_err(|e| XplorarError::Trash(e.to_string()))?;
+                }
+                #[cfg(target_os = "android")]
+                {
+                    return Err(XplorarError::Trash(
+                        "Trash is not supported on Android. Use permanent delete (Shift+Delete) instead."
+                            .to_string(),
+                    ));
+                }
             }
             Ok(())
         })
@@ -306,11 +317,21 @@ pub fn set_permissions(path: &Path, octal_mode: u32) -> XplorarResult<()> {
 }
 
 pub fn open_with_system_app(path: &Path) -> XplorarResult<()> {
-    Command::new("xdg-open")
-        .arg(path)
-        .spawn()
-        .map_err(|e| XplorarError::CommandFailed(format!("Failed to launch xdg-open: {e}")))?;
-    Ok(())
+    #[cfg(not(target_os = "android"))]
+    {
+        Command::new("xdg-open")
+            .arg(path)
+            .spawn()
+            .map_err(|e| XplorarError::CommandFailed(format!("Failed to launch xdg-open: {e}")))?;
+        Ok(())
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = path;
+        Err(XplorarError::InvalidArgument(
+            "Opening with external desktop app is not available on Android".to_string(),
+        ))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -320,65 +341,84 @@ pub struct MimeHandlerInfo {
 }
 
 pub fn query_default_app(path: &Path) -> XplorarResult<MimeHandlerInfo> {
-    let mime_out = Command::new("xdg-mime")
-        .args(["query", "filetype"])
-        .arg(path)
-        .output()
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+    #[cfg(not(target_os = "android"))]
+    {
+        let mime_out = Command::new("xdg-mime")
+            .args(["query", "filetype"])
+            .arg(path)
+            .output()
+            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
 
-    let mime_type = String::from_utf8_lossy(&mime_out.stdout).trim().to_string();
-    if mime_type.is_empty() {
-        return Ok(MimeHandlerInfo {
+        let mime_type = String::from_utf8_lossy(&mime_out.stdout).trim().to_string();
+        if mime_type.is_empty() {
+            return Ok(MimeHandlerInfo {
+                mime_type: "application/octet-stream".to_string(),
+                default_desktop_file: None,
+            });
+        }
+
+        let app_out = Command::new("xdg-mime")
+            .args(["query", "default", &mime_type])
+            .output()
+            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+
+        let desktop = String::from_utf8_lossy(&app_out.stdout).trim().to_string();
+        Ok(MimeHandlerInfo {
+            mime_type,
+            default_desktop_file: if desktop.is_empty() {
+                None
+            } else {
+                Some(desktop)
+            },
+        })
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = path;
+        Ok(MimeHandlerInfo {
             mime_type: "application/octet-stream".to_string(),
             default_desktop_file: None,
-        });
+        })
     }
-
-    let app_out = Command::new("xdg-mime")
-        .args(["query", "default", &mime_type])
-        .output()
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
-
-    let desktop = String::from_utf8_lossy(&app_out.stdout).trim().to_string();
-    Ok(MimeHandlerInfo {
-        mime_type,
-        default_desktop_file: if desktop.is_empty() {
-            None
-        } else {
-            Some(desktop)
-        },
-    })
 }
 
 pub fn clear_default_app_handler(mime_type: &str) -> XplorarResult<bool> {
-    let Some(config_dir) = dirs::config_dir() else {
-        return Ok(false);
-    };
-    let mimeapps = config_dir.join("mimeapps.list");
-    if !mimeapps.exists() {
-        return Ok(false);
-    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let Some(config_dir) = dirs::config_dir() else {
+            return Ok(false);
+        };
+        let mimeapps = config_dir.join("mimeapps.list");
+        if !mimeapps.exists() {
+            return Ok(false);
+        }
 
-    let content = fs::read_to_string(&mimeapps)?;
-    let prefix = format!("{mime_type}=");
-    let mut removed = false;
-    let filtered: Vec<&str> = content
-        .lines()
-        .filter(|line| {
-            let trimmed = line.trim();
-            if trimmed.starts_with(&prefix) {
-                removed = true;
-                false
-            } else {
-                true
-            }
-        })
-        .collect();
+        let content = fs::read_to_string(&mimeapps)?;
+        let prefix = format!("{mime_type}=");
+        let mut removed = false;
+        let filtered: Vec<&str> = content
+            .lines()
+            .filter(|line| {
+                let trimmed = line.trim();
+                if trimmed.starts_with(&prefix) {
+                    removed = true;
+                    false
+                } else {
+                    true
+                }
+            })
+            .collect();
 
-    if removed {
-        fs::write(&mimeapps, format!("{}\n", filtered.join("\n")))?;
+        if removed {
+            fs::write(&mimeapps, format!("{}\n", filtered.join("\n")))?;
+        }
+        Ok(removed)
     }
-    Ok(removed)
+    #[cfg(target_os = "android")]
+    {
+        let _ = mime_type;
+        Ok(false)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -391,52 +431,76 @@ pub struct TrashEntry {
 }
 
 pub fn list_trash_entries() -> XplorarResult<Vec<TrashEntry>> {
-    let items =
-        trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
-    let mut result: Vec<TrashEntry> = items
-        .into_iter()
-        .map(|item| {
-            let orig_path = item.original_path();
-            TrashEntry {
-                id: item.id.to_string_lossy().to_string(),
-                name: item.name.to_string_lossy().to_string(),
-                original_parent: item.original_parent.to_string_lossy().to_string(),
-                original_path: orig_path.to_string_lossy().to_string(),
-                deleted_at_secs: item.time_deleted,
-            }
-        })
-        .collect();
-    result.sort_by(|a, b| b.deleted_at_secs.cmp(&a.deleted_at_secs));
-    Ok(result)
+    #[cfg(not(target_os = "android"))]
+    {
+        let items =
+            trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+        let mut result: Vec<TrashEntry> = items
+            .into_iter()
+            .map(|item| {
+                let orig_path = item.original_path();
+                TrashEntry {
+                    id: item.id.to_string_lossy().to_string(),
+                    name: item.name.to_string_lossy().to_string(),
+                    original_parent: item.original_parent.to_string_lossy().to_string(),
+                    original_path: orig_path.to_string_lossy().to_string(),
+                    deleted_at_secs: item.time_deleted,
+                }
+            })
+            .collect();
+        result.sort_by(|a, b| b.deleted_at_secs.cmp(&a.deleted_at_secs));
+        Ok(result)
+    }
+    #[cfg(target_os = "android")]
+    {
+        Ok(Vec::new())
+    }
 }
 
 pub fn restore_trash_entries(ids: &[String]) -> XplorarResult<usize> {
-    let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
-    let items =
-        trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
-    let to_restore: Vec<_> = items
-        .into_iter()
-        .filter(|item| id_set.contains(item.id.to_string_lossy().as_ref()))
-        .collect();
-    let count = to_restore.len();
-    trash::os_limited::restore_all(to_restore)
-        .map_err(|e| XplorarError::Trash(e.to_string()))?;
-    Ok(count)
+    #[cfg(not(target_os = "android"))]
+    {
+        let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
+        let items =
+            trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+        let to_restore: Vec<_> = items
+            .into_iter()
+            .filter(|item| id_set.contains(item.id.to_string_lossy().as_ref()))
+            .collect();
+        let count = to_restore.len();
+        trash::os_limited::restore_all(to_restore)
+            .map_err(|e| XplorarError::Trash(e.to_string()))?;
+        Ok(count)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = ids;
+        Ok(0)
+    }
 }
 
 pub fn purge_trash_entries(ids: &[String]) -> XplorarResult<usize> {
-    let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
-    let items =
-        trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
-    let to_purge: Vec<_> = items
-        .into_iter()
-        .filter(|item| id_set.contains(item.id.to_string_lossy().as_ref()))
-        .collect();
-    let count = to_purge.len();
-    trash::os_limited::purge_all(to_purge).map_err(|e| XplorarError::Trash(e.to_string()))?;
-    Ok(count)
+    #[cfg(not(target_os = "android"))]
+    {
+        let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
+        let items =
+            trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+        let to_purge: Vec<_> = items
+            .into_iter()
+            .filter(|item| id_set.contains(item.id.to_string_lossy().as_ref()))
+            .collect();
+        let count = to_purge.len();
+        trash::os_limited::purge_all(to_purge)
+            .map_err(|e| XplorarError::Trash(e.to_string()))?;
+        Ok(count)
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = ids;
+        Ok(0)
+    }
 }
 
 pub fn home_dir_path() -> PathBuf {
-    dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
+    crate::platform::app_home_dir()
 }

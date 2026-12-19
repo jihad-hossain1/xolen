@@ -1,12 +1,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use tauri::{Emitter, State};
+use tauri::{Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
 use xplorar_core::config::store::{load_config, save_config, AppConfig};
 use xplorar_core::error::XplorarResult;
 use xplorar_core::jobs::manager::{ConflictStrategy, JobKind, JobManager, JobProgress};
+use xplorar_core::platform::{init_app_paths, AppPaths, PlatformCapabilities};
 use xplorar_core::services::app_manager::{
     launch_linux_app, list_apps_for_file, list_linux_apps, open_file_with_exec, uninstall_flatpak,
     DesktopAppMatch, LinuxAppInfo,
@@ -48,6 +49,11 @@ pub struct AppState {
     pub jobs: Arc<JobManager>,
     pub vault: Arc<VaultService>,
     pub lan_server: Arc<LanServerManager>,
+}
+
+#[tauri::command]
+fn get_platform_capabilities() -> PlatformCapabilities {
+    PlatformCapabilities::current()
 }
 
 #[tauri::command]
@@ -548,16 +554,43 @@ async fn ssh_exec_command(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let state = AppState {
-        vfs: Arc::new(VfsRouter::with_default_providers()),
-        jobs: Arc::new(JobManager::new()),
-        vault: Arc::new(VaultService::default_location()),
-        lan_server: Arc::new(LanServerManager::new()),
-    };
-
     tauri::Builder::default()
-        .manage(state)
+        .setup(|app| {
+            let resolver = app.path();
+            let config_dir = resolver
+                .app_config_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("/tmp/linux-xplorar"));
+            let data_dir = resolver
+                .app_data_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("/tmp/linux-xplorar"));
+            let cache_dir = resolver
+                .app_cache_dir()
+                .unwrap_or_else(|_| std::path::PathBuf::from("/tmp/linux-xplorar"));
+            let home_dir = if cfg!(target_os = "android") {
+                std::path::PathBuf::from("/storage/emulated/0")
+            } else {
+                resolver
+                    .home_dir()
+                    .unwrap_or_else(|_| std::path::PathBuf::from("/"))
+            };
+
+            init_app_paths(AppPaths {
+                home_dir,
+                config_dir,
+                data_dir,
+                cache_dir,
+            });
+
+            app.manage(AppState {
+                vfs: Arc::new(VfsRouter::with_default_providers()),
+                jobs: Arc::new(JobManager::new()),
+                vault: Arc::new(VaultService::default_location()),
+                lan_server: Arc::new(LanServerManager::new()),
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
+            get_platform_capabilities,
             get_home_dir,
             vfs_list_dir,
             vfs_stat,
