@@ -2,12 +2,18 @@ name: Release Linux
 
 on:
   push:
+    branches:
+      - main
     tags:
       - "v*"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-linux
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -42,6 +48,8 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
@@ -66,13 +74,78 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Fetch existing tags
+        run: git fetch --tags --force
+
+      - name: Determine & apply release version
+        id: version
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, pathlib
+
+          pkg_path = pathlib.Path("package.json")
+          cargo_path = pathlib.Path("Cargo.toml")
+          tauri_path = pathlib.Path("src-tauri/tauri.conf.json")
+
+          pkg = json.loads(pkg_path.read_text(encoding="utf-8"))
+          base_ver = pkg["version"].strip()
+          ref = os.environ.get("GITHUB_REF", "")
+
+          if ref.startswith("refs/tags/v"):
+              version = ref.removeprefix("refs/tags/v")
+          else:
+              tags_out = subprocess.check_output(["git", "tag", "-l", "v*"], text=True)
+              existing_tags = {t.strip() for t in tags_out.splitlines() if t.strip()}
+
+              if f"v{base_ver}" not in existing_tags:
+                  version = base_ver
+              else:
+                  m = re.match(r"^(\d+)\.(\d+)\.(\d+)$", base_ver)
+                  if not m:
+                      raise SystemExit(f"Unsupported base version format: {base_ver}")
+                  major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
+                  max_patch = patch
+                  pat = re.compile(rf"^v{major}\.{minor}\.(\d+)$")
+                  for tag in existing_tags:
+                      tm = pat.match(tag)
+                      if tm:
+                          max_patch = max(max_patch, int(tm.group(1)))
+                  version = f"{major}.{minor}.{max_patch + 1}"
+
+          print(f"Selected release version: {version}")
+
+          # Sync version across package.json, Cargo.toml, and src-tauri/tauri.conf.json for the build
+          pkg["version"] = version
+          pkg_path.write_text(json.dumps(pkg, indent=2) + "\n", encoding="utf-8")
+
+          tauri_cfg = json.loads(tauri_path.read_text(encoding="utf-8"))
+          tauri_cfg["version"] = version
+          tauri_path.write_text(json.dumps(tauri_cfg, indent=2) + "\n", encoding="utf-8")
+
+          cargo_txt = cargo_path.read_text(encoding="utf-8")
+          cargo_updated, count = re.subn(
+              r'(?m)^(version\s*=\s*")[^"]+(")',
+              rf"\g<1>{version}\g<2>",
+              cargo_txt,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Failed to update version in Cargo.toml")
+          cargo_path.write_text(cargo_updated, encoding="utf-8")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={version}\n")
+          PY
+
       - name: Build Linux bundles & publish GitHub Release
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: v__VERSION__
-          releaseName: "Linux Xplorar v__VERSION__"
-          releaseBody: "Automated Linux release (AppImage, DEB, RPM) built after all Rust and frontend tests passed."
+          tagName: v${{ steps.version.outputs.version }}
+          releaseName: "Linux Xplorar v${{ steps.version.outputs.version }}"
+          releaseBody: "Automated Linux release (AppImage, DEB, RPM) built automatically on merge to main after all Rust and frontend tests passed."
           releaseDraft: false
           prerelease: false
+          releaseCommitish: ${{ github.sha }}

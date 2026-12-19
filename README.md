@@ -145,12 +145,15 @@ npm run tauri build
 
 ### Automated GitHub Actions Release
 
-Pushing a version tag triggers `.github/workflows/release.yml`, which runs all Rust and frontend checks before building & publishing `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases:
+Merging or pushing to `main` (or pushing a `v*` tag / running **Actions → Release Linux**) triggers `.github/workflows/release.yml`, which runs all Rust and frontend checks before building & publishing `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases. If the current `package.json` version tag already exists (e.g. `v0.1.0`), the workflow automatically increments the patch version (`v0.1.1`, `v0.1.2`, …) for the published release without creating extra commits on `main`.
+
+To cut a specific minor/major release manually, bump `version` in `package.json`, `Cargo.toml`, and `src-tauri/tauri.conf.json`, then merge to `main` (or push the tag):
 
 ```bash
 git push origin main
-git tag v0.1.0
-git push origin v0.1.0
+# Optional explicit tag:
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ---
