@@ -197,9 +197,8 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       const normalizedTheme = normalizeThemeId(cfg.theme);
       applyThemeToDocument(normalizedTheme);
       const isNarrowMobile =
-        platform.platform === "android" &&
-        typeof window !== "undefined" &&
-        window.innerWidth < 768;
+        platform.platform === "android" ||
+        (typeof window !== "undefined" && window.innerWidth < 768);
 
       set({
         initialized: true,

@@ -149,9 +149,9 @@ Merging or pushing to `main` (or pushing a `v*` tag / running **Actions → Rele
 1. **`verify`** — runs `cargo test -p xplorar-core`, `npm run build`, and `npm test`.
 2. **`determine-version`** — uses the current version if its tag doesn't exist yet, or automatically increments the patch version from existing tags (e.g. `v0.1.0` → `v0.1.1`) without creating extra commits on `main`.
 3. **`release-linux`** — builds and publishes `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases.
-4. **`release-android`** — builds the ARM64 Android `.apk` (`aarch64-linux-android`) with storage/LAN permissions configured by `.github/scripts/configure-android.py` and attaches it to the **same** GitHub Release.
-   - **Zero-setup default:** builds a sideloadable debug APK (`...-android-arm64-debug.apk`).
-   - **Optional signed release APK:** add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` under **Settings → Secrets and variables → Actions**.
+4. **`release-android`** — builds an **optimized release** ARM64 Android `.apk` (`aarch64-linux-android` with `[profile.release]` `opt-level = "z"`, `lto = "thin"`, `strip = true`, `panic = "abort"`, plus R8 optimization and storage/LAN permissions configured by `.github/scripts/configure-android.py`), aligns & verifies it with `zipalign`/`apksigner`, and attaches it to the **same** GitHub Release.
+   - **Signed release APK:** add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` under **Settings → Secrets and variables → Actions** to output `...-android-arm64.apk`.
+   - **Zero-setup fallback:** when those secrets are not set, the workflow still builds the optimized **release** APK and signs it with a fallback debug keystore (`...-android-arm64-devsigned.apk`) so it stays small and sideloadable. (Note: switching from a fallback debug key to a permanent release keystore later requires uninstalling the old APK once before installing the newly signed one.)
 
 To cut a specific minor/major release manually, bump `version` in `package.json`, `Cargo.toml`, and `src-tauri/tauri.conf.json`, then merge to `main` (or push the tag):
 

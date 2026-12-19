@@ -15,6 +15,7 @@ import {
   HardDrive,
   Home,
   Link2,
+  MoreVertical,
   RotateCcw,
   Star,
   Trash2,
@@ -140,10 +141,12 @@ export const TreePane: React.FC<TreePaneProps> = ({
     return rows;
   }, [pane.rootPath, pane.expandedPaths, pane.childrenMap]);
 
+  const isMobileViewport = typeof window !== "undefined" && window.innerWidth < 768;
+
   const rowVirtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 28,
+    estimateSize: () => (isMobileViewport ? 38 : 28),
     overscan: 16,
   });
 
@@ -155,7 +158,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
         if (!isActive) setActivePane(paneId);
         if (contextMenu) setContextMenu(null);
       }}
-      className={`relative flex min-w-0 flex-1 flex-col transition-opacity ${
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden transition-opacity ${
         isActive ? "bg-zinc-950 opacity-100" : "bg-zinc-950/70 opacity-75"
       }`}
     >
@@ -192,13 +195,13 @@ export const TreePane: React.FC<TreePaneProps> = ({
 
       {/* Collapsible Root Locations Strip (Favorites, Drives, Trash) */}
       {showSidebar && (
-        <div className="flex flex-wrap items-center gap-1 border-b border-zinc-800/80 bg-zinc-900/40 px-2 py-1 text-[11px]">
+        <div className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto border-b border-zinc-800/80 bg-zinc-900/40 px-2 py-1 text-[11px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:flex-wrap md:overflow-x-visible">
           {config.favorites.map((fav) => (
             <button
               key={fav.path}
               type="button"
               onClick={() => void navigateRoot(paneId, fav.path)}
-              className="flex items-center gap-1 rounded bg-zinc-800/80 px-2 py-0.5 text-zinc-200 hover:bg-zinc-700"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded bg-zinc-800/80 px-2 py-1 text-zinc-200 hover:bg-zinc-700 md:py-0.5"
               title={fav.path}
             >
               {fav.label === "Home" ? (
@@ -213,12 +216,12 @@ export const TreePane: React.FC<TreePaneProps> = ({
           {drives.map((d) => (
             <div
               key={`${d.device_path}-${d.mount_point}`}
-              className="flex items-center rounded bg-zinc-800/60 text-zinc-300"
+              className="flex shrink-0 items-center whitespace-nowrap rounded bg-zinc-800/60 text-zinc-300"
             >
               <button
                 type="button"
                 onClick={() => void navigateRoot(paneId, d.mount_point)}
-                className="flex items-center gap-1 px-2 py-0.5 hover:bg-zinc-700 rounded-l"
+                className="flex items-center gap-1 rounded-l px-2 py-1 hover:bg-zinc-700 md:py-0.5"
                 title={`${d.device_path} (${d.fs_type ?? "?"}) — ${formatBytes(d.total_bytes)}`}
               >
                 {d.is_removable ? (
@@ -320,7 +323,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
         </div>
       ) : (
         /* Virtualized Dual-Pane Collapsible Tree View */
-        <div ref={parentRef} className="flex-1 overflow-y-auto">
+        <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto">
           {pane.error && (
             <div className="m-2 flex items-start justify-between gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               <span className="break-all">{pane.error}</span>
@@ -362,7 +365,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       width: "100%",
                       height: `${virtualRow.size}px`,
                       transform: `translateY(${virtualRow.start}px)`,
-                      paddingLeft: `${depth * 18 + 8}px`,
+                      paddingLeft: `${depth * (isMobileViewport ? 14 : 18) + 8}px`,
                     }}
                     onClick={() => setFocused(paneId, entry.path)}
                     onDoubleClick={() => {
@@ -430,8 +433,8 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-3 text-[11px] text-zinc-500">
-                      <span className="w-16 text-right font-mono">
+                    <div className="flex shrink-0 items-center gap-2 text-[11px] text-zinc-500 md:gap-3">
+                      <span className="shrink-0 whitespace-nowrap text-right font-mono">
                         {entry.kind === "directory" ? "" : formatBytes(entry.size)}
                       </span>
                       <span className="hidden w-28 text-right xl:inline">
@@ -444,9 +447,22 @@ export const TreePane: React.FC<TreePaneProps> = ({
                         onChange={() =>
                           toggleSelect(paneId, entry.path, entry.kind === "directory")
                         }
-                        className="h-3.5 w-3.5 cursor-pointer accent-amber-500"
+                        className="h-4 w-4 cursor-pointer accent-amber-500 md:h-3.5 md:w-3.5"
                         title="Select item (folder checkbox selects all children)"
                       />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFocused(paneId, entry.path);
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          setContextMenu({ x: rect.left, y: rect.bottom, entry });
+                        }}
+                        className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 md:hidden"
+                        title="More actions"
+                      >
+                        <MoreVertical className="h-3.5 w-3.5" />
+                      </button>
                     </div>
                   </div>
                 );

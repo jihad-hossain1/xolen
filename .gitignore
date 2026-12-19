@@ -2,5 +2,6 @@ node_modules/
 dist/
 target/
 src-tauri/gen/
+*.apk
 .DS_Store
 *.log

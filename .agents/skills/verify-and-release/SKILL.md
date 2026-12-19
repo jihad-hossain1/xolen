@@ -41,7 +41,7 @@ When adding or removing IPC features:
    - Merging or pushing to `main` automatically triggers `.github/workflows/release.yml` (`verify` → `determine-version` → `release-linux` → `release-android`):
      - Auto-increments the patch version if `v<version>` already exists on GitHub (no extra bot commits on `main`).
      - Publishes `.AppImage`, `.deb`, and `.rpm` bundles on `ubuntu-22.04`.
-     - Initializes & patches Android (`python3 .github/scripts/configure-android.py`), builds the `aarch64` `.apk` (signed release if `ANDROID_KEYSTORE_*` secrets are set, otherwise sideloadable debug APK), and attaches it to the same GitHub Release.
+     - Initializes & patches Android (`python3 .github/scripts/configure-android.py`), builds the optimized `aarch64` **release** `.apk` (`[profile.release]` + R8), aligns and signs it via `zipalign`/`apksigner` (using `ANDROID_KEYSTORE_*` secrets when set, else a fallback debug keystore producing `...-android-arm64-devsigned.apk`), verifies the signature, and attaches it to the same GitHub Release.
    - For a specific major/minor release, bump all three files above, commit, and optionally tag:
      ```bash
      git tag vX.Y.Z
