@@ -5,8 +5,11 @@ interface PromptDialogProps {
   title: string;
   label: string;
   initialValue?: string;
+  placeholder?: string;
   confirmLabel?: string;
-  onConfirm: (value: string) => void;
+  checkboxLabel?: string;
+  checkboxDefault?: boolean;
+  onConfirm: (value: string, checked?: boolean) => void;
   onClose: () => void;
 }
 
@@ -14,20 +17,28 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
   title,
   label,
   initialValue = "",
+  placeholder,
   confirmLabel = "Confirm",
+  checkboxLabel,
+  checkboxDefault = false,
   onConfirm,
   onClose,
 }) => {
   const [value, setValue] = useState(initialValue);
+  const [checked, setChecked] = useState(checkboxDefault);
 
   useEffect(() => {
     setValue(initialValue);
   }, [initialValue]);
 
+  useEffect(() => {
+    setChecked(checkboxDefault);
+  }, [checkboxDefault]);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!value.trim()) return;
-    onConfirm(value.trim());
+    onConfirm(value.trim(), checked);
     onClose();
   };
 
@@ -48,10 +59,23 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
               autoFocus
               type="text"
               value={value}
+              placeholder={placeholder}
               onChange={(e) => setValue(e.target.value)}
               className="mt-1.5 w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-sm text-zinc-100 outline-none focus:border-amber-500"
             />
           </label>
+
+          {checkboxLabel && (
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-zinc-300">
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={(e) => setChecked(e.target.checked)}
+                className="h-3.5 w-3.5 accent-amber-500"
+              />
+              <span>{checkboxLabel}</span>
+            </label>
+          )}
 
           <div className="flex justify-end gap-2 pt-2">
             <button

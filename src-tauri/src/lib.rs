@@ -8,7 +8,8 @@ use xplorar_core::config::store::{load_config, save_config, AppConfig};
 use xplorar_core::error::XplorarResult;
 use xplorar_core::jobs::manager::{ConflictStrategy, JobKind, JobManager, JobProgress};
 use xplorar_core::services::app_manager::{
-    launch_linux_app, list_linux_apps, uninstall_flatpak, LinuxAppInfo,
+    launch_linux_app, list_apps_for_file, list_linux_apps, open_file_with_exec, uninstall_flatpak,
+    DesktopAppMatch, LinuxAppInfo,
 };
 use xplorar_core::services::disk_map::{scan_disk_map, DiskNode};
 use xplorar_core::services::file_viewer::{
@@ -19,7 +20,8 @@ use xplorar_core::services::git_explorer::{git_commit_diff, inspect_git_repo, Gi
 use xplorar_core::services::lan_server::{LanServerManager, LanServerStatus};
 use xplorar_core::services::remote::{
     discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
-    remote_list_dir, save_remote_profiles, DlnaDevice, RemoteEntry, RemoteProfile,
+    remote_list_dir, remote_test_connection, save_remote_profiles, DlnaDevice, RemoteEntry,
+    RemoteProfile,
 };
 use xplorar_core::services::sqlite_reader::{
     list_tables, query_table_page, SqlitePageResult, SqliteTableInfo,
@@ -441,6 +443,18 @@ async fn apps_uninstall_flatpak(app_id: String) -> XplorarResult<()> {
 }
 
 #[tauri::command]
+async fn apps_for_file(path: String) -> XplorarResult<Vec<DesktopAppMatch>> {
+    tokio::task::spawn_blocking(move || list_apps_for_file(Path::new(&path)))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn apps_open_file_with(exec: String, path: String) -> XplorarResult<()> {
+    open_file_with_exec(&exec, Path::new(&path))
+}
+
+#[tauri::command]
 async fn git_inspect(path: String) -> XplorarResult<GitRepoSummary> {
     tokio::task::spawn_blocking(move || inspect_git_repo(Path::new(&path)))
         .await
@@ -492,6 +506,11 @@ async fn remote_profiles_save(profiles: Vec<RemoteProfile>) -> XplorarResult<()>
 #[tauri::command]
 async fn remote_browse(profile: RemoteProfile, sub_path: String) -> XplorarResult<Vec<RemoteEntry>> {
     remote_list_dir(&profile, &sub_path).await
+}
+
+#[tauri::command]
+async fn remote_test(profile: RemoteProfile) -> XplorarResult<String> {
+    remote_test_connection(&profile).await
 }
 
 #[tauri::command]
@@ -587,6 +606,8 @@ pub fn run() {
             apps_list,
             apps_launch,
             apps_uninstall_flatpak,
+            apps_for_file,
+            apps_open_file_with,
             git_inspect,
             git_commit_diff_cmd,
             lan_server_status,
@@ -595,6 +616,7 @@ pub fn run() {
             remote_profiles_load,
             remote_profiles_save,
             remote_browse,
+            remote_test,
             remote_download_file,
             dlna_discover,
             cloud_list_rclone_remotes,

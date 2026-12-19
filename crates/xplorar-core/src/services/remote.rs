@@ -311,43 +311,135 @@ async fn webdav_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<V
     Ok(entries)
 }
 
+fn normalize_ftp_host_port(raw_host: &str, explicit_port: Option<u16>) -> (String, u16) {
+    let trimmed = raw_host
+        .trim()
+        .trim_start_matches("ftp://")
+        .trim_start_matches("ftps://")
+        .trim_end_matches('/');
+
+    // Strip any path suffix if user pasted ftp://192.168.0.101:2222/sdcard
+    let authority = trimmed.split('/').next().unwrap_or(trimmed);
+
+    if let Some((h, p_str)) = authority.rsplit_once(':') {
+        if let Ok(parsed_port) = p_str.parse::<u16>() {
+            return (h.to_string(), explicit_port.unwrap_or(parsed_port));
+        }
+    }
+
+    (authority.to_string(), explicit_port.unwrap_or(21))
+}
+
 fn ftp_connect(profile: &RemoteProfile) -> XplorarResult<FtpStream> {
-    let port = profile.port.unwrap_or(21);
-    let mut ftp = FtpStream::connect(format!("{}:{port}", profile.host))
-        .map_err(|e| XplorarError::CommandFailed(format!("FTP connect failed: {e}")))?;
-    let user = profile.username.as_deref().unwrap_or("anonymous");
-    let pass = profile.password.as_deref().unwrap_or("anonymous@");
+    use std::net::{TcpStream, ToSocketAddrs};
+
+    let (host, port) = normalize_ftp_host_port(&profile.host, profile.port);
+    let addr_str = format!("{host}:{port}");
+    let addrs: Vec<_> = addr_str
+        .to_socket_addrs()
+        .map_err(|e| XplorarError::CommandFailed(format!("DNS/address lookup failed for '{addr_str}': {e}")))?
+        .collect();
+    let sock_addr = addrs
+        .first()
+        .copied()
+        .ok_or_else(|| XplorarError::CommandFailed(format!("No address resolved for '{addr_str}'")))?;
+
+    let stream = TcpStream::connect_timeout(&sock_addr, Duration::from_secs(6))
+        .map_err(|e| XplorarError::CommandFailed(format!("FTP connect to {addr_str} failed: {e}")))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
+
+    let mut ftp = FtpStream::connect_with_stream(stream)
+        .map_err(|e| XplorarError::CommandFailed(format!("FTP handshake with {addr_str} failed: {e}")))?;
+
+    let user = profile
+        .username
+        .as_deref()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("anonymous");
+    let pass = profile
+        .password
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("anonymous@");
     ftp.login(user, pass)
-        .map_err(|e| XplorarError::PermissionDenied(format!("FTP login failed: {e}")))?;
+        .map_err(|e| XplorarError::PermissionDenied(format!("FTP login failed for user '{user}': {e}")))?;
     Ok(ftp)
+}
+
+pub async fn remote_test_connection(profile: &RemoteProfile) -> XplorarResult<String> {
+    match profile.protocol {
+        RemoteProtocol::Ftp => {
+            let p = profile.clone();
+            tokio::task::spawn_blocking(move || {
+                let (host, port) = normalize_ftp_host_port(&p.host, p.port);
+                let mut ftp = ftp_connect(&p)?;
+                let pwd = ftp.pwd().unwrap_or_else(|_| "/".to_string());
+                let _ = ftp.quit();
+                Ok(format!("Connected to FTP {host}:{port} (pwd: {pwd})"))
+            })
+            .await
+            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        }
+        _ => {
+            let items = remote_list_dir(profile, &profile.base_path).await?;
+            Ok(format!("Connected! Found {} item(s) in root.", items.len()))
+        }
+    }
 }
 
 fn ftp_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<RemoteEntry>> {
     let mut ftp = ftp_connect(profile)?;
-    let target = if sub_path.is_empty() {
-        &profile.base_path
+    let target = if sub_path.trim().is_empty() {
+        if profile.base_path.trim().is_empty() {
+            "/"
+        } else {
+            &profile.base_path
+        }
     } else {
         sub_path
     };
+
+    if target != "/" {
+        let _ = ftp.cwd(target);
+    } else {
+        let _ = ftp.cwd("/");
+    }
+
     let lines = ftp
-        .list(Some(target))
+        .list(None)
+        .or_else(|_| ftp.list(Some(target)))
         .map_err(|e| XplorarError::CommandFailed(format!("FTP list failed: {e}")))?;
     let _ = ftp.quit();
 
     let entries = lines
         .into_iter()
         .filter_map(|line| {
-            let is_dir = line.starts_with('d');
-            let name = line.split_whitespace().last()?.to_string();
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with("total ") {
+                return None;
+            }
+            let is_dir = trimmed.starts_with('d');
+            let cols: Vec<&str> = trimmed.split_whitespace().collect();
+            let (name, size) = if cols.len() >= 9 {
+                (cols[8..].join(" "), cols[4].parse::<u64>().unwrap_or(0))
+            } else {
+                (cols.last()?.to_string(), 0)
+            };
             if name == "." || name == ".." {
                 return None;
             }
-            let full = format!("{}/{}", target.trim_end_matches('/'), name);
+            let prefix = target.trim_end_matches('/');
+            let full = if prefix.is_empty() {
+                format!("/{name}")
+            } else {
+                format!("{prefix}/{name}")
+            };
             Some(RemoteEntry {
                 name,
                 path: full,
                 is_dir,
-                size: 0,
+                size: if is_dir { 0 } else { size },
             })
         })
         .collect();

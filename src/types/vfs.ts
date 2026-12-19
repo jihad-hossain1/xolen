@@ -115,6 +115,15 @@ export interface FavoriteItem {
   path: string;
 }
 
+export type ThemeId =
+  | "system"
+  | "dark"
+  | "light"
+  | "xplore"
+  | "nord"
+  | "dracula"
+  | "solarized-light";
+
 export interface AppConfig {
   favorites: FavoriteItem[];
   hidden_paths: string[];
@@ -124,6 +133,8 @@ export interface AppConfig {
   sort_order: SortOrder;
   root_mode: boolean;
   toolbar_buttons: string[];
+  theme?: ThemeId;
+  dual_pane?: boolean;
 }
 
 export type PaneId = "left" | "right";
@@ -156,7 +167,7 @@ export interface SqlitePageResult {
   limit: number;
 }
 
-export type ViewerKind = "image" | "text" | "hex" | "sqlite" | "pdf" | "audio" | "video";
+export type ViewerKind = "image" | "text" | "markdown" | "hex" | "sqlite" | "pdf" | "audio" | "video";
 
 export interface DiskNode {
   name: string;
@@ -194,6 +205,13 @@ export interface LinuxAppInfo {
   version: string | null;
   categories: string[];
   is_system: boolean;
+}
+
+export interface DesktopAppMatch {
+  id: string;
+  name: string;
+  exec: string;
+  desktop_path: string;
 }
 
 export interface GitCommitInfo {

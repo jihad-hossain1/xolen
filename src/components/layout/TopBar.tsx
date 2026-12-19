@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowDownAZ,
   ArrowUpAZ,
+  Check,
+  Columns2,
   Eye,
   EyeOff,
   FolderKanban,
@@ -10,14 +12,17 @@ import {
   HardDrive,
   Lock,
   Package,
+  Palette,
   Search,
   Settings,
   ShieldAlert,
   ShieldOff,
+  Square,
   Terminal,
   Wifi,
 } from "lucide-react";
 import { useXplorarStore } from "../../store/useXplorarStore";
+import { normalizeThemeId, THEME_OPTIONS } from "../../lib/themes";
 import type { SortField } from "../../types/vfs";
 
 interface TopBarProps {
@@ -49,13 +54,30 @@ export const TopBar: React.FC<TopBarProps> = ({
   const navigateRoot = useXplorarStore((s) => s.navigateRoot);
   const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
   const toggleRootMode = useXplorarStore((s) => s.toggleRootMode);
+  const toggleDualPane = useXplorarStore((s) => s.toggleDualPane);
   const setSort = useXplorarStore((s) => s.setSort);
+  const setTheme = useXplorarStore((s) => s.setTheme);
 
   const [pathInput, setPathInput] = useState(pane.rootPath);
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement>(null);
+  const activeTheme = normalizeThemeId(config.theme);
+  const dualPane = config.dual_pane ?? true;
 
   useEffect(() => {
     setPathInput(pane.rootPath);
   }, [pane.rootPath]);
+
+  useEffect(() => {
+    if (!showThemeMenu) return;
+    const onOutside = (e: MouseEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setShowThemeMenu(false);
+      }
+    };
+    window.addEventListener("mousedown", onOutside);
+    return () => window.removeEventListener("mousedown", onOutside);
+  }, [showThemeMenu]);
 
   const handleSubmitPath = (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,9 +94,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         <span>Linux Xplorar</span>
       </div>
 
-      <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-400">
-        {activePane} pane
-      </span>
+      {dualPane && (
+        <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-400">
+          {activePane} pane
+        </span>
+      )}
 
       <form onSubmit={handleSubmitPath} className="flex-1">
         <input
@@ -225,6 +249,66 @@ export const TopBar: React.FC<TopBarProps> = ({
           <Wifi className="h-3.5 w-3.5" />
           <span className="hidden xl:inline">LAN</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => void toggleDualPane()}
+          className={`rounded border p-1 ${
+            dualPane
+              ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+              : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+          }`}
+          title={dualPane ? "Switch to Single-Pane view (Ctrl+\\)" : "Switch to Two-Panel view (Ctrl+\\)"}
+        >
+          {dualPane ? <Columns2 className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5" />}
+        </button>
+
+        <div ref={themeMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setShowThemeMenu((v) => !v)}
+            className="rounded border border-zinc-700 bg-zinc-800 p-1 text-amber-400 hover:bg-zinc-700"
+            title="Switch Theme"
+          >
+            <Palette className="h-3.5 w-3.5" />
+          </button>
+
+          {showThemeMenu && (
+            <div className="absolute right-0 top-8 z-50 w-52 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
+              <div className="border-b border-zinc-800 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+                Theme
+              </div>
+              {THEME_OPTIONS.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    void setTheme(t.id);
+                    setShowThemeMenu(false);
+                  }}
+                  className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-xs hover:bg-zinc-800 ${
+                    activeTheme === t.id ? "text-amber-400 font-semibold" : "text-zinc-200"
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <span className="flex items-center gap-0.5">
+                      <span
+                        style={{ backgroundColor: t.swatches[0] }}
+                        className="h-2.5 w-2.5 rounded-full border border-zinc-600"
+                      />
+                      <span
+                        style={{ backgroundColor: t.swatches[2] }}
+                        className="h-2.5 w-2.5 rounded-full border border-zinc-600"
+                      />
+                    </span>
+                    <span>{t.name}</span>
+                  </span>
+                  {activeTheme === t.id && <Check className="h-3.5 w-3.5" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         <button
           type="button"

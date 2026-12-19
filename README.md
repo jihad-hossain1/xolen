@@ -1,15 +1,111 @@
 # Linux Xplorar
 
-A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Tauri v2 (Rust + React + TypeScript + Tailwind CSS)**.
+A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Tauri v2 (Rust + React 19 + TypeScript + Tailwind CSS v4)**.
 
-## Features
+---
 
-- **Dual-Pane Tree Explorer:** Side-by-side collapsible folder trees, active/inactive pane focus, always-available checkboxes (folder checkbox toggles children), center action toolbar, favorites, hidden folders, FreeDesktop Trash, removable USB drive detection/unmount, and `pkexec` Root mode.
-- **File Operations & Tools:** Async chunked Copy/Move job queue with progress & cancel, Batch Rename (find/replace, regex, counter, case, extension), recursive file & content search (including inside archives), Unix permissions (`chmod`), and MIME default-app handler inspection/reset.
-- **Virtual Archives:** Browse ZIP, APK, JAR, TAR, TAR.GZ, and 7z archives inline as folders; pack selected items to ZIP; extract to the opposite pane.
-- **Built-in Viewers:** Fast Image Viewer (zoom/rotate/slideshow), Text/Code Editor (find/replace, save), chunked Hex Viewer, read-only SQLite `.db` Explorer, PDF Viewer (`pdfjs-dist`), Video Player with automatic `.srt`/`.vtt` subtitles, and persistent Audio Mini-Player.
-- **Power Tools:** Parallel **Disk Map** treemap analyzer, **Encrypted Vault** (Argon2id + AES-256-GCM), **Linux App Manager** (`.desktop`, Flatpak, AppImage), **Git Repository Explorer**, and customizable toolbar settings.
-- **Network, SSH & LAN Web Server:** WebDAV, FTP, SFTP, LAN/SMB, DLNA/UPnP discovery, Cloud Storage (`rclone`), built-in **SSH Shell**, and an embedded **Axum LAN Web File Server** with PIN protection and QR code for phone/PC browser access.
+## Complete Feature List
+
+### 1. Dual-Pane & Single-Pane Tree Explorer
+- **Side-by-Side Collapsible Tree Views:** Virtualized directory trees (`@tanstack/react-virtual`) with active-pane highlight, dimmed inactive pane, and pane root navigation.
+- **Two-Panel On/Off Toggle:** Switch seamlessly between **Dual-Pane** and **Single-Pane** modes via **Settings**, the **Top Bar** button, or **`Ctrl+\`**. Single-pane keeps the active pane full-width, preserves the hidden pane's state in memory, and adapts the right-docked toolbar to clipboard **Copy / Cut / Paste**.
+- **Always-Available Multi-Selection:** Checkboxes on every row; toggling a folder's checkbox selects or deselects all loaded children.
+- **Root Locations Strip:** Quick access to **Favorites**, mounted disks & removable **USB drives** (`lsblk` + safe `udisksctl` unmount), and **FreeDesktop Trash** (browse, restore, permanently purge).
+- **Sorting & Filtering:** Sort folders-first by **Name**, **Size**, **Modified Date**, or **Extension** (Asc/Desc), toggle hidden files (`Ctrl+H`), and hide/unhide specific files or folders.
+- **Root Mode (`pkexec`):** Optional elevated toggle for privileged copy, move, delete, mkdir, and `chmod` operations.
+- **Clean Error & Toast Notifications:** Auto-dismissing bottom notifications (4.5s) with manual **`×`** close button; inline pane error banner appears only when a pane root itself fails to load (with dismiss button).
+
+### 2. Right-Click Context Menu & File Operations
+- **Open & Play:** Open files/folders, **Set as Pane Root**, **Play** audio (folder playlist in mini-player) or video (or folders containing audio).
+- **Open with ▸ Submenu:** Choose any built-in viewer (**Markdown Preview**, **Text Editor**, **Hex Viewer**, **Image Viewer**, **PDF Viewer**, **SQLite Explorer**), **System Default App** (`xdg-open`), or matching installed Linux `.desktop` apps queried by MIME type.
+- **Transfer & Organize:** **Copy** / **Move** (pane-to-pane in dual-pane or clipboard in single-pane), **Copy to Clipboard** (internal paste buffer + OS clipboard text), **Duplicate** (`name (1).ext` in-place), **Paste Here**, **Rename**, and **Batch Rename**.
+- **Create & Archive:** **New Folder**, **New Text File (any extension)** with optional immediate open in Text Editor, **Create ZIP**, and **Extract to Other Pane**.
+- **Mark ▸ Submenu:** Mark/Unmark item, **Mark All in Folder**, **Invert Marks**, and **Unmark All**.
+- **Hide / Unhide & Favorites:** Hide or unhide both individual files and folders; pin/unpin favorite folders.
+- **Inspect & Share:** **Show Details** (Properties, Unix `chmod`, MIME default handler inspection & reset, and **Copy Full Path** button), **Copy Path**, **Disk Map** (targeted to clicked folder), **Share via LAN (QR)**, and **Delete (Move to Trash)**.
+- **Background Job Engine:** Async chunked Copy/Move transfers with expandable progress drawer, item/byte progress bar, conflict strategy (`rename`/`overwrite`/`skip`), and live cancellation.
+- **Batch Rename:** Live preview with find/replace, regex, case sensitivity, prefix/suffix, padded counter, case transform (`lowercase`, `UPPERCASE`, `Title Case`), extension override, and conflict detection (two-phase safe rename).
+- **Recursive Search:** Search by filename (glob/regex), file content, hidden files, and **inside archives**.
+
+### 3. Virtual Archive Support
+- **Inline Tree Browsing:** Expand **ZIP**, **APK**, **JAR**, **EPUB**, **TAR**, **TAR.GZ / TGZ**, and **7z** archives directly as virtual folders via the `archive://` VFS scheme. *(Non-browsable formats like standalone `.sql.gz` open cleanly with the system app.)*
+- **Pack & Extract:** Compress selected items to `.zip`, delete entries inside `.zip` archives, and extract entire archives or selected internal paths to the opposite pane.
+
+### 4. Built-in Viewers & Media Players
+- **Markdown Previewer (`.md`, `.markdown`, `.mdx`):** Defaults to rendered **Preview** with **Preview / Split / Edit** mode toggle and `Ctrl+S` save. Features **GFM** (tables, task lists, strikethrough, blockquotes, autolinks), syntax-highlighted fenced code blocks with language badges & 1-click **Copy** button, collapsible **Table of Contents (Outline)** sidebar, clickable relative `.md` links & local images, word count / reading time, **Copy MD**, **Export HTML**, and clean **Print** styling.
+- **Image Viewer:** Zoom, rotate 90°, fit/reset, and prev/next slideshow across folder images (including images inside archives).
+- **Text / Code Editor:** Edit and save (`Ctrl+S`), word wrap toggle, and Find / Replace All (automatically read-only inside archives or on read-only/truncated files).
+- **Hex Viewer:** Chunked 16-byte-per-row Hex + ASCII inspector for large files with hex/decimal offset jump.
+- **SQLite Explorer (`.db`, `.sqlite`, `.sqlite3`, `.db3`):** Read-only table/view sidebar with row counts, DDL schema viewer, and paginated row grid.
+- **PDF Viewer (`.pdf`):** Powered by `pdfjs-dist` with zoom controls and page navigation.
+- **Video Player:** HTML5 playback with auto-matched sibling `.srt` / `.vtt` subtitle loading (automatic SRT → WebVTT conversion).
+- **Audio Mini-Player:** Persistent bottom music bar with folder playlist queue, play/pause, prev/next, and seek bar.
+- **Thumbnail Cache:** Disk-cached JPEG thumbnail generator (`~/.cache/linux-xplorar/thumbnails`).
+
+### 5. Power Tools
+- **Disk Map:** Parallel Rust scanner (`rayon`) with interactive proportional treemap blocks, sorted size breakdown list, folder drill-down, open-in-pane, and Move to Trash.
+- **Encrypted Vault:** Master-password-protected container using **Argon2id** key derivation + **AES-256-GCM** authenticated encryption for both file blobs and encrypted filename index (`~/.local/share/linux-xplorar/vault/`). Encrypt selected files, decrypt back to active pane, lock/unlock, or delete.
+- **Linux Application Manager:** Unified list of `.desktop` apps (user & system), **Flatpak** apps, and portable **AppImage** binaries — filter by source, launch, reveal path in pane, or uninstall Flatpaks.
+- **Git Repository Explorer:** Inspect branches, working-tree status, commit history, and per-commit diffs for any local Git repository.
+
+### 6. Network, Cloud, SSH & LAN Web Server
+- **Network & Cloud Manager:** Saved server profiles (`~/.config/linux-xplorar/remotes.json`) supporting:
+  - **FTP** (host/port normalization, timeouts, `CWD` + `LIST`, size parsing, and **Test Connection** button)
+  - **SFTP** (via OpenSSH / `~/.ssh/config`)
+  - **LAN / SMB** (`smbclient`)
+  - **WebDAV** (`PROPFIND` / `GET` — Nextcloud, ownCloud, Box)
+  - **DLNA / UPnP** (native UDP SSDP multicast discovery on LAN)
+  - **Cloud Storage** (`rclone` bridge for Google Drive, OneDrive, Dropbox, Box, and 40+ providers)
+- **Built-in SSH Shell:** Run remote commands over SSH using your existing keys/`~/.ssh/config` with stdout/stderr history and exit-code badges.
+- **Embedded LAN Web File Server (WiFi / PC Browser Access):** Toggleable **Axum** HTTP server serving a responsive dark Web UI (browse, download, multi-file upload) with path-traversal protection, optional **PIN auth**, LAN IP detection, and a live **QR code** for phone/tablet access.
+
+### 7. Themes & Customization
+- **7 Built-in Themes:**
+  - **System (Auto)** *(default)* — tracks your OS Light/Dark theme live (`Paper Light` ↔ `Obsidian Dark`)
+  - **Obsidian Dark** · **Paper Light** · **X-plore Classic** (slate-teal) · **Nord** · **Dracula** · **Solarized Light**
+  - Switch via **Settings** (visual swatch cards) or the quick **Palette** dropdown in the **Top Bar**.
+- **Configurable Center Action Bar:** Show/hide individual toolbar buttons in Settings.
+- **Persistence:** App settings stored in `~/.config/linux-xplorar/config.json` (plus `localStorage` theme cache for flash-free startup).
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| :--- | :--- |
+| `Tab` | Switch active pane (Dual-Pane mode) |
+| `Ctrl+\` | Toggle Two-Panel / Single-Pane view |
+| `F5` | Copy selected to other pane |
+| `F6` | Move selected to other pane |
+| `F7` | New folder |
+| `F2` | Rename focused item |
+| `Delete` / `Shift+Delete` | Move to Trash / Delete permanently |
+| `Ctrl+F` | Open recursive Search |
+| `Ctrl+H` | Toggle hidden files & folders |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / Cut / Paste clipboard |
+| `Ctrl+S` | Save (Text Editor & Markdown Edit/Split) |
+| `Esc` | Close active viewer or context menu |
+
+---
+
+## Architecture
+
+```text
+linux-xplorar/
+├── crates/xplorar-core/    # Headless Rust library (VFS, jobs, archives, vault, disk map, LAN server, remote)
+├── src-tauri/              # Tauri v2 IPC shell (63 registered commands) & Linux bundler config
+└── src/                    # React 19 + TypeScript + Tailwind CSS v4 frontend
+    ├── components/
+    │   ├── layout/         # TopBar, CenterToolbar, JobDrawer
+    │   ├── pane/           # TreePane, ContextMenu
+    │   ├── viewers/        # Markdown, Image, Text, Hex, SQLite, PDF, Video, AudioMiniPlayer
+    │   ├── tools/          # DiskMap, Vault, AppManager, GitExplorer, NetworkManager, SSH, WebServer
+    │   └── dialogs/        # Settings, Properties, Search, BatchRename, Prompt
+    ├── lib/                # IPC wrappers, themes, markdown & formatting utilities
+    └── store/              # Zustand state stores (useXplorarStore, useViewerStore)
+```
+
+---
 
 ## Prerequisites (Fedora 42)
 
@@ -23,7 +119,11 @@ sudo dnf install -y \
   libappindicator-gtk3-devel
 ```
 
-## Development & Testing
+*(On Ubuntu/Debian: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf rpm libssl-dev`.)*
+
+---
+
+## Development, Testing & Release
 
 ```bash
 # Install frontend dependencies
@@ -42,6 +142,66 @@ npm run tauri dev
 # Build release Linux bundles (AppImage / RPM / DEB)
 npm run tauri build
 ```
+
+### Automated GitHub Actions Release
+
+Pushing a version tag triggers `.github/workflows/release.yml`, which runs all Rust and frontend checks before building & publishing `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases:
+
+```bash
+git push origin main
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+---
+
+## Connecting Google Drive & Cloud Storage
+
+Linux Xplorar integrates with `rclone` to browse and download from **Google Drive**, **OneDrive**, **Dropbox**, **Box**, and 40+ other cloud providers without manually managing OAuth client secrets.
+
+### 1. Install `rclone`
+
+```bash
+# Fedora
+sudo dnf install -y rclone
+
+# Ubuntu / Debian
+sudo apt install -y rclone
+
+# Arch Linux
+sudo pacman -S rclone
+```
+
+### 2. Authorize Google Drive (one-time browser sign-in)
+
+```bash
+rclone config create gdrive drive
+```
+
+This opens your browser to authorize access to your Google account and saves the remote as `gdrive`. Verify it works with:
+
+```bash
+rclone lsd gdrive:
+```
+
+*(For other providers, run `rclone config create onedrive onedrive` or `rclone config create dropbox dropbox`.)*
+
+> **Note (`Error 403: rate_limit_exceeded`):** If `rclone`'s shared Google OAuth app hits Google's sign-in rate limit, you can either:
+> - **Option A (GNOME/Fedora — fastest):** Enable Google in **Settings → Online Accounts → Files**, then browse `/run/user/$(id -u)/gvfs/` directly in Linux Xplorar and pin it to **Favorites**.
+> - **Option B (Own `rclone` Client ID):** Create a free **Desktop app** OAuth Client ID in Google Cloud Console (with **Google Drive API** enabled) and pass `client_id="..." client_secret="..."` to `rclone config create gdrive drive`.
+
+### 3. Browse in Linux Xplorar
+
+1. Click **Net** in the top toolbar to open **Network & Cloud Storage**.
+2. Your configured remote (**`gdrive:`**) appears automatically in the left sidebar under **Detected Cloud (rclone)** — click it to browse folders and download files directly into your active pane.
+3. Optionally, save a named profile via **+ Add Server**:
+   - **Profile name:** `Google Drive`
+   - **Protocol:** `Cloud (rclone: GDrive/OneDrive/Dropbox)`
+   - **Host:** `gdrive` *(the rclone remote name)*
+   - **Port / Username / Password:** leave blank
+   - **Base path:** `/`
+
+---
 
 ## License
 

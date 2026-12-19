@@ -19,18 +19,23 @@ import {
   Star,
   Trash2,
   Usb,
+  X,
 } from "lucide-react";
 import { useXplorarStore } from "../../store/useXplorarStore";
-import { useViewerStore } from "../../store/useViewerStore";
 import { formatBytes, formatDate, parentPath } from "../../lib/format";
-import { ipc } from "../../lib/ipc";
+import { ContextMenu } from "./ContextMenu";
 import type { PaneId, VfsEntry } from "../../types/vfs";
 
 interface TreePaneProps {
   paneId: PaneId;
   onOpenProperties: (entry: VfsEntry) => void;
+  onOpenDiskMap: (targetPath: string) => void;
+  onShareLan: (folderPath: string) => void;
   onRenameEntry: (entry: VfsEntry) => void;
   onBatchRename: () => void;
+  onNewFolder: (parentDir: string) => void;
+  onNewTextFile: (parentDir: string) => void;
+  onCreateZip: (sources: string[], outputDir: string) => void;
 }
 
 interface FlatTreeRow {
@@ -69,8 +74,13 @@ function getEntryIcon(entry: VfsEntry, isExpanded: boolean) {
 export const TreePane: React.FC<TreePaneProps> = ({
   paneId,
   onOpenProperties,
+  onOpenDiskMap,
+  onShareLan,
   onRenameEntry,
   onBatchRename,
+  onNewFolder,
+  onNewTextFile,
+  onCreateZip,
 }) => {
   const isActive = useXplorarStore((s) => s.activePane === paneId);
   const pane = useXplorarStore((s) => s.panes[paneId]);
@@ -79,6 +89,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
   const trashEntries = useXplorarStore((s) => s.trashEntries);
 
   const setActivePane = useXplorarStore((s) => s.setActivePane);
+  const clearPaneError = useXplorarStore((s) => s.clearPaneError);
   const navigateRoot = useXplorarStore((s) => s.navigateRoot);
   const toggleExpand = useXplorarStore((s) => s.toggleExpand);
   const setFocused = useXplorarStore((s) => s.setFocused);
@@ -88,12 +99,6 @@ export const TreePane: React.FC<TreePaneProps> = ({
   const unmountDrive = useXplorarStore((s) => s.unmountDrive);
   const restoreTrash = useXplorarStore((s) => s.restoreTrash);
   const purgeTrash = useXplorarStore((s) => s.purgeTrash);
-  const addFavorite = useXplorarStore((s) => s.addFavorite);
-  const hideFolder = useXplorarStore((s) => s.hideFolder);
-  const transferToOtherPane = useXplorarStore((s) => s.transferToOtherPane);
-  const deleteSelected = useXplorarStore((s) => s.deleteSelected);
-  const extractArchiveToOtherPane = useXplorarStore((s) => s.extractArchiveToOtherPane);
-  const openViewer = useViewerStore((s) => s.openViewer);
 
   const [showSidebar, setShowSidebar] = useState(true);
   const [contextMenu, setContextMenu] = useState<{
@@ -306,8 +311,16 @@ export const TreePane: React.FC<TreePaneProps> = ({
         /* Virtualized Dual-Pane Collapsible Tree View */
         <div ref={parentRef} className="flex-1 overflow-y-auto">
           {pane.error && (
-            <div className="m-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-              {pane.error}
+            <div className="m-2 flex items-start justify-between gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <span className="break-all">{pane.error}</span>
+              <button
+                type="button"
+                onClick={() => clearPaneError(paneId)}
+                className="shrink-0 rounded p-0.5 text-rose-300 hover:bg-rose-500/20"
+                title="Dismiss error"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
 
@@ -420,172 +433,21 @@ export const TreePane: React.FC<TreePaneProps> = ({
 
       {/* Right-Click Context Menu */}
       {contextMenu && (
-        <div
-          style={{ top: Math.min(contextMenu.y, window.innerHeight - 280), left: Math.min(contextMenu.x, window.innerWidth - 220) }}
-          className="fixed z-50 w-52 rounded-md border border-zinc-700 bg-zinc-900 py-1 text-xs text-zinc-200 shadow-2xl"
-        >
-          {contextMenu.entry.kind === "directory" && (
-            <button
-              type="button"
-              onClick={() => {
-                void navigateRoot(paneId, contextMenu.entry.path);
-                setContextMenu(null);
-              }}
-              className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-            >
-              Set as Pane Root
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              void openItem(contextMenu.entry, pane.childrenMap[pane.rootPath] ?? []);
-              setContextMenu(null);
-            }}
-            className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-          >
-            Open
-          </button>
-          {contextMenu.entry.kind === "file" && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  openViewer(contextMenu.entry, "text");
-                  setContextMenu(null);
-                }}
-                className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-              >
-                Open in Text Editor
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  openViewer(contextMenu.entry, "hex");
-                  setContextMenu(null);
-                }}
-                className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-              >
-                Open in Hex Viewer
-              </button>
-              {!contextMenu.entry.uri.startsWith("archive://") && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void ipc.openSystem(contextMenu.entry.path);
-                    setContextMenu(null);
-                  }}
-                  className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-                >
-                  Open with System App
-                </button>
-              )}
-            </>
-          )}
-          {(contextMenu.entry.kind === "archive" || contextMenu.entry.uri.startsWith("archive://")) && (
-            <button
-              type="button"
-              onClick={() => {
-                if (contextMenu.entry.uri.startsWith("archive://")) {
-                  const [archPath, inner] = contextMenu.entry.path.split("!");
-                  void extractArchiveToOtherPane(archPath, inner || null);
-                } else {
-                  void extractArchiveToOtherPane(contextMenu.entry.path, null);
-                }
-                setContextMenu(null);
-              }}
-              className="block w-full px-3 py-1.5 text-left text-purple-300 hover:bg-zinc-800"
-            >
-              Extract to Other Pane
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              void transferToOtherPane("copy");
-              setContextMenu(null);
-            }}
-            className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-          >
-            Copy to Other Pane
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void transferToOtherPane("move");
-              setContextMenu(null);
-            }}
-            className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-          >
-            Move to Other Pane
-          </button>
-          <div className="my-1 border-t border-zinc-800" />
-          <button
-            type="button"
-            onClick={() => {
-              onRenameEntry(contextMenu.entry);
-              setContextMenu(null);
-            }}
-            className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-          >
-            Rename
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onBatchRename();
-              setContextMenu(null);
-            }}
-            className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-          >
-            Batch Rename Selected
-          </button>
-          {contextMenu.entry.kind === "directory" && (
-            <>
-              <button
-                type="button"
-                onClick={() => {
-                  void addFavorite(contextMenu.entry.name, contextMenu.entry.path);
-                  setContextMenu(null);
-                }}
-                className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-              >
-                Pin to Favorites
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  void hideFolder(contextMenu.entry.path);
-                  setContextMenu(null);
-                }}
-                className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-              >
-                Hide Folder
-              </button>
-            </>
-          )}
-          <div className="my-1 border-t border-zinc-800" />
-          <button
-            type="button"
-            onClick={() => {
-              onOpenProperties(contextMenu.entry);
-              setContextMenu(null);
-            }}
-            className="block w-full px-3 py-1.5 text-left hover:bg-zinc-800"
-          >
-            Properties &amp; Default App
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void deleteSelected(false);
-              setContextMenu(null);
-            }}
-            className="block w-full px-3 py-1.5 text-left text-rose-400 hover:bg-rose-500/15"
-          >
-            Move to Trash
-          </button>
-        </div>
+        <ContextMenu
+          paneId={paneId}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          entry={contextMenu.entry}
+          onClose={() => setContextMenu(null)}
+          onOpenProperties={onOpenProperties}
+          onOpenDiskMap={onOpenDiskMap}
+          onShareLan={onShareLan}
+          onRenameEntry={onRenameEntry}
+          onBatchRename={onBatchRename}
+          onNewFolder={onNewFolder}
+          onNewTextFile={onNewTextFile}
+          onCreateZip={onCreateZip}
+        />
       )}
     </section>
   );
