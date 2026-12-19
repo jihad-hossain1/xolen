@@ -226,30 +226,72 @@ jobs:
           npx tauri android init --ci --skip-targets-install
           python3 .github/scripts/configure-android.py src-tauri/gen/android
 
-      - name: Build Android APK (signed release if keystore configured, else sideloadable debug)
+      - name: Build optimized Android release APK (arm64)
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RELEASE_VERSION: ${{ needs.determine-version.outputs.version }}
         run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            cat >> src-tauri/gen/android/keystore.properties <<EOF
-          storeFile=$RUNNER_TEMP/release.keystore
-          password=$ANDROID_KEYSTORE_PASSWORD
-          keyAlias=$ANDROID_KEY_ALIAS
-          keyPassword=$ANDROID_KEY_PASSWORD
-          EOF
-            npx tauri android build --apk --target aarch64
-            APK_PATH=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-            cp "$APK_PATH" "linux-xplorar-v${{ needs.determine-version.outputs.version }}-android-arm64.apk"
-          else
-            npx tauri android build --debug --apk --target aarch64
-            APK_PATH=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-            cp "$APK_PATH" "linux-xplorar-v${{ needs.determine-version.outputs.version }}-android-arm64-debug.apk"
+          set -euo pipefail
+          npx tauri android build --apk --target aarch64
+
+          APK_RAW=$(find src-tauri/gen/android/app/build/outputs/apk -type f -name "*.apk" | sort | head -n 1)
+          if [ -z "$APK_RAW" ]; then
+            echo "No release APK found under src-tauri/gen/android/app/build/outputs/apk" >&2
+            exit 1
           fi
-          ls -lh linux-xplorar-v*.apk
+          echo "Built raw release APK: $APK_RAW"
+          ls -lh "$APK_RAW"
+
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          ALIGNED_APK="$RUNNER_TEMP/linux-xplorar-aligned.apk"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_RAW" "$ALIGNED_APK"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "Signing release APK with configured release keystore..."
+            KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
+            OUT_APK="linux-xplorar-v${RELEASE_VERSION}-android-arm64.apk"
+            "$BUILD_TOOLS/apksigner" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --ks "$KEYSTORE_FILE" \
+              --ks-pass "env:ANDROID_KEYSTORE_PASSWORD" \
+              --key-alias "$ANDROID_KEY_ALIAS" \
+              --key-pass "env:ANDROID_KEY_PASSWORD" \
+              --out "$OUT_APK" \
+              "$ALIGNED_APK"
+          else
+            echo "ANDROID_KEYSTORE_BASE64 not set; signing optimized release APK with fallback debug keystore..."
+            DEBUG_KS="$HOME/.android/debug.keystore"
+            if [ ! -f "$DEBUG_KS" ]; then
+              mkdir -p "$HOME/.android"
+              keytool -genkeypair -v \
+                -keystore "$DEBUG_KS" \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            OUT_APK="linux-xplorar-v${RELEASE_VERSION}-android-arm64-devsigned.apk"
+            "$BUILD_TOOLS/apksigner" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --ks "$DEBUG_KS" \
+              --ks-pass pass:android \
+              --key-alias androiddebugkey \
+              --key-pass pass:android \
+              --out "$OUT_APK" \
+              "$ALIGNED_APK"
+          fi
+
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$OUT_APK"
+          ls -lh "$OUT_APK"
 
       - name: Attach APK to GitHub Release
         uses: softprops/action-gh-release@v2

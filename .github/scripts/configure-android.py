@@ -28,9 +28,18 @@ def patch_manifest(manifest_path: pathlib.Path) -> None:
         text = text.replace("<application", block + "<application", 1)
 
     # Enable cleartext HTTP (for LAN Web Server, FTP, local WebDAV) & legacy external storage
+    # Note: Tauri's generated manifest sets android:usesCleartextTraffic="${usesCleartextTraffic}",
+    # which defaults to "false" in release builds — force it to "true" for both debug and release.
     def add_app_attr(match: re.Match) -> str:
         tag = match.group(0)
-        if "android:usesCleartextTraffic=" not in tag:
+        if re.search(r'android:usesCleartextTraffic="[^"]*"', tag):
+            tag = re.sub(
+                r'android:usesCleartextTraffic="[^"]*"',
+                'android:usesCleartextTraffic="true"',
+                tag,
+                count=1,
+            )
+        else:
             tag = tag[:-1] + ' android:usesCleartextTraffic="true">'
         if "android:requestLegacyExternalStorage=" not in tag:
             tag = tag[:-1] + ' android:requestLegacyExternalStorage="true">'
