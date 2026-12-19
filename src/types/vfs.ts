@@ -115,6 +115,15 @@ export interface FavoriteItem {
   path: string;
 }
 
+export type ThemeId =
+  | "system"
+  | "dark"
+  | "light"
+  | "xplore"
+  | "nord"
+  | "dracula"
+  | "solarized-light";
+
 export interface AppConfig {
   favorites: FavoriteItem[];
   hidden_paths: string[];
@@ -124,6 +133,7 @@ export interface AppConfig {
   sort_order: SortOrder;
   root_mode: boolean;
   toolbar_buttons: string[];
+  theme?: ThemeId;
 }
 
 export type PaneId = "left" | "right";

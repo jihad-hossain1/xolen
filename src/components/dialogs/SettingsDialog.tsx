@@ -1,7 +1,8 @@
 import React from "react";
-import { Eye, Settings, Trash2, X } from "lucide-react";
+import { Check, Eye, Palette, Settings, Trash2, X } from "lucide-react";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
+import { normalizeThemeId, resolveTheme, THEME_OPTIONS } from "../../lib/themes";
 
 interface SettingsDialogProps {
   onClose: () => void;
@@ -23,8 +24,11 @@ const ALL_TOOLBAR_BUTTONS = [
 
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   const config = useXplorarStore((s) => s.config);
+  const setTheme = useXplorarStore((s) => s.setTheme);
   const removeFavorite = useXplorarStore((s) => s.removeFavorite);
   const unhideAllFolders = useXplorarStore((s) => s.unhideAllFolders);
+  const activeTheme = normalizeThemeId(config.theme);
+  const resolvedTheme = resolveTheme(activeTheme);
 
   const toggleToolbarBtn = async (id: string) => {
     const exists = config.toolbar_buttons.includes(id);
@@ -50,6 +54,53 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
+          {/* Appearance & Theme Picker */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                <Palette className="h-3.5 w-3.5 text-amber-400" />
+                <span>Appearance &amp; Theme</span>
+              </h3>
+              {activeTheme === "system" && (
+                <span className="rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
+                  System currently: {resolvedTheme === "light" ? "Light" : "Dark"}
+                </span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {THEME_OPTIONS.map((t) => {
+                const isSelected = activeTheme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => void setTheme(t.id)}
+                    className={`flex flex-col gap-1.5 rounded-md border p-2.5 text-left transition-colors ${
+                      isSelected
+                        ? "border-amber-500 bg-amber-500/10"
+                        : "border-zinc-800 bg-zinc-950 hover:border-zinc-700"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        {t.swatches.map((hex, i) => (
+                          <span
+                            key={i}
+                            style={{ backgroundColor: hex }}
+                            className="h-3.5 w-3.5 rounded-full border border-zinc-600/60"
+                          />
+                        ))}
+                      </div>
+                      {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                    </div>
+                    <div className="font-semibold text-zinc-100">{t.name}</div>
+                    <div className="line-clamp-2 text-[10px] text-zinc-400">{t.description}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Center Toolbar Buttons */}
           <div>
             <h3 className="mb-2 font-semibold text-zinc-200">Center Action Bar Buttons</h3>

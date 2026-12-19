@@ -12,6 +12,10 @@ pub struct FavoriteItem {
     pub path: String,
 }
 
+fn default_theme() -> String {
+    "system".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub favorites: Vec<FavoriteItem>,
@@ -22,6 +26,8 @@ pub struct AppConfig {
     pub sort_order: SortOrder,
     pub root_mode: bool,
     pub toolbar_buttons: Vec<String>,
+    #[serde(default = "default_theme")]
+    pub theme: String,
 }
 
 impl Default for AppConfig {
@@ -66,6 +72,7 @@ impl Default for AppConfig {
                 "swap".to_string(),
                 "refresh".to_string(),
             ],
+            theme: default_theme(),
         }
     }
 }

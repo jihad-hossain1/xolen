@@ -2,6 +2,153 @@
 
 :root {
   color-scheme: dark;
+  --scrollbar-track: #09090b;
+  --scrollbar-thumb: #27272a;
+  --scrollbar-thumb-hover: #3f3f46;
+}
+
+/* 1. Obsidian Dark (Default Dark) */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-zinc-950: #09090b;
+  --color-zinc-900: #18181b;
+  --color-zinc-800: #27272a;
+  --color-zinc-700: #3f3f46;
+  --color-zinc-600: #52525b;
+  --color-zinc-500: #71717a;
+  --color-zinc-400: #a1a1aa;
+  --color-zinc-300: #d4d4d8;
+  --color-zinc-200: #e4e4e7;
+  --color-zinc-100: #f4f4f5;
+  --color-amber-500: #f59e0b;
+  --color-amber-400: #fbbf24;
+  --color-amber-300: #fcd34d;
+  --color-amber-200: #fde68a;
+  --color-amber-100: #fef3c7;
+  --scrollbar-track: #09090b;
+  --scrollbar-thumb: #27272a;
+  --scrollbar-thumb-hover: #3f3f46;
+}
+
+/* 2. Paper Light (Default Light) */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-zinc-950: #ffffff;
+  --color-zinc-900: #f4f6f9;
+  --color-zinc-800: #e2e8f0;
+  --color-zinc-700: #cbd5e1;
+  --color-zinc-600: #94a3b8;
+  --color-zinc-500: #64748b;
+  --color-zinc-400: #475569;
+  --color-zinc-300: #334155;
+  --color-zinc-200: #1e293b;
+  --color-zinc-100: #0f172a;
+  --color-amber-500: #2563eb;
+  --color-amber-400: #1d4ed8;
+  --color-amber-300: #1e40af;
+  --color-amber-200: #1e3a8a;
+  --color-amber-100: #0f172a;
+  --scrollbar-track: #f4f6f9;
+  --scrollbar-thumb: #cbd5e1;
+  --scrollbar-thumb-hover: #94a3b8;
+}
+
+/* 3. X-plore Classic (Slate-Teal) */
+:root[data-theme="xplore"] {
+  color-scheme: dark;
+  --color-zinc-950: #0a151b;
+  --color-zinc-900: #10212b;
+  --color-zinc-800: #1a3340;
+  --color-zinc-700: #284b5c;
+  --color-zinc-600: #3e697d;
+  --color-zinc-500: #6d95a8;
+  --color-zinc-400: #94b8c9;
+  --color-zinc-300: #c2dce8;
+  --color-zinc-200: #e0f1f8;
+  --color-zinc-100: #f0faff;
+  --color-amber-500: #14b8a6;
+  --color-amber-400: #2dd4bf;
+  --color-amber-300: #5eead4;
+  --color-amber-200: #99f6e4;
+  --color-amber-100: #ccfbf1;
+  --scrollbar-track: #0a151b;
+  --scrollbar-thumb: #1a3340;
+  --scrollbar-thumb-hover: #284b5c;
+}
+
+/* 4. Nord */
+:root[data-theme="nord"] {
+  color-scheme: dark;
+  --color-zinc-950: #242933;
+  --color-zinc-900: #2e3440;
+  --color-zinc-800: #3b4252;
+  --color-zinc-700: #4c566a;
+  --color-zinc-600: #616e88;
+  --color-zinc-500: #8190aa;
+  --color-zinc-400: #a5b1c2;
+  --color-zinc-300: #d8dee9;
+  --color-zinc-200: #e5e9f0;
+  --color-zinc-100: #eceff4;
+  --color-amber-500: #88c0d0;
+  --color-amber-400: #8fbcbb;
+  --color-amber-300: #88c0d0;
+  --color-amber-200: #bfe3ed;
+  --color-amber-100: #eceff4;
+  --scrollbar-track: #242933;
+  --scrollbar-thumb: #3b4252;
+  --scrollbar-thumb-hover: #4c566a;
+}
+
+/* 5. Dracula */
+:root[data-theme="dracula"] {
+  color-scheme: dark;
+  --color-zinc-950: #1e1f29;
+  --color-zinc-900: #282a36;
+  --color-zinc-800: #343746;
+  --color-zinc-700: #44475a;
+  --color-zinc-600: #6272a4;
+  --color-zinc-500: #7f8ec0;
+  --color-zinc-400: #a6b1d6;
+  --color-zinc-300: #d8dcf0;
+  --color-zinc-200: #eceff8;
+  --color-zinc-100: #f8f8f2;
+  --color-amber-500: #bd93f9;
+  --color-amber-400: #c8a4fa;
+  --color-amber-300: #d6bcfa;
+  --color-amber-200: #e9d8fd;
+  --color-amber-100: #f8f8f2;
+  --scrollbar-track: #1e1f29;
+  --scrollbar-thumb: #343746;
+  --scrollbar-thumb-hover: #44475a;
+}
+
+/* 6. Solarized Light */
+:root[data-theme="solarized-light"] {
+  color-scheme: light;
+  --color-zinc-950: #fdf6e3;
+  --color-zinc-900: #eee8d5;
+  --color-zinc-800: #dfd8c2;
+  --color-zinc-700: #c9c1a7;
+  --color-zinc-600: #93a1a1;
+  --color-zinc-500: #657b83;
+  --color-zinc-400: #586e75;
+  --color-zinc-300: #3e5259;
+  --color-zinc-200: #1e343b;
+  --color-zinc-100: #073642;
+  --color-amber-500: #268bd2;
+  --color-amber-400: #2075b5;
+  --color-amber-300: #185e94;
+  --color-amber-200: #0f446e;
+  --color-amber-100: #073642;
+  --scrollbar-track: #eee8d5;
+  --scrollbar-thumb: #c9c1a7;
+  --scrollbar-thumb-hover: #93a1a1;
+}
+
+/* Keep light-theme contrast crisp on primary accent buttons */
+:root[data-theme="light"] .text-zinc-950,
+:root[data-theme="solarized-light"] .text-zinc-950 {
+  color: #ffffff;
 }
 
 * {
@@ -24,14 +171,14 @@ body,
 }
 
 ::-webkit-scrollbar-track {
-  background: #09090b;
+  background: var(--scrollbar-track);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #27272a;
+  background: var(--scrollbar-thumb);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3f3f46;
+  background: var(--scrollbar-thumb-hover);
 }

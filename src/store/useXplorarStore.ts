@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { ipc, isTauriRuntime } from "../lib/ipc";
 import { joinPath, parentPath } from "../lib/format";
+import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/themes";
 import { detectViewerKind, useViewerStore } from "./useViewerStore";
 import type {
   AppConfig,
@@ -11,6 +12,7 @@ import type {
   PaneId,
   SortField,
   SortOrder,
+  ThemeId,
   TrashEntry,
   VfsEntry,
 } from "../types/vfs";
@@ -78,6 +80,7 @@ interface XplorarStore {
 
   toggleShowHidden: () => Promise<void>;
   toggleRootMode: () => Promise<void>;
+  setTheme: (theme: ThemeId) => Promise<void>;
   setSort: (field: SortField, order: SortOrder) => Promise<void>;
   addFavorite: (label: string, path: string) => Promise<void>;
   removeFavorite: (path: string) => Promise<void>;
@@ -111,6 +114,7 @@ const DEFAULT_CONFIG: AppConfig = {
     "swap",
     "refresh",
   ],
+  theme: readCachedTheme(),
 };
 
 function makeEmptyPane(rootPath: string): PaneState {
@@ -153,6 +157,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
 
   init: async () => {
     if (get().initialized) return;
+    applyThemeToDocument(readCachedTheme());
     if (!isTauriRuntime()) {
       set({ initialized: true });
       return;
@@ -164,10 +169,13 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
         ipc.listDrives(),
       ]);
 
+      const normalizedTheme = normalizeThemeId(cfg.theme);
+      applyThemeToDocument(normalizedTheme);
+
       set({
         initialized: true,
         homeDir: home,
-        config: cfg,
+        config: { ...cfg, theme: normalizedTheme },
         drives,
         panes: {
           left: makeEmptyPane(home),
@@ -656,6 +664,13 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
         ? "Root mode enabled (elevated operations will prompt via pkexec)"
         : "Root mode disabled",
     );
+  },
+
+  setTheme: async (theme) => {
+    applyThemeToDocument(theme);
+    const nextCfg = { ...get().config, theme };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   },
 
   setSort: async (field, order) => {

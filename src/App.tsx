@@ -17,6 +17,7 @@ import { GitExplorerView } from "./components/tools/GitExplorerView";
 import { NetworkManagerView } from "./components/tools/NetworkManagerView";
 import { SshTerminalView } from "./components/tools/SshTerminalView";
 import { WebServerPanel } from "./components/tools/WebServerPanel";
+import { applyThemeToDocument, normalizeThemeId, subscribeSystemTheme } from "./lib/themes";
 import { useXplorarStore } from "./store/useXplorarStore";
 import type { VfsEntry } from "./types/vfs";
 
@@ -29,6 +30,7 @@ type PromptState =
 
 export const App: React.FC = () => {
   const init = useXplorarStore((s) => s.init);
+  const currentTheme = useXplorarStore((s) => normalizeThemeId(s.config.theme));
   const activePane = useXplorarStore((s) => s.activePane);
   const panes = useXplorarStore((s) => s.panes);
   const toasts = useXplorarStore((s) => s.toasts);
@@ -61,6 +63,14 @@ export const App: React.FC = () => {
   useEffect(() => {
     void init();
   }, [init]);
+
+  useEffect(() => {
+    applyThemeToDocument(currentTheme);
+    if (currentTheme !== "system") return;
+    return subscribeSystemTheme(() => {
+      applyThemeToDocument("system");
+    });
+  }, [currentTheme]);
 
   const openRenameForActive = () => {
     const pane = panes[activePane];
