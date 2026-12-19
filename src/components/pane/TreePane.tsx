@@ -19,6 +19,7 @@ import {
   Star,
   Trash2,
   Usb,
+  X,
 } from "lucide-react";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { formatBytes, formatDate, parentPath } from "../../lib/format";
@@ -88,6 +89,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
   const trashEntries = useXplorarStore((s) => s.trashEntries);
 
   const setActivePane = useXplorarStore((s) => s.setActivePane);
+  const clearPaneError = useXplorarStore((s) => s.clearPaneError);
   const navigateRoot = useXplorarStore((s) => s.navigateRoot);
   const toggleExpand = useXplorarStore((s) => s.toggleExpand);
   const setFocused = useXplorarStore((s) => s.setFocused);
@@ -309,8 +311,16 @@ export const TreePane: React.FC<TreePaneProps> = ({
         /* Virtualized Dual-Pane Collapsible Tree View */
         <div ref={parentRef} className="flex-1 overflow-y-auto">
           {pane.error && (
-            <div className="m-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-              {pane.error}
+            <div className="m-2 flex items-start justify-between gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <span className="break-all">{pane.error}</span>
+              <button
+                type="button"
+                onClick={() => clearPaneError(paneId)}
+                className="shrink-0 rounded p-0.5 text-rose-300 hover:bg-rose-500/20"
+                title="Dismiss error"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
 

@@ -48,6 +48,7 @@ interface XplorarStore {
 
   init: () => Promise<void>;
   setActivePane: (pane: PaneId) => void;
+  clearPaneError: (pane: PaneId) => void;
   navigateRoot: (pane: PaneId, path: string) => Promise<void>;
   loadDirectory: (pane: PaneId, path: string) => Promise<void>;
   toggleExpand: (pane: PaneId, path: string) => Promise<void>;
@@ -208,6 +209,14 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
 
   setActivePane: (pane) => set({ activePane: pane }),
 
+  clearPaneError: (pane) =>
+    set((s) => ({
+      panes: {
+        ...s.panes,
+        [pane]: { ...s.panes[pane], error: null },
+      },
+    })),
+
   navigateRoot: async (pane, path) => {
     set((s) => ({
       activePane: pane,
@@ -261,16 +270,23 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
         },
       }));
     } catch (err) {
-      set((s) => ({
-        panes: {
-          ...s.panes,
-          [pane]: {
-            ...s.panes[pane],
-            loadingPaths: s.panes[pane].loadingPaths.filter((p) => p !== path),
-            error: String(err),
+      set((s) => {
+        const currentPane = s.panes[pane];
+        const isRootError = path === currentPane.rootPath;
+        return {
+          panes: {
+            ...s.panes,
+            [pane]: {
+              ...currentPane,
+              loadingPaths: currentPane.loadingPaths.filter((p) => p !== path),
+              expandedPaths: isRootError
+                ? currentPane.expandedPaths
+                : currentPane.expandedPaths.filter((p) => p !== path),
+              error: isRootError ? String(err) : currentPane.error,
+            },
           },
-        },
-      }));
+        };
+      });
       get().pushToast("error", String(err));
     }
   },

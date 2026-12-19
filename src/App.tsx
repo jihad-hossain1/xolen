@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { X } from "lucide-react";
 import { TopBar } from "./components/layout/TopBar";
 import { CenterToolbar } from "./components/layout/CenterToolbar";
 import { JobDrawer } from "./components/layout/JobDrawer";
@@ -337,12 +338,11 @@ export const App: React.FC = () => {
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
 
       {/* Toasts */}
-      <div className="pointer-events-none fixed bottom-9 right-4 z-50 flex flex-col gap-1.5">
+      <div className="pointer-events-none fixed bottom-9 right-4 z-50 flex max-w-md flex-col gap-1.5">
         {toasts.map((t) => (
           <div
             key={t.id}
-            onClick={() => dismissToast(t.id)}
-            className={`pointer-events-auto cursor-pointer rounded border px-3 py-2 text-xs shadow-xl ${
+            className={`pointer-events-auto flex items-start justify-between gap-2.5 rounded border px-3 py-2 text-xs shadow-xl ${
               t.kind === "error"
                 ? "border-rose-500/60 bg-rose-950/95 text-rose-200"
                 : t.kind === "success"
@@ -350,7 +350,15 @@ export const App: React.FC = () => {
                   : "border-zinc-700 bg-zinc-900/95 text-zinc-200"
             }`}
           >
-            {t.text}
+            <span className="break-all">{t.text}</span>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.id)}
+              className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100"
+              title="Dismiss notification"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
           </div>
         ))}
       </div>

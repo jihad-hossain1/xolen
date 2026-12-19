@@ -11,13 +11,10 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{XplorarError, XplorarResult};
+use crate::vfs::archive::detect_archive_format;
 use crate::vfs::{
     EntryKind, ListOptions, SortField, SortOrder, VfsCapabilities, VfsEntry, VfsProvider, VfsUri,
 };
-
-const ARCHIVE_EXTENSIONS: &[&str] = &[
-    "zip", "jar", "apk", "tar", "gz", "tgz", "xz", "bz2", "7z", "rar", "deb", "rpm",
-];
 
 pub struct LocalFsProvider;
 
@@ -65,12 +62,8 @@ fn metadata_to_entry(path: &Path, symlink_meta: &Metadata) -> VfsEntry {
     let kind = if effective_meta.is_dir() {
         EntryKind::Directory
     } else if effective_meta.is_file() {
-        if let Some(ext) = &extension {
-            if ARCHIVE_EXTENSIONS.contains(&ext.as_str()) {
-                EntryKind::Archive
-            } else {
-                EntryKind::File
-            }
+        if detect_archive_format(path).is_some() {
+            EntryKind::Archive
         } else {
             EntryKind::File
         }

@@ -55,6 +55,15 @@ mod tests {
         assert_eq!(entries[0].name, "alpha_dir");
         assert_eq!(entries[1].name, "zeta.txt");
 
+        let sql_gz = dir.path().join("dump.sql.gz");
+        let tar_gz = dir.path().join("bundle.tar.gz");
+        router.create_file(&format!("file://{}", sql_gz.display())).await.unwrap();
+        router.create_file(&format!("file://{}", tar_gz.display())).await.unwrap();
+        let sql_stat = router.stat(&format!("file://{}", sql_gz.display())).await.unwrap();
+        let tar_stat = router.stat(&format!("file://{}", tar_gz.display())).await.unwrap();
+        assert_eq!(sql_stat.kind, crate::vfs::EntryKind::File);
+        assert_eq!(tar_stat.kind, crate::vfs::EntryKind::Archive);
+
         let renamed = dir.path().join("beta.txt");
         router
             .rename(
