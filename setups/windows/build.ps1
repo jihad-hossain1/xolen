@@ -69,7 +69,12 @@ try {
         Invoke-Checked "npx" @("tauri", "build", "--target", "x86_64-pc-windows-msvc", "--bundles", "nsis")
     }
 
-    $TargetReleaseDir = Join-Path $RootDir "src-tauri\target\x86_64-pc-windows-msvc\release"
+    $CargoTargetDir = if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
+        $env:CARGO_TARGET_DIR
+    } else {
+        Join-Path $RootDir "target"
+    }
+    $TargetReleaseDir = Join-Path $CargoTargetDir "x86_64-pc-windows-msvc\release"
     $ExePath = Join-Path $TargetReleaseDir "linux-xplorar.exe"
     if (-not (Test-Path $ExePath)) {
         throw "Expected built executable not found at $ExePath"
