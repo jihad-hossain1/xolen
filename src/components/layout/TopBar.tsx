@@ -1,7 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowDownAZ,
-  ArrowUpAZ,
   Check,
   Columns2,
   Eye,
@@ -24,7 +22,7 @@ import {
 } from "lucide-react";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { normalizeThemeId, THEME_OPTIONS } from "../../lib/themes";
-import type { SortField } from "../../types/vfs";
+import { ViewSortMenus } from "./ViewSortMenus";
 
 interface TopBarProps {
   onOpenSearch: () => void;
@@ -57,7 +55,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
   const toggleRootMode = useXplorarStore((s) => s.toggleRootMode);
   const toggleDualPane = useXplorarStore((s) => s.toggleDualPane);
-  const setSort = useXplorarStore((s) => s.setSort);
   const setTheme = useXplorarStore((s) => s.setTheme);
 
   const [pathInput, setPathInput] = useState(pane.rootPath);
@@ -122,32 +119,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </form>
 
       <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
-        <select
-          value={config.sort_field}
-          onChange={(e) => void setSort(e.target.value as SortField, config.sort_order)}
-          className="hidden rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-200 outline-none focus:border-amber-500 md:inline-block"
-          title="Sort field"
-        >
-          <option value="name">Sort: Name</option>
-          <option value="size">Sort: Size</option>
-          <option value="modified">Sort: Modified</option>
-          <option value="extension">Sort: Type</option>
-        </select>
-
-        <button
-          type="button"
-          onClick={() =>
-            void setSort(config.sort_field, config.sort_order === "asc" ? "desc" : "asc")
-          }
-          className="rounded border border-zinc-700 bg-zinc-800 p-1.5 text-zinc-200 hover:bg-zinc-700 md:p-1"
-          title={`Sort order: ${config.sort_order.toUpperCase()}`}
-        >
-          {config.sort_order === "asc" ? (
-            <ArrowDownAZ className="h-3.5 w-3.5" />
-          ) : (
-            <ArrowUpAZ className="h-3.5 w-3.5" />
-          )}
-        </button>
+        <ViewSortMenus />
 
         <button
           type="button"
@@ -292,28 +264,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {showToolsMenu && (
             <div className="absolute right-0 top-8 z-50 w-48 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
-              <div className="border-b border-zinc-800 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
-                Sort By
-              </div>
-              <div className="grid grid-cols-2 gap-1 px-2 py-1.5 border-b border-zinc-800">
-                {(["name", "size", "modified", "extension"] as SortField[]).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => {
-                      void setSort(f, config.sort_order);
-                      setShowToolsMenu(false);
-                    }}
-                    className={`rounded px-2 py-1 text-left text-[11px] capitalize ${
-                      config.sort_field === f
-                        ? "bg-amber-500/20 font-semibold text-amber-300"
-                        : "text-zinc-300 hover:bg-zinc-800"
-                    }`}
-                  >
-                    {f === "extension" ? "Type" : f}
-                  </button>
-                ))}
-              </div>
               <div className="px-3 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
                 Tools
               </div>

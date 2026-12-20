@@ -5,9 +5,11 @@ import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/
 import { detectViewerKind, useViewerStore } from "./useViewerStore";
 import type {
   AppConfig,
+  CheckboxMode,
   DiskNode,
   DriveInfo,
   GitRepoSummary,
+  GroupByMode,
   JobKind,
   JobProgress,
   ListOptions,
@@ -18,6 +20,7 @@ import type {
   ThemeId,
   TrashEntry,
   VfsEntry,
+  ViewModeStyle,
 } from "../types/vfs";
 
 export interface PaneState {
@@ -128,6 +131,12 @@ interface XplorarStore {
   setDualPane: (enabled: boolean) => Promise<void>;
   setTheme: (theme: ThemeId) => Promise<void>;
   setSort: (field: SortField, order: SortOrder) => Promise<void>;
+  setViewModeStyle: (mode: ViewModeStyle) => Promise<void>;
+  setGroupBy: (groupBy: GroupByMode) => Promise<void>;
+  toggleCompactView: () => Promise<void>;
+  toggleShowCheckboxes: () => Promise<void>;
+  setCheckboxMode: (mode: CheckboxMode) => Promise<void>;
+  toggleShowExtensions: () => Promise<void>;
   addFavorite: (label: string, path: string) => Promise<void>;
   removeFavorite: (path: string) => Promise<void>;
   hideFolder: (path: string) => Promise<void>;
@@ -196,6 +205,12 @@ const DEFAULT_CONFIG: AppConfig = {
   ],
   theme: readCachedTheme(),
   dual_pane: true,
+  view_mode: "details",
+  group_by: "none",
+  compact_view: false,
+  show_checkboxes: true,
+  show_extensions: true,
+  checkbox_mode: "on_select",
 };
 
 function makeEmptyPane(rootPath: string): PaneState {
@@ -988,6 +1003,52 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   setTheme: async (theme) => {
     applyThemeToDocument(theme);
     const nextCfg = { ...get().config, theme };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  setViewModeStyle: async (view_mode) => {
+    const nextCfg = { ...get().config, view_mode };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  setGroupBy: async (group_by) => {
+    const nextCfg = { ...get().config, group_by };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  toggleCompactView: async () => {
+    const nextCfg = { ...get().config, compact_view: !(get().config.compact_view ?? false) };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  toggleShowCheckboxes: async () => {
+    const curMode = get().config.checkbox_mode ?? "on_select";
+    const nextMode: CheckboxMode = curMode === "always" ? "on_select" : "always";
+    const nextCfg = {
+      ...get().config,
+      checkbox_mode: nextMode,
+      show_checkboxes: true,
+    };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  setCheckboxMode: async (checkbox_mode) => {
+    const nextCfg = {
+      ...get().config,
+      checkbox_mode,
+      show_checkboxes: checkbox_mode !== "never",
+    };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  toggleShowExtensions: async () => {
+    const nextCfg = { ...get().config, show_extensions: !(get().config.show_extensions ?? true) };
     set({ config: nextCfg });
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   },

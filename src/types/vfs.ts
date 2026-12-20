@@ -124,6 +124,20 @@ export type ThemeId =
   | "dracula"
   | "solarized-light";
 
+export type ViewModeStyle =
+  | "extra_large_icons"
+  | "large_icons"
+  | "medium_icons"
+  | "small_icons"
+  | "list"
+  | "details"
+  | "tiles"
+  | "content";
+
+export type GroupByMode = "none" | "name" | "modified" | "type" | "size";
+
+export type CheckboxMode = "on_select" | "always" | "never";
+
 export interface AppConfig {
   favorites: FavoriteItem[];
   hidden_paths: string[];
@@ -135,6 +149,12 @@ export interface AppConfig {
   toolbar_buttons: string[];
   theme?: ThemeId;
   dual_pane?: boolean;
+  view_mode?: ViewModeStyle;
+  group_by?: GroupByMode;
+  compact_view?: boolean;
+  show_checkboxes?: boolean;
+  show_extensions?: boolean;
+  checkbox_mode?: CheckboxMode;
 }
 
 export type PaneId = "left" | "right";
