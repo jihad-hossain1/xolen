@@ -150,12 +150,12 @@ npm run tauri dev
 npm run tauri build
 ```
 
-### Automated GitHub Actions Release (Linux)
+### Manual GitHub Actions Release (Linux)
 
-Merging or pushing to `main` (or pushing a `v*` tag / running **Actions → Release Linux**) triggers `.github/workflows/release.yml`:
-1. **`verify`** — runs `cargo test -p xplorar-core`, `npm run build`, and `npm test`.
-2. **`determine-version`** — uses the current version if its tag doesn't exist yet, or automatically increments the patch version from existing tags (e.g. `v0.1.0` → `v0.1.1`) without creating extra commits on `main`.
-3. **`release-linux`** — builds and publishes `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases.
+Linux releases live in a **manual-only** workflow (`.github/workflows/release-linux.yml`), while `.github/workflows/ci.yml` runs automated tests on pushes and PRs to `main`:
+1. Open **Actions → Release Linux App (Manual) → Run workflow**.
+2. Optionally enter a `tag` (e.g. `v0.2.0`), or leave blank to use `v<package.json version>` if unused or auto-increment the latest patch version (`vX.Y.Z+1`) without extra commits on `main`.
+3. Runs `verify` (`cargo test -p xplorar-core`, `npm run build`, `npm test`), builds `.AppImage`, `.deb`, and `.rpm` via `setups/linux/build.sh` on `ubuntu-22.04`, and publishes/updates the GitHub Release.
 
 ### Manual Android Release APK Workflow
 
@@ -190,14 +190,7 @@ Windows x64 (`x86_64-pc-windows-msvc`) builds are available both via a **manual-
 
 > **Windows feature note:** Core file browsing, drives (`A:\`–`Z:\`), Recycle Bin (`trash`), archives, viewers, Disk Map, Encrypted Vault, Git, SSH, FTP, WebDAV, DLNA, `rclone`, and LAN Web Server work natively on Windows. Linux-only features (`pkexec` Root mode, Unix `chmod`, `udisksctl` unmount, `smbclient`, Flatpak/`.desktop` App Manager) are automatically hidden or disabled on Windows.
 
-To cut a specific minor/major release manually, bump `version` in `package.json`, `Cargo.toml`, and `src-tauri/tauri.conf.json`, then merge to `main` (or push the tag):
-
-```bash
-git push origin main
-# Optional explicit tag:
-git tag v0.2.0
-git push origin v0.2.0
-```
+To cut a specific minor/major release manually, bump `version` in `package.json`, `Cargo.toml`, and `src-tauri/tauri.conf.json`, commit to `main`, and run **Actions → Release Linux App (Manual)** (optionally specifying `tag`, e.g. `v0.2.0`), then run the manual **Android** and **Windows** release workflows to attach their artifacts to that release.
 
 > **Android feature note:** Core file browsing, archives, viewers (Markdown/Text/Hex/Image/PDF/SQLite/Video/Audio), Disk Map, Encrypted Vault, FTP, WebDAV, DLNA, and the LAN Web Server work on Android with long-press context menus. Desktop-only features (`pkexec` Root mode, FreeDesktop Trash, `lsblk`/`udisksctl`, Flatpak/`.desktop` App Manager, `smbclient`, `rclone`, `ssh`, `git`) are automatically hidden on Android.
 

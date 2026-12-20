@@ -110,3 +110,11 @@ Artifacts are copied to `dist-linux/`:
 - `dist-linux/linux-xplorar-v<version>-linux-x86_64.AppImage`
 - `dist-linux/linux-xplorar-v<version>-linux-amd64.deb`
 - `dist-linux/linux-xplorar-v<version>-linux-x86_64.rpm`
+
+---
+
+## 5. Manual GitHub Actions Release
+
+Trigger **Actions → Release Linux App (Manual) → Run workflow** (`.github/workflows/release-linux.yml`):
+- Optionally provide a `tag` (e.g. `v0.2.0`), or leave blank to use `v<package.json version>` if unused / auto-increment the latest patch version.
+- Runs `verify`, builds `.AppImage`, `.deb`, and `.rpm` using `setups/linux/build.sh` on `ubuntu-22.04`, and publishes/updates the GitHub Release.
