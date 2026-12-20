@@ -380,6 +380,47 @@ export interface SshHostExecOptions {
   command: string;
 }
 
+export interface RemoteUserInfo {
+  name: string;
+  uid: number;
+  gid: number;
+  home: string;
+  shell: string;
+  is_login: boolean;
+}
+
+export interface SftpEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  permissions: string;
+  octal_mode: string;
+  uid?: number | null;
+  gid?: number | null;
+  owner?: string | null;
+}
+
+export interface SftpListResult {
+  resolved_path: string;
+  entries: SftpEntry[];
+  users: RemoteUserInfo[];
+}
+
+export interface SftpTransferProgress {
+  current_file: string;
+  bytes_done: number;
+  bytes_total: number;
+  files_done: number;
+  files_total: number;
+}
+
+export interface SftpTransferSummary {
+  files_transferred: number;
+  bytes_transferred: number;
+  destination: string;
+}
+
 export interface PlatformCapabilities {
   platform: string;
   supports_trash: boolean;

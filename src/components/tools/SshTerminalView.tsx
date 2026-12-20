@@ -38,6 +38,7 @@ import {
 import { useXplorarStore, type SshWorkspaceInitialSession } from "../../store/useXplorarStore";
 import { getTerminalTheme } from "../../lib/terminalThemes";
 import { PtyTerminalPane } from "./PtyTerminalPane";
+import { SftpTransferTab } from "./SftpTransferTab";
 import { TerminalThemePickerModal } from "./TerminalThemePickerModal";
 import type {
   SshGroup,
@@ -115,6 +116,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   const [workspace, setWorkspace] = useState<SshWorkspaceData>(EMPTY_WORKSPACE);
   const [localKeys, setLocalKeys] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<MainTab>("vaults");
+  const [sftpHostId, setSftpHostId] = useState<string | null>(null);
   const [vaultSection, setVaultSection] = useState<VaultSection>("hosts");
   const [sessions, setSessions] = useState<SessionTab[]>([]);
 
@@ -1211,68 +1213,14 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
             </div>
           </div>
         ) : activeTab === "sftp" ? (
-          /* Embedded SFTP Tab */
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-4">
-              <div>
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
-                  <FolderOpen className="h-4 w-4 text-amber-400" />
-                  SFTP File Browser
-                </h3>
-                <p className="mt-1 text-zinc-400">
-                  Copy a host&apos;s SFTP address below or open the full Network &amp; Cloud
-                  Manager for side-by-side browsing and transfers.
-                </p>
-              </div>
-              {onOpenNetwork && (
-                <button
-                  type="button"
-                  onClick={onOpenNetwork}
-                  className="flex items-center gap-1.5 rounded-md bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  Open Network &amp; Cloud Manager
-                </button>
-              )}
-            </div>
-
-            {workspace.hosts.length === 0 ? (
-              <div className="text-zinc-500">
-                Save an SSH host in Vaults first to quick-access its SFTP connection here.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                {workspace.hosts.map((host) => {
-                  const eff = resolveEffectiveHostConfig(
-                    host,
-                    workspace.groups,
-                    workspace.identities,
-                  );
-                  const sftpUri = `sftp://${eff.username ? `${eff.username}@` : ""}${host.address}:${eff.port}/`;
-                  return (
-                    <div
-                      key={host.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800 bg-zinc-950/50 p-3"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate font-semibold text-zinc-100">{host.label}</div>
-                        <div className="truncate font-mono text-[10px] text-zinc-400">
-                          {sftpUri}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => void copyText(sftpUri, `sftp-${host.id}`)}
-                        className="shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[10px] text-zinc-200 hover:bg-zinc-700"
-                      >
-                        {copiedId === `sftp-${host.id}` ? "Copied" : "Copy URI"}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          /* Embedded Dual-Pane SFTP Transfer Tab */
+          <SftpTransferTab
+            hosts={workspace.hosts}
+            groups={workspace.groups}
+            identities={workspace.identities}
+            initialHostId={sftpHostId}
+            onOpenNetwork={onOpenNetwork}
+          />
         ) : null}
 
         {/* Real Interactive PTY Session Tabs (kept mounted so switching tabs or minimizing preserves live shells) */}
@@ -1880,6 +1828,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
             <button
               type="button"
               onClick={() => {
+                setSftpHostId(contextMenu.host.id);
                 setActiveTab("sftp");
                 setContextMenu(null);
               }}

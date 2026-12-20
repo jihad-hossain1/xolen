@@ -593,4 +593,39 @@ mod tests {
         assert_eq!(back.hosts[0].label, "prod");
         assert_eq!(back.hosts[0].address, "10.0.0.1");
     }
+
+    #[test]
+    fn sftp_remote_path_helpers() {
+        use crate::services::sftp_client::{join_remote_path, parent_remote_path};
+        assert_eq!(join_remote_path("/", "etc"), "/etc");
+        assert_eq!(join_remote_path("/root/", "app.tar.gz"), "/root/app.tar.gz");
+        assert_eq!(join_remote_path("", "home"), "/home");
+        assert_eq!(parent_remote_path("/root/apps/web"), "/root/apps");
+        assert_eq!(parent_remote_path("/root"), "/");
+        assert_eq!(parent_remote_path("/"), "/");
+    }
+
+    #[test]
+    fn sftp_mode_and_passwd_parsing() {
+        use crate::services::sftp_client::{format_unix_mode, parse_etc_passwd};
+        assert_eq!(format_unix_mode(0o100755), ("rwxr-xr-x".to_string(), "0755".to_string()));
+        assert_eq!(format_unix_mode(0o100644), ("rw-r--r--".to_string(), "0644".to_string()));
+
+        let sample = "\
+root:x:0:0:root:/root:/bin/bash
+daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+deploy:x:1001:1001::/home/deploy:/bin/bash
+ubuntu:x:1000:1000::/home/ubuntu:/bin/bash
+";
+        let users = parse_etc_passwd(sample);
+        assert_eq!(users.len(), 4);
+        assert_eq!(users[0].name, "root");
+        assert!(users[0].is_login);
+        assert_eq!(users[1].name, "deploy");
+        assert!(users[1].is_login);
+        assert_eq!(users[2].name, "ubuntu");
+        assert!(users[2].is_login);
+        assert_eq!(users[3].name, "daemon");
+        assert!(!users[3].is_login);
+    }
 }

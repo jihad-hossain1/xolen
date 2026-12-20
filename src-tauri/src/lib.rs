@@ -26,6 +26,10 @@ use xplorar_core::services::git_explorer::{
 };
 use xplorar_core::services::lan_server::{LanServerManager, LanServerStatus};
 use xplorar_core::services::pty_manager::PtyManager;
+use xplorar_core::services::sftp_client::{
+    sftp_delete, sftp_download, sftp_list_dir, sftp_mkdir, sftp_upload, SftpListResult,
+    SftpTransferSummary,
+};
 use xplorar_core::services::remote::{
     discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
     remote_list_dir, remote_test_connection, save_remote_profiles, DlnaDevice, RemoteEntry,
@@ -823,6 +827,54 @@ fn pty_close(state: State<'_, AppState>, session_id: String) -> XplorarResult<()
     state.pty.close(&session_id)
 }
 
+#[tauri::command]
+async fn sftp_host_list(
+    opts: SshHostExecOptions,
+    remote_path: String,
+) -> XplorarResult<SftpListResult> {
+    sftp_list_dir(opts, remote_path).await
+}
+
+#[tauri::command]
+async fn sftp_host_upload(
+    app: tauri::AppHandle,
+    opts: SshHostExecOptions,
+    local_paths: Vec<String>,
+    remote_dir: String,
+) -> XplorarResult<SftpTransferSummary> {
+    sftp_upload(opts, local_paths, remote_dir, move |progress| {
+        let _ = app.emit("sftp-progress", progress);
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sftp_host_download(
+    app: tauri::AppHandle,
+    opts: SshHostExecOptions,
+    remote_paths: Vec<String>,
+    local_dir: String,
+) -> XplorarResult<SftpTransferSummary> {
+    sftp_download(opts, remote_paths, local_dir, move |progress| {
+        let _ = app.emit("sftp-progress", progress);
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sftp_host_mkdir(opts: SshHostExecOptions, remote_path: String) -> XplorarResult<()> {
+    sftp_mkdir(opts, remote_path).await
+}
+
+#[tauri::command]
+async fn sftp_host_delete(
+    opts: SshHostExecOptions,
+    remote_path: String,
+    is_dir: bool,
+) -> XplorarResult<()> {
+    sftp_delete(opts, remote_path, is_dir).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -950,6 +1002,11 @@ pub fn run() {
             pty_write,
             pty_resize,
             pty_close,
+            sftp_host_list,
+            sftp_host_upload,
+            sftp_host_download,
+            sftp_host_mkdir,
+            sftp_host_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Linux Xplorar");

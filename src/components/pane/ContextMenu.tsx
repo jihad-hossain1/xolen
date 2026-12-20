@@ -28,6 +28,7 @@ import {
   KeyRound,
   Replace,
   Scissors,
+  Server,
   Share2,
   Square,
   Star,
@@ -36,9 +37,10 @@ import {
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { joinPath, parentPath, pathBaseName } from "../../lib/format";
 import { getInstallerLabel, isAndroidApk, isInstallerFile } from "../../lib/installers";
+import { resolveEffectiveHostConfig } from "../../lib/sshWorkspace";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { useViewerStore } from "../../store/useViewerStore";
-import type { DesktopAppMatch, PaneId, VfsEntry } from "../../types/vfs";
+import type { DesktopAppMatch, PaneId, SshHost, SshWorkspaceData, VfsEntry } from "../../types/vfs";
 
 const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"]);
 const VIDEO_EXTS = new Set(["mp4", "webm", "mkv", "mov", "ogv", "m4v"]);
@@ -59,7 +61,7 @@ interface ContextMenuProps {
   onCreateZip: (sources: string[], outputDir: string) => void;
 }
 
-type SubmenuId = "open_with" | "mark" | null;
+type SubmenuId = "open_with" | "mark" | "send_ssh" | null;
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
   paneId,
@@ -113,6 +115,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const [activeSubmenu, setActiveSubmenu] = useState<SubmenuId>(null);
   const [desktopApps, setDesktopApps] = useState<DesktopAppMatch[]>([]);
   const [loadingApps, setLoadingApps] = useState(false);
+  const [sshWorkspace, setSshWorkspace] = useState<SshWorkspaceData | null>(null);
+  const [loadingSsh, setLoadingSsh] = useState(false);
 
   const isInArchive = entry.uri.startsWith("archive://");
   const isDir = entry.kind === "directory";
@@ -175,6 +179,45 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     const top = Math.max(pad, Math.min(y, window.innerHeight - rect.height - pad));
     setPos({ left, top });
   }, [x, y]);
+
+  useEffect(() => {
+    if (activeSubmenu !== "send_ssh" || sshWorkspace !== null || loadingSsh) return;
+    setLoadingSsh(true);
+    void ipc
+      .sshWorkspaceLoad()
+      .then((ws) => setSshWorkspace(ws))
+      .catch(() => setSshWorkspace({ groups: [], identities: [], snippets: [], hosts: [] }))
+      .finally(() => setLoadingSsh(false));
+  }, [activeSubmenu, sshWorkspace, loadingSsh]);
+
+  const handleSendToSsh = async (host: SshHost) => {
+    if (!sshWorkspace) return;
+    const eff = resolveEffectiveHostConfig(host, sshWorkspace.groups, sshWorkspace.identities);
+    onClose();
+    pushToast("info", `Uploading ${targetPaths.length} item(s) to ${host.label}...`);
+    try {
+      const summary = await ipc.sftpHostUpload(
+        {
+          host: host.address,
+          port: eff.port,
+          username: eff.username,
+          password: eff.password,
+          key_path: eff.keyPath,
+          agent_forwarding: eff.agentForwarding,
+          jump_host: eff.jumpHost,
+          command: "",
+        },
+        targetPaths,
+        "~",
+      );
+      pushToast(
+        "success",
+        `Uploaded ${summary.files_transferred} file(s) to ${host.label}:${summary.destination}`,
+      );
+    } catch (err) {
+      pushToast("error", `SFTP upload to ${host.label} failed: ${String(err)}`);
+    }
+  };
 
   // Close on Escape or click outside
   useEffect(() => {
@@ -834,6 +877,71 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <Share2 className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
             <span>Share via LAN (QR)</span>
           </button>
+
+          {!isInArchive && (
+            <div
+              className="relative"
+              onMouseEnter={() => setActiveSubmenu("send_ssh")}
+              onMouseLeave={() => setActiveSubmenu((cur) => (cur === "send_ssh" ? null : cur))}
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveSubmenu((cur) => (cur === "send_ssh" ? null : "send_ssh"))
+                }
+                className={itemBtn}
+              >
+                <Server className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="flex-1">Send to SSH Host</span>
+                <ChevronRight className="h-3.5 w-3.5 text-zinc-500" />
+              </button>
+
+              {activeSubmenu === "send_ssh" && (
+                <div
+                  style={{
+                    [submenuOnLeft ? "right" : "left"]: "calc(100% - 2px)",
+                    top: 0,
+                  }}
+                  ref={(el) => {
+                    if (!el || !el.parentElement) return;
+                    const parentRect = el.parentElement.getBoundingClientRect();
+                    const left = submenuOnLeft
+                      ? Math.max(8, parentRect.left - el.offsetWidth + 2)
+                      : Math.min(window.innerWidth - el.offsetWidth - 8, parentRect.right - 2);
+                    const top = Math.max(
+                      8,
+                      Math.min(parentRect.top, window.innerHeight - el.offsetHeight - 8),
+                    );
+                    el.style.left = `${left}px`;
+                    el.style.top = `${top}px`;
+                  }}
+                  className="fixed z-50 w-52 max-h-64 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl"
+                >
+                  {loadingSsh ? (
+                    <div className="px-3 py-1.5 text-[11px] text-zinc-400">
+                      Loading hosts...
+                    </div>
+                  ) : !sshWorkspace || sshWorkspace.hosts.length === 0 ? (
+                    <div className="px-3 py-1.5 text-[11px] text-zinc-400">
+                      No saved SSH hosts
+                    </div>
+                  ) : (
+                    sshWorkspace.hosts.map((host) => (
+                      <button
+                        key={host.id}
+                        type="button"
+                        onClick={() => void handleSendToSsh(host)}
+                        className={itemBtn}
+                      >
+                        <Server className="h-3 w-3 shrink-0 text-amber-400" />
+                        <span className="truncate">{host.label}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             type="button"

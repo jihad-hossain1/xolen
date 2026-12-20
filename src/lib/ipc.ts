@@ -26,6 +26,9 @@ import type {
   RemoteProfile,
   SearchHit,
   SearchQuery,
+  SftpListResult,
+  SftpTransferProgress,
+  SftpTransferSummary,
   SqlitePageResult,
   SqliteTableInfo,
   SshExecResult,
@@ -310,4 +313,22 @@ export const ipc = {
 
   onPtyExit: (cb: (payload: { session_id: string; exit_code: number }) => void): Promise<UnlistenFn> =>
     listen<{ session_id: string; exit_code: number }>("pty-exit", (ev) => cb(ev.payload)),
+
+  sftpHostList: (opts: SshHostExecOptions, remotePath: string) =>
+    invoke<SftpListResult>("sftp_host_list", { opts, remotePath }),
+
+  sftpHostUpload: (opts: SshHostExecOptions, localPaths: string[], remoteDir: string) =>
+    invoke<SftpTransferSummary>("sftp_host_upload", { opts, localPaths, remoteDir }),
+
+  sftpHostDownload: (opts: SshHostExecOptions, remotePaths: string[], localDir: string) =>
+    invoke<SftpTransferSummary>("sftp_host_download", { opts, remotePaths, localDir }),
+
+  sftpHostMkdir: (opts: SshHostExecOptions, remotePath: string) =>
+    invoke<void>("sftp_host_mkdir", { opts, remotePath }),
+
+  sftpHostDelete: (opts: SshHostExecOptions, remotePath: string, isDir: boolean) =>
+    invoke<void>("sftp_host_delete", { opts, remotePath, isDir }),
+
+  onSftpProgress: (cb: (payload: SftpTransferProgress) => void): Promise<UnlistenFn> =>
+    listen<SftpTransferProgress>("sftp-progress", (ev) => cb(ev.payload)),
 };
