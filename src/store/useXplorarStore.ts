@@ -79,6 +79,12 @@ interface XplorarStore {
   diskMap: DiskMapState;
   gitTabs: GitTabState[];
   activeGitTabId: string | null;
+  rootUnlocked: boolean;
+  rootPromptOpen: boolean;
+  rootPromptReason: string | null;
+  rootPromptError: string | null;
+  rootUnlocking: boolean;
+  rootPendingRetry: (() => Promise<void>) | null;
 
   init: () => Promise<void>;
   setActivePane: (pane: PaneId) => void;
@@ -151,6 +157,22 @@ interface XplorarStore {
   selectGitTabCommit: (id: string, commitHash: string) => Promise<void>;
   checkoutGitTabBranch: (id: string, branch: string) => Promise<void>;
   setGitTabViewMode: (id: string, mode: "preview" | "raw") => void;
+
+  openRootPrompt: (reason?: string, retry?: () => Promise<void>) => void;
+  closeRootPrompt: () => void;
+  unlockRoot: (password: string) => Promise<boolean>;
+  lockRoot: () => Promise<void>;
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  const s = String(err).toLowerCase();
+  return (
+    s.includes("permission denied") ||
+    s.includes("permission_denied") ||
+    s.includes("permissiondenied") ||
+    s.includes("os error 13") ||
+    s.includes("root session locked")
+  );
 }
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -241,6 +263,12 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   diskMap: DEFAULT_DISK_MAP,
   gitTabs: [],
   activeGitTabId: null,
+  rootUnlocked: false,
+  rootPromptOpen: false,
+  rootPromptReason: null,
+  rootPromptError: null,
+  rootUnlocking: false,
+  rootPendingRetry: null,
 
   init: async () => {
     if (get().initialized) return;
@@ -271,6 +299,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
           ...cfg,
           theme: normalizedTheme,
           dual_pane: isNarrowMobile ? false : (cfg.dual_pane ?? true),
+          root_mode: false,
         },
         drives,
         panes: {
@@ -700,6 +729,17 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       await get().refreshBothPanes();
       get().pushToast("success", `Created folder "${name}"`);
     } catch (err) {
+      if (get().platform.supports_root && isPermissionDeniedError(err)) {
+        get().openRootPrompt(
+          `Root permission is required to create "${target}". Enter your password once for this session.`,
+          async () => {
+            await ipc.createDir(`file://${target}`, true);
+            await get().refreshBothPanes();
+            get().pushToast("success", `Created folder "${name}"`);
+          },
+        );
+        return;
+      }
       get().pushToast("error", String(err));
     }
   },
@@ -731,6 +771,17 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       await get().refreshBothPanes();
       get().pushToast("success", `Renamed to "${newName}"`);
     } catch (err) {
+      if (get().platform.supports_root && isPermissionDeniedError(err)) {
+        get().openRootPrompt(
+          `Root permission is required to rename "${oldPath}". Enter your password once for this session.`,
+          async () => {
+            await ipc.rename(`file://${oldPath}`, `file://${target}`, true);
+            await get().refreshBothPanes();
+            get().pushToast("success", `Renamed to "${newName}"`);
+          },
+        );
+        return;
+      }
       get().pushToast("error", String(err));
     }
   },
@@ -764,6 +815,22 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
           : `Moved ${targets.length} item(s) to Trash`,
       );
     } catch (err) {
+      if (get().platform.supports_root && isPermissionDeniedError(err)) {
+        get().openRootPrompt(
+          `Root permission is required to delete ${targets.length} item(s). Enter your password once for this session.`,
+          async () => {
+            await ipc.deleteItems(
+              targets.map((p) => `file://${p}`),
+              permanent,
+              true,
+            );
+            get().clearSelection(paneId);
+            await get().refreshBothPanes();
+            get().pushToast("success", `Deleted ${targets.length} item(s) with root access`);
+          },
+        );
+        return;
+      }
       get().pushToast("error", String(err));
     }
   },
@@ -841,15 +908,81 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   },
 
   toggleRootMode: async () => {
-    const nextCfg = { ...get().config, root_mode: !get().config.root_mode };
-    set({ config: nextCfg });
-    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
-    get().pushToast(
-      "info",
-      nextCfg.root_mode
-        ? "Root mode enabled (elevated operations will prompt via pkexec)"
-        : "Root mode disabled",
+    if (get().config.root_mode) {
+      await get().lockRoot();
+      return;
+    }
+    if (!get().platform.supports_root) {
+      get().pushToast("error", "Root mode is only available on Linux desktop.");
+      return;
+    }
+    get().openRootPrompt(
+      "Enter your sudo password once for this app session. It will be cleared when Root Mode is turned off or the app closes.",
     );
+  },
+
+  openRootPrompt: (reason, retry) =>
+    set({
+      rootPromptOpen: true,
+      rootPromptReason: reason ?? null,
+      rootPromptError: null,
+      rootPendingRetry: retry ?? null,
+    }),
+
+  closeRootPrompt: () =>
+    set({
+      rootPromptOpen: false,
+      rootPromptReason: null,
+      rootPromptError: null,
+      rootUnlocking: false,
+      rootPendingRetry: null,
+    }),
+
+  unlockRoot: async (password) => {
+    set({ rootUnlocking: true, rootPromptError: null });
+    try {
+      await ipc.rootUnlock(password);
+      const retry = get().rootPendingRetry;
+      set((s) => ({
+        rootUnlocked: true,
+        rootUnlocking: false,
+        rootPromptOpen: false,
+        rootPromptReason: null,
+        rootPromptError: null,
+        rootPendingRetry: null,
+        config: { ...s.config, root_mode: true },
+      }));
+      get().pushToast("success", "Root session unlocked for this app session");
+      if (retry) {
+        try {
+          await retry();
+        } catch (retryErr) {
+          get().pushToast("error", String(retryErr));
+        }
+      }
+      return true;
+    } catch (err) {
+      set({
+        rootUnlocking: false,
+        rootPromptError: String(err),
+      });
+      return false;
+    }
+  },
+
+  lockRoot: async () => {
+    if (isTauriRuntime()) {
+      try {
+        await ipc.rootLock();
+      } catch {
+        // ignore lock errors
+      }
+    }
+    set((s) => ({
+      rootUnlocked: false,
+      config: { ...s.config, root_mode: false },
+    }));
+    get().pushToast("info", "Root session locked");
   },
 
   setTheme: async (theme) => {

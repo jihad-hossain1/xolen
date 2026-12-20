@@ -12,7 +12,7 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **Always-Available Multi-Selection:** Checkboxes on every row; toggling a folder's checkbox selects or deselects all loaded children.
 - **Root Locations Strip:** Quick access to **Favorites**, mounted disks & removable **USB drives** (`lsblk` + safe `udisksctl` unmount), and **FreeDesktop Trash** (browse, restore, permanently purge).
 - **Sorting & Filtering:** Sort folders-first by **Name**, **Size**, **Modified Date**, or **Extension** (Asc/Desc), toggle hidden files (`Ctrl+H`), and hide/unhide specific files or folders.
-- **Root Mode (`pkexec`):** Optional elevated toggle for privileged copy, move, delete, mkdir, and `chmod` operations.
+- **Root Mode (Session `sudo`):** Optional elevated toggle that prompts for your password **once per app session** (held only in Rust backend memory, never written to disk, cleared when toggled off or when the app exits) for privileged copy, move, delete, mkdir, and `chmod` operations. Also auto-prompts to unlock & retry when a normal operation hits Permission Denied.
 - **Clean Error & Toast Notifications:** Auto-dismissing bottom notifications (4.5s) with manual **`×`** close button; inline pane error banner appears only when a pane root itself fails to load (with dismiss button).
 
 ### 2. Right-Click Context Menu & File Operations

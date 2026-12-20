@@ -394,4 +394,14 @@ mod tests {
         assert!(crate::services::git_explorer::git_checkout_branch(tmp.path(), "").is_err());
         assert!(crate::services::git_explorer::git_checkout_branch(tmp.path(), "--help").is_err());
     }
+
+    #[test]
+    fn root_session_starts_locked_and_rejects_empty_password() {
+        let session = crate::vfs::root_helper::RootSession::new();
+        assert!(!session.is_unlocked());
+        assert!(session.unlock(String::new()).is_err());
+        assert!(!session.is_unlocked());
+        session.lock();
+        assert!(!session.is_unlocked());
+    }
 }

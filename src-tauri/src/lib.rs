@@ -43,7 +43,9 @@ use xplorar_core::vfs::local::{
     purge_trash_entries, query_default_app, restore_trash_entries, set_permissions,
     MimeHandlerInfo, TrashEntry,
 };
-use xplorar_core::vfs::root_helper::{root_chmod, root_copy, root_delete, root_mkdir, root_move};
+use xplorar_core::vfs::root_helper::{
+    root_chmod, root_copy, root_delete, root_mkdir, root_move, RootSession,
+};
 use xplorar_core::vfs::{ListOptions, VfsEntry, VfsRouter};
 
 pub struct AppState {
@@ -51,6 +53,25 @@ pub struct AppState {
     pub jobs: Arc<JobManager>,
     pub vault: Arc<VaultService>,
     pub lan_server: Arc<LanServerManager>,
+    pub root: Arc<RootSession>,
+}
+
+#[tauri::command]
+fn root_status(state: State<'_, AppState>) -> bool {
+    state.root.is_unlocked()
+}
+
+#[tauri::command]
+async fn root_unlock(state: State<'_, AppState>, password: String) -> XplorarResult<()> {
+    let root = Arc::clone(&state.root);
+    tokio::task::spawn_blocking(move || root.unlock(password))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+fn root_lock(state: State<'_, AppState>) {
+    state.root.lock();
 }
 
 #[tauri::command]
@@ -84,8 +105,11 @@ async fn vfs_create_dir(
     use_root: Option<bool>,
 ) -> XplorarResult<()> {
     if use_root.unwrap_or(false) {
-        let path = uri.strip_prefix("file://").unwrap_or(&uri);
-        return root_mkdir(Path::new(path));
+        let root = Arc::clone(&state.root);
+        let path = uri.strip_prefix("file://").unwrap_or(&uri).to_string();
+        return tokio::task::spawn_blocking(move || root_mkdir(&root, Path::new(&path)))
+            .await
+            .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
     state.vfs.create_dir(&uri).await
 }
@@ -103,9 +127,14 @@ async fn vfs_rename(
     use_root: Option<bool>,
 ) -> XplorarResult<()> {
     if use_root.unwrap_or(false) {
-        let src = from_uri.strip_prefix("file://").unwrap_or(&from_uri);
-        let dst = to_uri.strip_prefix("file://").unwrap_or(&to_uri);
-        return root_move(Path::new(src), Path::new(dst));
+        let root = Arc::clone(&state.root);
+        let src = from_uri.strip_prefix("file://").unwrap_or(&from_uri).to_string();
+        let dst = to_uri.strip_prefix("file://").unwrap_or(&to_uri).to_string();
+        return tokio::task::spawn_blocking(move || {
+            root_move(&root, Path::new(&src), Path::new(&dst))
+        })
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
     state.vfs.rename(&from_uri, &to_uri).await
 }
@@ -118,11 +147,16 @@ async fn vfs_delete(
     use_root: Option<bool>,
 ) -> XplorarResult<()> {
     if use_root.unwrap_or(false) {
-        for uri in uris {
-            let p = uri.strip_prefix("file://").unwrap_or(&uri);
-            root_delete(Path::new(p))?;
-        }
-        return Ok(());
+        let root = Arc::clone(&state.root);
+        return tokio::task::spawn_blocking(move || {
+            for uri in uris {
+                let p = uri.strip_prefix("file://").unwrap_or(&uri);
+                root_delete(&root, Path::new(p))?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
     for uri in uris {
         state.vfs.delete(&uri, permanent).await?;
@@ -132,12 +166,18 @@ async fn vfs_delete(
 
 #[tauri::command]
 async fn vfs_set_permissions(
+    state: State<'_, AppState>,
     path: String,
     octal_mode: String,
     use_root: Option<bool>,
 ) -> XplorarResult<()> {
     if use_root.unwrap_or(false) {
-        return root_chmod(Path::new(&path), &octal_mode);
+        let root = Arc::clone(&state.root);
+        return tokio::task::spawn_blocking(move || {
+            root_chmod(&root, Path::new(&path), &octal_mode)
+        })
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
     let parsed = u32::from_str_radix(octal_mode.trim_start_matches('0'), 8)
         .or_else(|_| u32::from_str_radix(&octal_mode, 8))
@@ -196,17 +236,22 @@ async fn job_start_transfer(
     use_root: Option<bool>,
 ) -> XplorarResult<String> {
     if use_root.unwrap_or(false) {
-        let dest = Path::new(&destination_dir);
-        for s in &sources {
-            let src = Path::new(s);
-            let target = dest.join(src.file_name().unwrap_or_default());
-            match kind {
-                JobKind::Copy => root_copy(src, &target)?,
-                JobKind::Move => root_move(src, &target)?,
-                JobKind::Delete => root_delete(src)?,
+        let root = Arc::clone(&state.root);
+        return tokio::task::spawn_blocking(move || {
+            let dest = Path::new(&destination_dir);
+            for s in &sources {
+                let src = Path::new(s);
+                let target = dest.join(src.file_name().unwrap_or_default());
+                match kind {
+                    JobKind::Copy => root_copy(&root, src, &target)?,
+                    JobKind::Move => root_move(&root, src, &target)?,
+                    JobKind::Delete => root_delete(&root, src)?,
+                }
             }
-        }
-        return Ok("root-op".to_string());
+            Ok("root-op".to_string())
+        })
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
 
     let handle = app.clone();
@@ -596,12 +641,16 @@ pub fn run() {
                 jobs: Arc::new(JobManager::new()),
                 vault: Arc::new(VaultService::default_location()),
                 lan_server: Arc::new(LanServerManager::new()),
+                root: Arc::new(RootSession::new()),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_platform_capabilities,
             get_home_dir,
+            root_status,
+            root_unlock,
+            root_lock,
             vfs_list_dir,
             vfs_stat,
             vfs_create_dir,

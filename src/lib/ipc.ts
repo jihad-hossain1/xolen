@@ -40,6 +40,12 @@ export const ipc = {
   getPlatformCapabilities: () =>
     invoke<PlatformCapabilities>("get_platform_capabilities"),
 
+  rootStatus: () => invoke<boolean>("root_status"),
+
+  rootUnlock: (password: string) => invoke<void>("root_unlock", { password }),
+
+  rootLock: () => invoke<void>("root_lock"),
+
   getHomeDir: () => invoke<string>("get_home_dir"),
 
   listDir: (uri: string, options: ListOptions) =>

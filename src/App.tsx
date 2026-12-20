@@ -9,6 +9,7 @@ import { BatchRenameDialog } from "./components/dialogs/BatchRenameDialog";
 import { SearchDialog } from "./components/dialogs/SearchDialog";
 import { PropertiesDialog } from "./components/dialogs/PropertiesDialog";
 import { SettingsDialog } from "./components/dialogs/SettingsDialog";
+import { RootPasswordDialog } from "./components/dialogs/RootPasswordDialog";
 import { ViewerModal } from "./components/viewers/ViewerModal";
 import { AudioMiniPlayer } from "./components/viewers/AudioMiniPlayer";
 import { DiskMapView } from "./components/tools/DiskMapView";
@@ -347,6 +348,8 @@ export const App: React.FC = () => {
       )}
 
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+
+      <RootPasswordDialog />
 
       {/* Toasts */}
       <div className="pointer-events-none fixed bottom-9 right-4 z-50 flex max-w-md flex-col gap-1.5">

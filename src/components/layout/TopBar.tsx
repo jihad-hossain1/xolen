@@ -172,7 +172,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? "border-red-500/70 bg-red-500/20 text-red-300"
                 : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
             }`}
-            title="Toggle pkexec Root Mode for elevated operations"
+            title={
+              config.root_mode
+                ? "Root session unlocked — click to lock and clear password from memory"
+                : "Unlock Root Mode (prompts once per app session)"
+            }
           >
             {config.root_mode ? (
               <ShieldAlert className="h-3.5 w-3.5" />
