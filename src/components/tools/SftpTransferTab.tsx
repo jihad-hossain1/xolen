@@ -3,14 +3,20 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckSquare,
+  ChevronDown,
   CornerLeftUp,
   ExternalLink,
+  Eye,
+  EyeOff,
   File,
   Folder,
+  FolderOpen,
   FolderPlus,
+  HardDrive,
   RefreshCw,
   Server,
   Square,
+  Star,
   Trash2,
   Users,
 } from "lucide-react";
@@ -18,6 +24,7 @@ import { ipc } from "../../lib/ipc";
 import { formatBytes, parentPath } from "../../lib/format";
 import { resolveEffectiveHostConfig } from "../../lib/sshWorkspace";
 import { useXplorarStore } from "../../store/useXplorarStore";
+import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 import type {
   RemoteUserInfo,
   SftpEntry,
@@ -45,6 +52,21 @@ function parentRemotePath(path: string): string {
   return trimmed.slice(0, idx);
 }
 
+function splitPathForAutocomplete(raw: string): { parentDir: string; prefix: string } {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed === "/") return { parentDir: "/", prefix: "" };
+  if (trimmed.endsWith("/")) {
+    return { parentDir: trimmed.replace(/\/+$/, "") || "/", prefix: "" };
+  }
+  const idx = trimmed.lastIndexOf("/");
+  if (idx < 0) return { parentDir: "/", prefix: trimmed.toLowerCase() };
+  if (idx === 0) return { parentDir: "/", prefix: trimmed.slice(1).toLowerCase() };
+  return {
+    parentDir: trimmed.slice(0, idx),
+    prefix: trimmed.slice(idx + 1).toLowerCase(),
+  };
+}
+
 export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
   hosts,
   groups,
@@ -54,6 +76,11 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
 }) => {
   const activePane = useXplorarStore((s) => s.activePane);
   const defaultLocalPath = useXplorarStore((s) => s.panes[activePane].rootPath);
+  const leftPanePath = useXplorarStore((s) => s.panes.left.rootPath);
+  const rightPanePath = useXplorarStore((s) => s.panes.right.rootPath);
+  const favorites = useXplorarStore((s) => s.config.favorites);
+  const drives = useXplorarStore((s) => s.drives);
+  const homeDir = useXplorarStore((s) => s.homeDir);
   const pushToast = useXplorarStore((s) => s.pushToast);
 
   const [selectedHostId, setSelectedHostId] = useState<string>(
@@ -91,6 +118,13 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
   const [localEntries, setLocalEntries] = useState<VfsEntry[]>([]);
   const [localSelected, setLocalSelected] = useState<Set<string>>(new Set());
   const [localLoading, setLocalLoading] = useState(false);
+  const [showLocalHidden, setShowLocalHidden] = useState(true);
+  const [showLocalDirMenu, setShowLocalDirMenu] = useState(false);
+  const [showLocalPicker, setShowLocalPicker] = useState(false);
+  const [localInputFocused, setLocalInputFocused] = useState(false);
+  const [localSuggestions, setLocalSuggestions] = useState<Array<{ name: string; path: string }>>([]);
+  const [localSuggestIdx, setLocalSuggestIdx] = useState(-1);
+  const [remoteInputFocused, setRemoteInputFocused] = useState(false);
 
   // Remote pane state
   const [remotePath, setRemotePath] = useState("~");
@@ -105,9 +139,11 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
   const [showNewDir, setShowNewDir] = useState(false);
   const [newDirName, setNewDirName] = useState("");
 
-  // Transfer progress
+  // Transfer progress & delete confirmation
   const [transferring, setTransferring] = useState(false);
   const [progress, setProgress] = useState<SftpTransferProgress | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingRemote, setDeletingRemote] = useState(false);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -120,13 +156,13 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
   }, []);
 
   const loadLocal = useCallback(
-    async (dir: string) => {
+    async (dir: string, showHidden = showLocalHidden) => {
       setLocalLoading(true);
       try {
         const list = await ipc.listDir(`file://${dir}`, {
           sort_field: "name",
           sort_order: "asc",
-          show_hidden: false,
+          show_hidden: showHidden,
           hidden_paths: [],
           folders_first: true,
         });
@@ -140,7 +176,7 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
         setLocalLoading(false);
       }
     },
-    [pushToast],
+    [pushToast, showLocalHidden],
   );
 
   const loadRemote = useCallback(
@@ -174,6 +210,66 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
       void loadRemote("~");
     }
   }, [selectedHost?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Live subdirectory autocomplete for LOCAL path input
+  useEffect(() => {
+    if (!localInputFocused) return;
+    let cancelled = false;
+    const { parentDir, prefix } = splitPathForAutocomplete(localInput);
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const list = await ipc.listDir(`file://${parentDir}`, {
+            sort_field: "name",
+            sort_order: "asc",
+            show_hidden: showLocalHidden || prefix.startsWith("."),
+            hidden_paths: [],
+            folders_first: true,
+          });
+          if (cancelled) return;
+          const dirs = list
+            .filter(
+              (e) =>
+                e.kind === "directory" &&
+                (!prefix || e.name.toLowerCase().includes(prefix)),
+            )
+            .slice(0, 30)
+            .map((e) => ({ name: e.name, path: e.path }));
+          setLocalSuggestions(dirs);
+          setLocalSuggestIdx(-1);
+        } catch {
+          if (!cancelled) setLocalSuggestions([]);
+        }
+      })();
+    }, 80);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [localInput, localInputFocused, showLocalHidden]);
+
+  const remoteSuggestions = useMemo(() => {
+    if (!remoteInputFocused) return [];
+    const { parentDir, prefix } = splitPathForAutocomplete(remoteInput);
+    const baseDirs: Array<{ name: string; path: string }> = [];
+    if (parentDir === remotePath) {
+      for (const e of remoteEntries) {
+        if (e.is_dir && (!prefix || e.name.toLowerCase().includes(prefix))) {
+          baseDirs.push({ name: e.name, path: e.path });
+        }
+      }
+    }
+    const common = ["/root", "/home", "/var/www", "/etc", "/opt", "/tmp", "/"];
+    for (const c of common) {
+      if (
+        !baseDirs.some((d) => d.path === c) &&
+        (!prefix || c.toLowerCase().includes(remoteInput.trim().toLowerCase()))
+      ) {
+        baseDirs.push({ name: c, path: c });
+      }
+    }
+    return baseDirs.slice(0, 20);
+  }, [remoteInput, remoteInputFocused, remotePath, remoteEntries]);
 
   const toggleLocal = (p: string) => {
     setLocalSelected((prev) => {
@@ -255,8 +351,9 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
     }
   };
 
-  const handleDeleteRemote = async () => {
-    if (!selectedHost || remoteSelected.size === 0) return;
+  const handleDeleteRemoteConfirmed = async () => {
+    if (!selectedHost || remoteSelected.size === 0 || deletingRemote) return;
+    setDeletingRemote(true);
     try {
       for (const path of remoteSelected) {
         const entry = remoteEntries.find((e) => e.path === path);
@@ -267,9 +364,12 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
         );
       }
       pushToast("info", `Deleted ${remoteSelected.size} remote item(s).`);
+      setConfirmDeleteOpen(false);
       await loadRemote(remotePath);
     } catch (err) {
       pushToast("error", String(err));
+    } finally {
+      setDeletingRemote(false);
     }
   };
 
@@ -352,16 +452,197 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (localSuggestIdx >= 0 && localSuggestions[localSuggestIdx]) {
+                  const chosen = localSuggestions[localSuggestIdx];
+                  setLocalInputFocused(false);
+                  void loadLocal(chosen.path);
+                  return;
+                }
+                setLocalInputFocused(false);
                 void loadLocal(localInput.trim());
               }}
-              className="flex-1"
+              className="relative flex-1"
             >
               <input
                 value={localInput}
-                onChange={(e) => setLocalInput(e.target.value)}
-                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100"
+                onFocus={() => setLocalInputFocused(true)}
+                onBlur={() => window.setTimeout(() => setLocalInputFocused(false), 150)}
+                onChange={(e) => {
+                  setLocalInput(e.target.value);
+                  setLocalInputFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (!localInputFocused || localSuggestions.length === 0) return;
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setLocalSuggestIdx((i) => Math.min(localSuggestions.length - 1, i + 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setLocalSuggestIdx((i) => Math.max(-1, i - 1));
+                  } else if (e.key === "Escape") {
+                    setLocalInputFocused(false);
+                  }
+                }}
+                placeholder="/path/to/local/folder"
+                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100 outline-none focus:border-amber-500"
               />
+              {localInputFocused && localSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-7 z-40 max-h-56 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
+                  {localSuggestions.map((dir, idx) => (
+                    <button
+                      key={dir.path}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setLocalInputFocused(false);
+                        void loadLocal(dir.path);
+                      }}
+                      className={`flex w-full items-center gap-2 px-2.5 py-1 text-left font-mono text-[11px] ${
+                        idx === localSuggestIdx
+                          ? "bg-amber-500/20 text-amber-300"
+                          : "text-zinc-200 hover:bg-zinc-800"
+                      }`}
+                    >
+                      <Folder className="h-3 w-3 shrink-0 text-amber-400" />
+                      <span className="truncate">{dir.path}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </form>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowLocalDirMenu((v) => !v)}
+                className="flex items-center gap-0.5 rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-700"
+                title="Quick-select or browse local directory"
+              >
+                <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
+                <ChevronDown className="h-3 w-3 text-zinc-400" />
+              </button>
+
+              {showLocalDirMenu && (
+                <div className="absolute right-0 top-7 z-30 w-60 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLocalDirMenu(false);
+                      setShowLocalPicker(true);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[11px] font-semibold text-amber-300 hover:bg-zinc-800"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                    Browse Folders…
+                  </button>
+
+                  <div className="my-1 border-t border-zinc-800" />
+                  <div className="px-3 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-zinc-500">
+                    Quick Locations
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowLocalDirMenu(false);
+                      void loadLocal(homeDir || "/");
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1 text-left text-[11px] text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <Folder className="h-3 w-3 text-amber-400" />
+                    <span className="truncate">Home ({homeDir || "/"})</span>
+                  </button>
+                  {leftPanePath && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowLocalDirMenu(false);
+                        void loadLocal(leftPanePath);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1 text-left text-[11px] text-zinc-200 hover:bg-zinc-800"
+                    >
+                      <Folder className="h-3 w-3 text-sky-400" />
+                      <span className="truncate">Left Pane: {leftPanePath}</span>
+                    </button>
+                  )}
+                  {rightPanePath && rightPanePath !== leftPanePath && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowLocalDirMenu(false);
+                        void loadLocal(rightPanePath);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1 text-left text-[11px] text-zinc-200 hover:bg-zinc-800"
+                    >
+                      <Folder className="h-3 w-3 text-sky-400" />
+                      <span className="truncate">Right Pane: {rightPanePath}</span>
+                    </button>
+                  )}
+
+                  {favorites.length > 0 && (
+                    <>
+                      <div className="my-1 border-t border-zinc-800" />
+                      <div className="px-3 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-zinc-500">
+                        Favorites
+                      </div>
+                      {favorites.map((fav) => (
+                        <button
+                          key={fav.path}
+                          type="button"
+                          onClick={() => {
+                            setShowLocalDirMenu(false);
+                            void loadLocal(fav.path);
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-1 text-left text-[11px] text-zinc-200 hover:bg-zinc-800"
+                        >
+                          <Star className="h-3 w-3 shrink-0 text-amber-400" />
+                          <span className="truncate">{fav.label}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+
+                  {drives.length > 0 && (
+                    <>
+                      <div className="my-1 border-t border-zinc-800" />
+                      <div className="px-3 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-zinc-500">
+                        Drives
+                      </div>
+                      {drives.map((d) => (
+                        <button
+                          key={`${d.device_path}-${d.mount_point}`}
+                          type="button"
+                          onClick={() => {
+                            setShowLocalDirMenu(false);
+                            void loadLocal(d.mount_point);
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-1 text-left text-[11px] text-zinc-200 hover:bg-zinc-800"
+                        >
+                          <HardDrive className="h-3 w-3 shrink-0 text-emerald-400" />
+                          <span className="truncate">{d.label}</span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const next = !showLocalHidden;
+                setShowLocalHidden(next);
+                void loadLocal(localPath, next);
+              }}
+              className={`rounded p-1 hover:bg-zinc-800 ${
+                showLocalHidden ? "text-amber-400" : "text-zinc-400 hover:text-zinc-100"
+              }`}
+              title={showLocalHidden ? "Hide hidden files" : "Show hidden files"}
+            >
+              {showLocalHidden ? (
+                <Eye className="h-3.5 w-3.5" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" />
+              )}
+            </button>
             <button
               type="button"
               onClick={() => void loadLocal(localPath)}
@@ -398,7 +679,13 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
                     ) : (
                       <File className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                     )}
-                    <span className="truncate text-zinc-200">{entry.name}</span>
+                    <span
+                      className={`truncate text-zinc-200 ${
+                        entry.is_hidden ? "opacity-70" : ""
+                      }`}
+                    >
+                      {entry.name}
+                    </span>
                   </div>
                   <span className="shrink-0 font-mono text-[10px] text-zinc-500">
                     {entry.kind === "directory" ? "" : formatBytes(entry.size)}
@@ -426,15 +713,44 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                setRemoteInputFocused(false);
                 void loadRemote(remoteInput.trim());
               }}
-              className="flex-1"
+              className="relative flex-1"
             >
               <input
                 value={remoteInput}
-                onChange={(e) => setRemoteInput(e.target.value)}
-                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100"
+                onFocus={() => setRemoteInputFocused(true)}
+                onBlur={() => window.setTimeout(() => setRemoteInputFocused(false), 150)}
+                onChange={(e) => {
+                  setRemoteInput(e.target.value);
+                  setRemoteInputFocused(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") setRemoteInputFocused(false);
+                }}
+                placeholder="/path/on/server"
+                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100 outline-none focus:border-amber-500"
               />
+              {remoteInputFocused && remoteSuggestions.length > 0 && (
+                <div className="absolute left-0 right-0 top-7 z-40 max-h-56 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
+                  {remoteSuggestions.map((dir) => (
+                    <button
+                      key={dir.path}
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setRemoteInputFocused(false);
+                        void loadRemote(dir.path);
+                      }}
+                      className="flex w-full items-center gap-2 px-2.5 py-1 text-left font-mono text-[11px] text-zinc-200 hover:bg-zinc-800"
+                    >
+                      <Folder className="h-3 w-3 shrink-0 text-emerald-400" />
+                      <span className="truncate">{dir.path}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
             </form>
             <div className="relative">
               <button
@@ -512,8 +828,8 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             </button>
             <button
               type="button"
-              disabled={remoteSelected.size === 0}
-              onClick={() => void handleDeleteRemote()}
+              disabled={remoteSelected.size === 0 || deletingRemote}
+              onClick={() => setConfirmDeleteOpen(true)}
               className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400 disabled:opacity-40"
               title="Delete selected remote items"
             >
@@ -583,7 +899,13 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
                       ) : (
                         <File className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                       )}
-                      <span className="truncate text-zinc-200">{entry.name}</span>
+                      <span
+                        className={`truncate text-zinc-200 ${
+                          entry.name.startsWith(".") ? "opacity-70" : ""
+                        }`}
+                      >
+                        {entry.name}
+                      </span>
                     </div>
                     <div className="flex shrink-0 items-center gap-2 font-mono text-[10px]">
                       {entry.owner && (
@@ -652,6 +974,87 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
           <span>Download ({remoteSelected.size})</span>
         </button>
       </div>
+
+      {showLocalPicker && (
+        <FolderPickerDialog
+          title="Select Local Directory"
+          initialPath={localPath}
+          onSelect={(dir) => {
+            setShowLocalPicker(false);
+            void loadLocal(dir);
+          }}
+          onClose={() => setShowLocalPicker(false)}
+        />
+      )}
+
+      {confirmDeleteOpen && selectedHost && (
+        <div
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget && !deletingRemote) {
+              setConfirmDeleteOpen(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-zinc-800 bg-zinc-950/60 px-4 py-3">
+              <Trash2 className="h-4 w-4 shrink-0 text-rose-400" />
+              <h3 className="text-sm font-semibold">
+                Delete {remoteSelected.size} item{remoteSelected.size > 1 ? "s" : ""} on{" "}
+                {selectedHost.label}?
+              </h3>
+            </div>
+
+            <div className="space-y-3 p-4 text-xs">
+              <p className="text-zinc-300">
+                Remote SFTP deletion is <strong className="text-rose-400">permanent</strong> and
+                cannot be undone (no Recycle Bin / Trash on remote servers).
+              </p>
+
+              <div className="max-h-40 space-y-1 overflow-y-auto rounded border border-zinc-800 bg-zinc-950/70 p-2 font-mono text-[11px]">
+                {Array.from(remoteSelected).map((p) => {
+                  const entry = remoteEntries.find((e) => e.path === p);
+                  return (
+                    <div key={p} className="flex items-center gap-2 truncate text-zinc-200">
+                      {entry?.is_dir ? (
+                        <Folder className="h-3 w-3 shrink-0 text-amber-400" />
+                      ) : (
+                        <File className="h-3 w-3 shrink-0 text-zinc-400" />
+                      )}
+                      <span className="truncate">{p}</span>
+                      {entry?.is_dir && (
+                        <span className="shrink-0 rounded bg-rose-500/20 px-1 text-[9px] text-rose-300">
+                          folder
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-zinc-800 bg-zinc-950/60 px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                disabled={deletingRemote}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingRemote}
+                onClick={() => void handleDeleteRemoteConfirmed()}
+                className="flex items-center gap-1.5 rounded bg-rose-600 px-3 py-1.5 font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                {deletingRemote ? "Deleting..." : "Confirm Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
