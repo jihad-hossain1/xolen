@@ -19,6 +19,8 @@ jobs:
   build-windows:
     name: Build & Attach Windows x64 Release (NSIS + Portable)
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -99,11 +101,30 @@ jobs:
           .\setups\windows\build.ps1 -OutDir dist-release -SkipTests
 
       - name: Attach Windows artifacts to GitHub Release
-        uses: softprops/action-gh-release@v2
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          files: |
-            dist-release/linux-xplorar-v*-windows-x64-setup.exe
-            dist-release/linux-xplorar-v*-windows-x64-portable.zip
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          FILES=(
+            "dist-release/linux-xplorar-v${VERSION}-windows-x64-setup.exe"
+            "dist-release/linux-xplorar-v${VERSION}-windows-x64-portable.zip"
+          )
+          for f in "${FILES[@]}"; do
+            if [ ! -f "$f" ]; then
+              echo "Error: expected artifact not found: $f" >&2
+              exit 1
+            fi
+          done
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Uploading Windows artifacts to existing release $TAG..."
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            echo "Release $TAG does not exist yet; creating it with Windows artifacts..."
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "Linux Xplorar $TAG" \
+              --notes "Manual Windows x64 release (NSIS installer + portable zip)." \
+              --target "${GITHUB_SHA}"
+          fi
