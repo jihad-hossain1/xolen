@@ -94,8 +94,8 @@ if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
 fi
 
 NODE_MAJOR="$(node -p "process.versions.node.split('.')[0]")"
-if [[ "$NODE_MAJOR" -lt 20 ]]; then
-  echo "Warning: Node.js v$(node -v) detected; Node.js 22+ is recommended." >&2
+if [[ "$NODE_MAJOR" -lt 22 ]]; then
+  echo "Warning: Node.js $(node -v) detected; Node.js 22.12+ is required." >&2
 fi
 
 if [[ "$SKIP_NPM" -eq 0 ]]; then

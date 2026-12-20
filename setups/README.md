@@ -48,6 +48,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File setups/android/build-apk.ps1
 
 ## Common Requirements Across All Platforms
 
-- **Node.js 22+** (or 20.19+) & **npm**
+- **Node.js 22.12+** (or 24+) & **npm**
 - **Rust stable toolchain** via [`rustup`](https://rustup.rs/)
 - **Python 3** (used by Android manifest/activity patching in `.github/scripts/configure-android.py` and archive helpers)
