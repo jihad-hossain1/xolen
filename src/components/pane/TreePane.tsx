@@ -231,7 +231,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                 )}
                 <span>{d.label}</span>
               </button>
-              {d.is_removable && (
+              {d.is_removable && platform.platform === "linux" && (
                 <button
                   type="button"
                   onClick={() => void unmountDrive(d.device_path)}

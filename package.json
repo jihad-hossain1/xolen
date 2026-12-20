@@ -7,6 +7,17 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "setup:linux": "bash setups/linux/setup.sh",
+    "dev:linux": "bash setups/linux/dev.sh",
+    "build:linux": "bash setups/linux/build.sh",
+    "setup:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/setup.ps1",
+    "dev:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/dev.ps1",
+    "build:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/build.ps1",
+    "build:windows:linux": "bash setups/windows/build-from-linux.sh",
+    "setup:android": "bash setups/android/setup.sh",
+    "dev:android": "bash setups/android/dev.sh",
+    "build:android": "bash setups/android/build-apk.sh",
+    "build:android:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File setups/android/build-apk.ps1",
     "preview": "vite preview",
     "test": "vitest run",
     "tauri": "tauri"

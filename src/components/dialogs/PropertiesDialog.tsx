@@ -12,6 +12,7 @@ interface PropertiesDialogProps {
 
 export const PropertiesDialog: React.FC<PropertiesDialogProps> = ({ entry, onClose }) => {
   const rootMode = useXplorarStore((s) => s.config.root_mode);
+  const platform = useXplorarStore((s) => s.platform);
   const pushToast = useXplorarStore((s) => s.pushToast);
   const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
 
@@ -31,13 +32,13 @@ export const PropertiesDialog: React.FC<PropertiesDialogProps> = ({ entry, onClo
   };
 
   useEffect(() => {
-    if (entry.kind !== "directory") {
+    if (entry.kind !== "directory" && platform.platform === "linux") {
       ipc
         .queryMime(entry.path)
         .then(setMime)
         .catch(() => setMime(null));
     }
-  }, [entry]);
+  }, [entry, platform.platform]);
 
   const handleSavePermissions = async () => {
     try {
@@ -124,26 +125,28 @@ export const PropertiesDialog: React.FC<PropertiesDialogProps> = ({ entry, onClo
             )}
           </div>
 
-          <div className="border-t border-zinc-800 pt-3">
-            <label className="flex items-center justify-between gap-2">
-              <span className="text-zinc-400">Unix Permissions (octal)</span>
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  value={octal}
-                  onChange={(e) => setOctal(e.target.value)}
-                  className="w-24 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
-                />
-                <button
-                  type="button"
-                  onClick={() => void handleSavePermissions()}
-                  className="rounded bg-amber-500 px-2.5 py-1 font-semibold text-zinc-950 hover:bg-amber-400"
-                >
-                  Apply
-                </button>
-              </div>
-            </label>
-          </div>
+          {platform.platform !== "windows" && entry.permissions_octal !== null && (
+            <div className="border-t border-zinc-800 pt-3">
+              <label className="flex items-center justify-between gap-2">
+                <span className="text-zinc-400">Unix Permissions (octal)</span>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={octal}
+                    onChange={(e) => setOctal(e.target.value)}
+                    className="w-24 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 font-mono text-zinc-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => void handleSavePermissions()}
+                    className="rounded bg-amber-500 px-2.5 py-1 font-semibold text-zinc-950 hover:bg-amber-400"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </label>
+            </div>
+          )}
 
           {mime && (
             <div className="space-y-2 border-t border-zinc-800 pt-3">

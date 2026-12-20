@@ -1,0 +1,109 @@
+name: Release Windows App (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "GitHub Release tag to attach Windows binaries to (leave blank for latest v* tag)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows
+  cancel-in-progress: false
+
+jobs:
+  build-windows:
+    name: Build & Attach Windows x64 Release (NSIS + Portable)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag & version
+        id: meta
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$(git tag -l 'v*' --sort=-v:refname | head -n 1 || true)"
+          fi
+          if [ -z "$TAG" ]; then
+            BASE_VER="$(node -e "const fs = require('fs'); console.log(JSON.parse(fs.readFileSync('package.json', 'utf8')).version.trim())")"
+            TAG="v${BASE_VER}"
+          fi
+          VERSION="${TAG#v}"
+          echo "Target tag: $TAG (version: $VERSION)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Sync version for Windows build
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          node - <<'JS'
+          const fs = require("fs");
+          const v = process.env.RELEASE_VERSION;
+          for (const p of ["package.json", "src-tauri/tauri.conf.json"]) {
+            const data = JSON.parse(fs.readFileSync(p, "utf8"));
+            data.version = v;
+            fs.writeFileSync(p, JSON.stringify(data, null, 2) + "\n", "utf8");
+          }
+          const cargoPath = "Cargo.toml";
+          const cargo = fs.readFileSync(cargoPath, "utf8");
+          let replaced = false;
+          const updated = cargo.replace(/^(version\s*=\s*")[^"]+(")/m, (_, p1, p2) => {
+            replaced = true;
+            return `${p1}${v}${p2}`;
+          });
+          if (!replaced) {
+            throw new Error("Failed to update version in Cargo.toml");
+          }
+          fs.writeFileSync(cargoPath, updated, "utf8");
+          JS
+
+      - name: Run frontend and Rust core checks
+        shell: pwsh
+        run: |
+          npm run build
+          npm test
+          cargo test -p xplorar-core
+
+      - name: Build & package Windows x64 installer and portable zip
+        shell: pwsh
+        run: |
+          .\setups\windows\build.ps1 -OutDir dist-release -SkipTests
+
+      - name: Attach Windows artifacts to GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          files: |
+            dist-release/linux-xplorar-v*-windows-x64-setup.exe
+            dist-release/linux-xplorar-v*-windows-x64-portable.zip

@@ -1,4 +1,4 @@
-#[cfg(not(target_os = "android"))]
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -16,13 +16,13 @@ pub struct DriveInfo {
     pub is_removable: bool,
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 #[derive(Debug, Deserialize)]
 struct LsblkOutput {
     blockdevices: Vec<LsblkDevice>,
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 #[derive(Debug, Deserialize)]
 struct LsblkDevice {
     name: String,
@@ -35,7 +35,7 @@ struct LsblkDevice {
     children: Option<Vec<LsblkDevice>>,
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 fn collect_devices(devs: &[LsblkDevice], parent_rm: bool, out: &mut Vec<DriveInfo>) {
     for dev in devs {
         let is_rm = dev.rm.unwrap_or(false) || parent_rm;
@@ -112,7 +112,39 @@ pub fn list_drives() -> XplorarResult<Vec<DriveInfo>> {
         Ok(drives)
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "windows")]
+    {
+        let mut drives = Vec::new();
+        for letter in b'A'..=b'Z' {
+            let ch = letter as char;
+            let root = format!("{ch}:\\");
+            if std::path::Path::new(&root).exists() {
+                drives.push(DriveInfo {
+                    name: format!("{ch}:"),
+                    label: format!("Local Disk ({ch}:)"),
+                    device_path: format!("{ch}:"),
+                    mount_point: root,
+                    fs_type: None,
+                    total_bytes: 0,
+                    is_removable: false,
+                });
+            }
+        }
+        if drives.is_empty() {
+            drives.push(DriveInfo {
+                name: "C:".to_string(),
+                label: "Local Disk (C:)".to_string(),
+                device_path: "C:".to_string(),
+                mount_point: "C:\\".to_string(),
+                fs_type: None,
+                total_bytes: 0,
+                is_removable: false,
+            });
+        }
+        Ok(drives)
+    }
+
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         let output = Command::new("lsblk")
             .args(["-J", "-b", "-o", "NAME,LABEL,MOUNTPOINT,MOUNTPOINTS,SIZE,RM,FSTYPE"])
@@ -142,7 +174,7 @@ pub fn list_drives() -> XplorarResult<Vec<DriveInfo>> {
 }
 
 pub fn unmount_drive(device_path: &str) -> XplorarResult<()> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         let out = Command::new("udisksctl")
             .args(["unmount", "-b", device_path])
@@ -154,6 +186,13 @@ pub fn unmount_drive(device_path: &str) -> XplorarResult<()> {
             return Err(XplorarError::CommandFailed(stderr));
         }
         Ok(())
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = device_path;
+        Err(XplorarError::InvalidArgument(
+            "Safely eject removable drives from the Windows taskbar notification area".to_string(),
+        ))
     }
     #[cfg(target_os = "android")]
     {

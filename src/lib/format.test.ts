@@ -16,4 +16,14 @@ describe("format utilities", () => {
     expect(joinPath("/", "etc")).toBe("/etc");
     expect(joinPath("/home/user/", "notes.md")).toBe("/home/user/notes.md");
   });
+
+  it("resolves parent and joined Windows paths", () => {
+    expect(parentPath("C:\\Users\\alice\\docs")).toBe("C:\\Users\\alice");
+    expect(parentPath("C:\\Users")).toBe("C:\\");
+    expect(parentPath("C:\\")).toBe("C:\\");
+    expect(parentPath("C:/Users/alice")).toBe("C:/Users");
+    expect(joinPath("C:\\", "Users")).toBe("C:\\Users");
+    expect(joinPath("C:\\Users\\", "notes.md")).toBe("C:\\Users\\notes.md");
+    expect(joinPath("C:/Users", "notes.md")).toBe("C:/Users/notes.md");
+  });
 });

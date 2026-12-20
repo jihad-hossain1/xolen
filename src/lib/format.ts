@@ -13,8 +13,26 @@ export function formatDate(ms: number | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function isWindowsDrivePath(path: string): boolean {
+  return /^[A-Za-z]:([\\/]|$)/.test(path);
+}
+
 export function parentPath(path: string): string {
-  if (path === "/" || !path) return "/";
+  if (!path || path === "/") return "/";
+  if (isWindowsDrivePath(path)) {
+    const sep = path.includes("\\") ? "\\" : "/";
+    const driveRoot = `${path.slice(0, 2)}${sep}`;
+    const trimmed = path.replace(/[\\/]+$/, "");
+    if (trimmed.length <= 2) return driveRoot;
+    const idx = Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/"));
+    if (idx <= 2) return driveRoot;
+    return trimmed.slice(0, idx);
+  }
+  if (path.startsWith("\\\\")) {
+    const trimmed = path.replace(/\\+$/, "");
+    const idx = trimmed.lastIndexOf("\\");
+    return idx <= 1 ? path : trimmed.slice(0, idx);
+  }
   const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;
   const idx = trimmed.lastIndexOf("/");
   return idx <= 0 ? "/" : trimmed.slice(0, idx);
@@ -22,5 +40,12 @@ export function parentPath(path: string): string {
 
 export function joinPath(base: string, name: string): string {
   if (base === "/") return `/${name}`;
+  if (isWindowsDrivePath(base) || base.startsWith("\\\\")) {
+    const sep = base.includes("\\") || !base.includes("/") ? "\\" : "/";
+    if (/^[A-Za-z]:[\\/]?$/.test(base)) {
+      return `${base.slice(0, 2)}${sep}${name}`;
+    }
+    return `${base.replace(/[\\/]+$/, "")}${sep}${name}`;
+  }
   return `${base.replace(/\/+$/, "")}/${name}`;
 }

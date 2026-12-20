@@ -360,5 +360,31 @@ mod tests {
         let caps = crate::platform::PlatformCapabilities::current();
         assert!(!caps.platform.is_empty());
         assert!(caps.supports_drives);
+        #[cfg(target_os = "windows")]
+        {
+            assert_eq!(caps.platform, "windows");
+            assert!(caps.supports_trash);
+            assert!(!caps.supports_root);
+            assert!(!caps.supports_app_manager);
+        }
+    }
+
+    #[test]
+    fn vfs_uri_parses_windows_and_posix_paths() {
+        let win_raw = crate::vfs::VfsUri::parse(r"C:\Users\demo\notes.txt").unwrap();
+        assert_eq!(win_raw.scheme, "file");
+        assert_eq!(win_raw.path, r"C:\Users\demo\notes.txt");
+
+        let win_file = crate::vfs::VfsUri::parse(r"file://C:\Users\demo").unwrap();
+        assert_eq!(win_file.scheme, "file");
+        assert_eq!(win_file.path, r"C:\Users\demo");
+
+        let win_slash = crate::vfs::VfsUri::parse("file:///C:/Users/demo").unwrap();
+        assert_eq!(win_slash.scheme, "file");
+        assert_eq!(win_slash.path, "C:/Users/demo");
+
+        let unc = crate::vfs::VfsUri::parse(r"\\fileserver\share\docs").unwrap();
+        assert_eq!(unc.scheme, "file");
+        assert_eq!(unc.path, r"\\fileserver\share\docs");
     }
 }

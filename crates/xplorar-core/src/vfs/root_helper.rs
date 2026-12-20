@@ -1,11 +1,11 @@
 use std::path::Path;
-#[cfg(not(target_os = "android"))]
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 use std::process::Command;
 
 use crate::error::{XplorarError, XplorarResult};
 
 fn run_pkexec(program: &str, args: &[&str]) -> XplorarResult<String> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         let out = Command::new("pkexec")
             .arg(program)
@@ -24,7 +24,7 @@ fn run_pkexec(program: &str, args: &[&str]) -> XplorarResult<String> {
 
         Ok(String::from_utf8_lossy(&out.stdout).to_string())
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "windows"))]
     {
         let _ = (program, args);
         Err(XplorarError::PermissionDenied(

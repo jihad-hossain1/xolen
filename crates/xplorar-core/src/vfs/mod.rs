@@ -18,6 +18,15 @@ pub struct VfsUri {
     pub path: String,
 }
 
+fn is_windows_local_path(raw: &str) -> bool {
+    let bytes = raw.as_bytes();
+    let is_drive = bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'\\' || bytes[2] == b'/');
+    is_drive || raw.starts_with("\\\\")
+}
+
 impl VfsUri {
     pub fn file(path: impl AsRef<Path>) -> Self {
         Self {
@@ -31,11 +40,19 @@ impl VfsUri {
             if scheme.is_empty() {
                 return Err(XplorarError::InvalidUri(raw.to_string()));
             }
+            let normalized_rest = if scheme.eq_ignore_ascii_case("file")
+                && rest.starts_with('/')
+                && is_windows_local_path(&rest[1..])
+            {
+                &rest[1..]
+            } else {
+                rest
+            };
             Ok(Self {
                 scheme: scheme.to_lowercase(),
-                path: rest.to_string(),
+                path: normalized_rest.to_string(),
             })
-        } else if raw.starts_with('/') {
+        } else if raw.starts_with('/') || is_windows_local_path(raw) {
             Ok(Self {
                 scheme: "file".to_string(),
                 path: raw.to_string(),
