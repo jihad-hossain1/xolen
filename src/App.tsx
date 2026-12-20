@@ -65,6 +65,11 @@ export const App: React.FC = () => {
   const closeArchivePasswordPrompt = useXplorarStore((s) => s.closeArchivePasswordPrompt);
   const archiveExtractPicker = useXplorarStore((s) => s.archiveExtractPicker);
   const closeArchiveExtractPicker = useXplorarStore((s) => s.closeArchiveExtractPicker);
+  const sshWorkspaces = useXplorarStore((s) => s.sshWorkspaces);
+  const activeSshWorkspaceId = useXplorarStore((s) => s.activeSshWorkspaceId);
+  const openNewSshWorkspace = useXplorarStore((s) => s.openNewSshWorkspace);
+  const minimizeSshWorkspace = useXplorarStore((s) => s.minimizeSshWorkspace);
+  const closeSshWorkspace = useXplorarStore((s) => s.closeSshWorkspace);
 
   const [prompt, setPrompt] = useState<PromptState>(null);
   const [extractPwInput, setExtractPwInput] = useState("");
@@ -72,7 +77,6 @@ export const App: React.FC = () => {
   const [showVault, setShowVault] = useState(false);
   const [showApps, setShowApps] = useState(false);
   const [showNetwork, setShowNetwork] = useState(false);
-  const [showSsh, setShowSsh] = useState(false);
   const [lanSharePath, setLanSharePath] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showAbout, setShowAbout] = useState(false);
@@ -189,7 +193,7 @@ export const App: React.FC = () => {
           openNewGitTab(target);
         }}
         onOpenNetwork={() => setShowNetwork(true)}
-        onOpenSsh={() => setShowSsh(true)}
+        onOpenSsh={() => openNewSshWorkspace()}
         onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
         onOpenSettings={() => setShowSettings(true)}
         onOpenAbout={() => setShowAbout(true)}
@@ -347,7 +351,21 @@ export const App: React.FC = () => {
 
       {showNetwork && <NetworkManagerView onClose={() => setShowNetwork(false)} />}
 
-      {showSsh && <SshTerminalView onClose={() => setShowSsh(false)} />}
+      {sshWorkspaces.map((ws) => (
+        <SshTerminalView
+          key={ws.id}
+          workspaceId={ws.id}
+          workspaceTitle={ws.title}
+          initialSession={ws.initialSession}
+          isActive={activeSshWorkspaceId === ws.id}
+          onMinimize={minimizeSshWorkspace}
+          onClose={() => closeSshWorkspace(ws.id)}
+          onOpenNetwork={() => {
+            minimizeSshWorkspace();
+            setShowNetwork(true);
+          }}
+        />
+      ))}
 
       {lanSharePath && (
         <WebServerPanel

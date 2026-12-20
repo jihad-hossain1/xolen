@@ -317,6 +317,66 @@ export interface SshExecResult {
   exit_code: number;
 }
 
+export interface SshGroup {
+  id: string;
+  name: string;
+  parent_id?: string | null;
+  default_username?: string | null;
+  default_port?: number | null;
+  default_identity_id?: string | null;
+}
+
+export interface SshIdentity {
+  id: string;
+  label: string;
+  username: string;
+  password?: string | null;
+  key_path?: string | null;
+  agent_forwarding: boolean;
+}
+
+export interface SshSnippet {
+  id: string;
+  label: string;
+  command: string;
+  description?: string | null;
+}
+
+export interface SshHost {
+  id: string;
+  label: string;
+  address: string;
+  port: number;
+  group_id?: string | null;
+  tags: string[];
+  os_icon?: string | null;
+  username?: string | null;
+  password?: string | null;
+  identity_id?: string | null;
+  key_path?: string | null;
+  agent_forwarding: boolean;
+  startup_snippet_id?: string | null;
+  jump_host?: string | null;
+  notes?: string | null;
+}
+
+export interface SshWorkspaceData {
+  groups: SshGroup[];
+  identities: SshIdentity[];
+  snippets: SshSnippet[];
+  hosts: SshHost[];
+}
+
+export interface SshHostExecOptions {
+  host: string;
+  port?: number | null;
+  username?: string | null;
+  key_path?: string | null;
+  agent_forwarding?: boolean;
+  jump_host?: string | null;
+  command: string;
+}
+
 export interface PlatformCapabilities {
   platform: string;
   supports_trash: boolean;

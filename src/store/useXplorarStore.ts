@@ -19,11 +19,21 @@ import type {
   PlatformCapabilities,
   SortField,
   SortOrder,
+  SshHost,
+  SshHostExecOptions,
   ThemeId,
   TrashEntry,
   VfsEntry,
   ViewModeStyle,
 } from "../types/vfs";
+
+export interface SshWorkspaceInitialSession {
+  kind: "local" | "ssh";
+  title: string;
+  host?: SshHost;
+  sshOpts?: SshHostExecOptions;
+  startupCommand?: string | null;
+}
 
 export interface PaneState {
   rootPath: string;
@@ -120,6 +130,13 @@ interface XplorarStore {
   activeArchiveTabId: string | null;
   archiveQueue: ArchiveQueueJob[];
   archiveQueueRunning: boolean;
+  sshWorkspaces: Array<{
+    id: string;
+    title: string;
+    sessionCount: number;
+    initialSession?: SshWorkspaceInitialSession;
+  }>;
+  activeSshWorkspaceId: string | null;
 
   init: () => Promise<void>;
   setActivePane: (pane: PaneId) => void;
@@ -244,6 +261,12 @@ interface XplorarStore {
   checkoutGitTabBranch: (id: string, branch: string) => Promise<void>;
   setGitTabViewMode: (id: string, mode: "preview" | "raw") => void;
 
+  openNewSshWorkspace: (initialSession?: SshWorkspaceInitialSession) => void;
+  focusSshWorkspace: (id: string) => void;
+  minimizeSshWorkspace: () => void;
+  closeSshWorkspace: (id: string) => void;
+  setSshWorkspaceSessionCount: (id: string, count: number) => void;
+
   openRootPrompt: (reason?: string, retry?: () => Promise<void>) => void;
   closeRootPrompt: () => void;
   unlockRoot: (password: string) => Promise<boolean>;
@@ -348,6 +371,8 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   activeDiskMapId: null,
   gitTabs: [],
   activeGitTabId: null,
+  sshWorkspaces: [],
+  activeSshWorkspaceId: null,
   rootUnlocked: false,
   rootPromptOpen: false,
   rootPromptReason: null,
@@ -1617,6 +1642,43 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     })),
 
   minimizeGitModal: () => set({ activeGitTabId: null }),
+
+  openNewSshWorkspace: (initialSession) => {
+    set((s) => {
+      const nextNum = s.sshWorkspaces.length + 1;
+      const id = `ssh-ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      return {
+        sshWorkspaces: [
+          ...s.sshWorkspaces,
+          { id, title: `SSH #${nextNum}`, sessionCount: 0, initialSession },
+        ],
+        activeSshWorkspaceId: id,
+      };
+    });
+  },
+
+  focusSshWorkspace: (id) => set({ activeSshWorkspaceId: id }),
+
+  minimizeSshWorkspace: () => set({ activeSshWorkspaceId: null }),
+
+  closeSshWorkspace: (id) =>
+    set((s) => {
+      const remaining = s.sshWorkspaces.filter((w) => w.id !== id);
+      const active =
+        s.activeSshWorkspaceId === id
+          ? remaining.length > 0
+            ? remaining[remaining.length - 1].id
+            : null
+          : s.activeSshWorkspaceId;
+      return { sshWorkspaces: remaining, activeSshWorkspaceId: active };
+    }),
+
+  setSshWorkspaceSessionCount: (id, count) =>
+    set((s) => ({
+      sshWorkspaces: s.sshWorkspaces.map((w) =>
+        w.id === id ? { ...w, sessionCount: count } : w,
+      ),
+    })),
 
   closeGitTab: (id) =>
     set((s) => {

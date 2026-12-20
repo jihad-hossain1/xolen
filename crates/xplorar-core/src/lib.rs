@@ -575,4 +575,22 @@ mod tests {
         assert!(in_temp.iter().any(|i| i.path == android_build.to_string_lossy()));
         assert!(in_temp.iter().any(|i| i.path == py_cache.to_string_lossy()));
     }
+
+    #[test]
+    fn ssh_workspace_defaults_and_roundtrips_json() {
+        let minimal: crate::services::ssh_shell::SshWorkspaceData =
+            serde_json::from_str(r#"{"hosts":[{"id":"h1","label":"prod","address":"10.0.0.1"}]}"#)
+                .unwrap();
+        assert_eq!(minimal.hosts.len(), 1);
+        assert_eq!(minimal.hosts[0].port, 22);
+        assert!(minimal.groups.is_empty());
+        assert!(minimal.identities.is_empty());
+        assert!(minimal.snippets.is_empty());
+
+        let json = serde_json::to_string(&minimal).unwrap();
+        let back: crate::services::ssh_shell::SshWorkspaceData =
+            serde_json::from_str(&json).unwrap();
+        assert_eq!(back.hosts[0].label, "prod");
+        assert_eq!(back.hosts[0].address, "10.0.0.1");
+    }
 }
