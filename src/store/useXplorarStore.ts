@@ -79,6 +79,11 @@ export interface ArchiveQueueJob {
   error?: string;
 }
 
+export interface ArchiveViewerTab {
+  id: string;
+  archivePath: string;
+}
+
 interface XplorarStore {
   initialized: boolean;
   platform: PlatformCapabilities;
@@ -108,6 +113,8 @@ interface XplorarStore {
   } | null;
   archivePasswordChangeTarget: string | null;
   archiveExtractPicker: { archivePath: string; internalPrefix: string | null } | null;
+  archiveViewerTabs: ArchiveViewerTab[];
+  activeArchiveTabId: string | null;
   archiveQueue: ArchiveQueueJob[];
   archiveQueueRunning: boolean;
 
@@ -166,6 +173,10 @@ interface XplorarStore {
   closeChangeArchivePassword: () => void;
   openArchiveExtractPicker: (archivePath: string, internalPrefix: string | null) => void;
   closeArchiveExtractPicker: () => void;
+  openArchiveViewer: (archivePath: string) => void;
+  selectArchiveTab: (id: string) => void;
+  minimizeArchiveViewer: () => void;
+  closeArchiveTab: (id: string) => void;
   changeArchivePassword: (
     archivePath: string,
     oldPassword: string | null,
@@ -347,6 +358,8 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   archivePasswordPrompt: null,
   archivePasswordChangeTarget: null,
   archiveExtractPicker: null,
+  archiveViewerTabs: [],
+  activeArchiveTabId: null,
   archiveQueue: [],
   archiveQueueRunning: false,
 
@@ -921,8 +934,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       return;
     }
     if (entry.kind === "archive") {
-      const archiveRootKey = `${entry.path}!`;
-      await get().toggleExpand(get().activePane, archiveRootKey);
+      get().openArchiveViewer(entry.path);
       return;
     }
     const viewerKind = detectViewerKind(entry);
@@ -1092,6 +1104,38 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     set({ archiveExtractPicker: { archivePath, internalPrefix } }),
 
   closeArchiveExtractPicker: () => set({ archiveExtractPicker: null }),
+
+  openArchiveViewer: (archivePath) =>
+    set((s) => {
+      const existing = s.archiveViewerTabs.find((t) => t.archivePath === archivePath);
+      if (existing) {
+        return { activeArchiveTabId: existing.id };
+      }
+      const id = `arcv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      return {
+        archiveViewerTabs: [...s.archiveViewerTabs, { id, archivePath }],
+        activeArchiveTabId: id,
+      };
+    }),
+
+  selectArchiveTab: (id) =>
+    set((s) => ({
+      activeArchiveTabId: s.archiveViewerTabs.some((t) => t.id === id)
+        ? id
+        : s.activeArchiveTabId,
+    })),
+
+  minimizeArchiveViewer: () => set({ activeArchiveTabId: null }),
+
+  closeArchiveTab: (id) =>
+    set((s) => {
+      const next = s.archiveViewerTabs.filter((t) => t.id !== id);
+      const nextActive =
+        s.activeArchiveTabId === id
+          ? (next[next.length - 1]?.id ?? null)
+          : s.activeArchiveTabId;
+      return { archiveViewerTabs: next, activeArchiveTabId: nextActive };
+    }),
 
   changeArchivePassword: async (archivePath, oldPassword, newPassword) => {
     try {

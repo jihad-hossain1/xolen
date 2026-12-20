@@ -12,6 +12,7 @@ import { SettingsDialog } from "./components/dialogs/SettingsDialog";
 import { RootPasswordDialog } from "./components/dialogs/RootPasswordDialog";
 import { ArchiveCompressDialog } from "./components/dialogs/ArchiveCompressDialog";
 import { ArchivePasswordChangeDialog } from "./components/dialogs/ArchivePasswordChangeDialog";
+import { ArchiveExtractorModal } from "./components/tools/ArchiveExtractorModal";
 import { FolderPickerDialog } from "./components/dialogs/FolderPickerDialog";
 import { ViewerModal } from "./components/viewers/ViewerModal";
 import { AudioMiniPlayer } from "./components/viewers/AudioMiniPlayer";
@@ -355,6 +356,7 @@ export const App: React.FC = () => {
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
 
       <RootPasswordDialog />
+      <ArchiveExtractorModal />
       <ArchivePasswordChangeDialog />
 
       {archiveExtractPicker && (

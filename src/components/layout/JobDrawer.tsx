@@ -32,10 +32,16 @@ export const JobDrawer: React.FC = () => {
   const archiveQueue = useXplorarStore((s) => s.archiveQueue);
   const dismissArchiveJob = useXplorarStore((s) => s.dismissArchiveJob);
 
+  const archiveViewerTabs = useXplorarStore((s) => s.archiveViewerTabs);
+  const activeArchiveTabId = useXplorarStore((s) => s.activeArchiveTabId);
+  const selectArchiveTab = useXplorarStore((s) => s.selectArchiveTab);
+  const closeArchiveTab = useXplorarStore((s) => s.closeArchiveTab);
+
   const [expanded, setExpanded] = useState(false);
 
   const jobs = Object.values(jobsMap);
   const hasMinimizedDiskMap = diskMap.isOpen && diskMap.isMinimized;
+  const minimizedArchiveTabs = activeArchiveTabId === null ? archiveViewerTabs : [];
   const minimizedGitTabs = activeGitTabId === null ? gitTabs : [];
   const activeArchiveJob = archiveQueue.find((j) => j.status === "running");
   const queuedArchiveCount = archiveQueue.filter((j) => j.status === "queued").length;
@@ -45,7 +51,11 @@ export const JobDrawer: React.FC = () => {
     minimizedGitTabs.filter((t) => t.loadingRepo).length +
     (activeArchiveJob ? 1 : 0);
   const totalJobsCount =
-    jobs.length + (hasMinimizedDiskMap ? 1 : 0) + minimizedGitTabs.length + archiveQueue.length;
+    jobs.length +
+    (hasMinimizedDiskMap ? 1 : 0) +
+    minimizedArchiveTabs.length +
+    minimizedGitTabs.length +
+    archiveQueue.length;
   const diskMapLabel = diskMap.scanPath ? pathBaseName(diskMap.scanPath) : "Disk";
 
   return (
@@ -63,6 +73,40 @@ export const JobDrawer: React.FC = () => {
             </button>
           </div>
           <div className="space-y-1.5">
+            {minimizedArchiveTabs.map((t) => (
+              <div
+                key={t.id}
+                className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 truncate">
+                    <Archive className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span className="font-medium uppercase text-zinc-200">ARCHIVE</span>
+                    <span className="truncate text-zinc-300" title={t.archivePath}>
+                      {pathBaseName(t.archivePath)}
+                    </span>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => selectArchiveTab(t.id)}
+                      className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-700"
+                    >
+                      Open
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => closeArchiveTab(t.id)}
+                      className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
+                      title="Close Archive Extractor"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+
             {hasMinimizedDiskMap && (
               <div className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5">
                 <div className="flex items-center justify-between gap-2">
@@ -298,6 +342,33 @@ export const JobDrawer: React.FC = () => {
         </div>
 
         <div className="flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {minimizedArchiveTabs.map((t) => (
+            <div
+              key={t.id}
+              className="flex shrink-0 items-center overflow-hidden rounded border border-zinc-700 bg-zinc-800/80 text-[11px]"
+            >
+              <button
+                type="button"
+                onClick={() => selectArchiveTab(t.id)}
+                className="flex items-center gap-1.5 px-2 py-0.5 text-zinc-200 hover:bg-zinc-700"
+                title={`Restore ${t.archivePath}`}
+              >
+                <Archive className="h-3 w-3 shrink-0 text-amber-400" />
+                <span className="max-w-[160px] truncate">
+                  {pathBaseName(t.archivePath)}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => closeArchiveTab(t.id)}
+                className="border-l border-zinc-700 px-1 py-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-rose-400"
+                title="Close Archive Extractor"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+
           {(activeArchiveJob || queuedArchiveCount > 0) && (
             <button
               type="button"
