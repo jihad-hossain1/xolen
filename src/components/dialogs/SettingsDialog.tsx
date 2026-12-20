@@ -44,7 +44,7 @@ const ALL_TOOLBAR_BUTTONS = [
   { id: "new_file", label: "New File" },
   { id: "rename", label: "Rename" },
   { id: "batch_rename", label: "Batch Rename" },
-  { id: "zip", label: "Compress ZIP" },
+  { id: "zip", label: "Compress" },
   { id: "delete", label: "Trash" },
   { id: "search", label: "Search" },
   { id: "swap", label: "Swap Panes" },

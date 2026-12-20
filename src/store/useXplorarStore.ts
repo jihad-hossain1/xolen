@@ -103,8 +103,11 @@ interface XplorarStore {
   archivePasswordPrompt: {
     archivePath: string;
     internalPrefix: string | null;
+    destDir: string;
     error: string | null;
   } | null;
+  archivePasswordChangeTarget: string | null;
+  archiveExtractPicker: { archivePath: string; internalPrefix: string | null } | null;
   archiveQueue: ArchiveQueueJob[];
   archiveQueueRunning: boolean;
 
@@ -152,7 +155,22 @@ interface XplorarStore {
     internalPrefix?: string | null,
     password?: string | null,
   ) => Promise<void>;
+  extractArchiveToDir: (
+    archivePath: string,
+    internalPrefix: string | null,
+    destDir: string,
+    password?: string | null,
+  ) => Promise<void>;
   closeArchivePasswordPrompt: () => void;
+  openChangeArchivePassword: (archivePath: string) => void;
+  closeChangeArchivePassword: () => void;
+  openArchiveExtractPicker: (archivePath: string, internalPrefix: string | null) => void;
+  closeArchiveExtractPicker: () => void;
+  changeArchivePassword: (
+    archivePath: string,
+    oldPassword: string | null,
+    newPassword: string | null,
+  ) => Promise<boolean>;
   processArchiveQueue: () => Promise<void>;
   dismissArchiveJob: (id: string) => void;
   updateArchiveConfig: (
@@ -327,6 +345,8 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   rootUnlocking: false,
   rootPendingRetry: null,
   archivePasswordPrompt: null,
+  archivePasswordChangeTarget: null,
+  archiveExtractPicker: null,
   archiveQueue: [],
   archiveQueueRunning: false,
 
@@ -1033,6 +1053,10 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
         destDir = joinPath(baseDest, archiveBase);
       }
     }
+    await get().extractArchiveToDir(archivePath, internalPrefix, destDir, password);
+  },
+
+  extractArchiveToDir: async (archivePath, internalPrefix, destDir, password = null) => {
     try {
       const count = await ipc.archiveExtract(archivePath, internalPrefix, destDir, password);
       set({ archivePasswordPrompt: null });
@@ -1045,6 +1069,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
           archivePasswordPrompt: {
             archivePath,
             internalPrefix,
+            destDir,
             error: password ? "Incorrect password. Please try again." : null,
           },
         });
@@ -1056,6 +1081,35 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   },
 
   closeArchivePasswordPrompt: () => set({ archivePasswordPrompt: null }),
+
+  openChangeArchivePassword: (archivePath) =>
+    set({ archivePasswordChangeTarget: archivePath }),
+
+  closeChangeArchivePassword: () =>
+    set({ archivePasswordChangeTarget: null }),
+
+  openArchiveExtractPicker: (archivePath, internalPrefix) =>
+    set({ archiveExtractPicker: { archivePath, internalPrefix } }),
+
+  closeArchiveExtractPicker: () => set({ archiveExtractPicker: null }),
+
+  changeArchivePassword: async (archivePath, oldPassword, newPassword) => {
+    try {
+      const count = await ipc.archiveChangePassword(archivePath, oldPassword, newPassword);
+      set({ archivePasswordChangeTarget: null });
+      await get().refreshBothPanes();
+      get().pushToast(
+        "success",
+        newPassword
+          ? `Updated password on ${pathBaseName(archivePath)} (${count} item(s))`
+          : `Removed password from ${pathBaseName(archivePath)} (${count} item(s))`,
+      );
+      return true;
+    } catch (err) {
+      get().pushToast("error", `Password update failed: ${String(err)}`);
+      return false;
+    }
+  },
 
   updateArchiveConfig: async (patch) => {
     const nextCfg = { ...get().config, ...patch };

@@ -445,5 +445,84 @@ mod tests {
             fs::read_to_string(dest.join("secret.txt")).unwrap(),
             "top secret payload"
         );
+
+        // Rotate password pw1234 -> newpw999
+        crate::vfs::archive::change_archive_password(&out_zip, Some("pw1234"), Some("newpw999"))
+            .unwrap();
+        let dest2 = dir.path().join("out2");
+        assert!(crate::vfs::archive::extract_archive_with_password(
+            &out_zip,
+            None,
+            &dest2,
+            Some("pw1234")
+        )
+        .is_err());
+        assert_eq!(
+            crate::vfs::archive::extract_archive_with_password(
+                &out_zip,
+                None,
+                &dest2,
+                Some("newpw999")
+            )
+            .unwrap(),
+            1
+        );
+
+        // Remove password completely
+        crate::vfs::archive::change_archive_password(&out_zip, Some("newpw999"), None).unwrap();
+        let dest3 = dir.path().join("out3");
+        assert_eq!(
+            crate::vfs::archive::extract_archive_with_password(&out_zip, None, &dest3, None)
+                .unwrap(),
+            1
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zipcrypto_cli_archive_extraction_with_password() {
+        let dir = TempDir::new().unwrap();
+        let src = dir.path().join("folder");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("hello.txt"), "zipcrypto content").unwrap();
+        let zip_path = dir.path().join("legacy.zip");
+
+        let status = std::process::Command::new("zip")
+            .current_dir(dir.path())
+            .args(["-r", "-P", "abc123", "legacy.zip", "folder"])
+            .output();
+        let Ok(out) = status else {
+            return; // skip if zip CLI not installed
+        };
+        assert!(out.status.success(), "zip CLI failed");
+
+        let dest = dir.path().join("ext");
+        let no_pw = crate::vfs::archive::extract_archive_with_password(&zip_path, None, &dest, None);
+        let no_pw_err = no_pw.unwrap_err().to_string();
+        assert!(
+            no_pw_err.contains("PASSWORD_REQUIRED:"),
+            "expected PASSWORD_REQUIRED, got: {no_pw_err}"
+        );
+
+        let wrong_pw = crate::vfs::archive::extract_archive_with_password(
+            &zip_path,
+            None,
+            &dest,
+            Some("wrong"),
+        );
+        assert!(wrong_pw.is_err());
+
+        let count = crate::vfs::archive::extract_archive_with_password(
+            &zip_path,
+            None,
+            &dest,
+            Some("abc123"),
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            fs::read_to_string(dest.join("folder/hello.txt")).unwrap(),
+            "zipcrypto content"
+        );
     }
 }

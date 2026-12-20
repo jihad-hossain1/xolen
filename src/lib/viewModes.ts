@@ -115,6 +115,7 @@ export function getEntryGroupKey(
   }
 
   if (groupBy === "type") {
+    if (entry.kind === "archive") return "Files";
     return getEntryTypeLabel(entry);
   }
 

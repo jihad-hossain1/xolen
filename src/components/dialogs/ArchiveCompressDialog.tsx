@@ -25,7 +25,7 @@ export const ArchiveCompressDialog: React.FC<ArchiveCompressDialogProps> = ({
   const defaultEncrypted = (config.archive_default_encryption ?? "none") === "aes256";
 
   const [format, setFormat] = useState<ArchiveFormatMode>(defaultFormat);
-  const [name, setName] = useState(`archive.${defaultFormat}`);
+  const [name, setName] = useState("archive");
   const [level, setLevel] = useState<ArchiveCompressionLevel>(defaultLevel);
   const [usePassword, setUsePassword] = useState(defaultEncrypted);
   const [password, setPassword] = useState("");
@@ -42,17 +42,13 @@ export const ArchiveCompressDialog: React.FC<ArchiveCompressDialogProps> = ({
 
   const handleFormatChange = (nextFmt: ArchiveFormatMode) => {
     setFormat(nextFmt);
-    setName((prev) => {
-      const stripped = prev.replace(/\.(zip|rar)$/i, "");
-      return `${stripped || "archive"}.${nextFmt}`;
-    });
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = name.trim();
+    const cleaned = name.trim().replace(/\.(zip|rar)$/i, "");
     if (!cleaned) return;
-    onConfirm(cleaned, {
+    onConfirm(`${cleaned}.${format}`, {
       format,
       compression_level: level,
       password: usePassword && password.length > 0 ? password : null,
@@ -69,7 +65,7 @@ export const ArchiveCompressDialog: React.FC<ArchiveCompressDialogProps> = ({
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
           <div className="flex items-center gap-2 text-sm font-semibold text-zinc-100">
             <Archive className="h-4 w-4 text-amber-400" />
-            <span>Create Archive ({format.toUpperCase()})</span>
+            <span>Create Compress ({format.toUpperCase()})</span>
           </div>
           <button
             type="button"
@@ -83,12 +79,13 @@ export const ArchiveCompressDialog: React.FC<ArchiveCompressDialogProps> = ({
         <div className="space-y-3 p-4 text-xs">
           {/* Filename */}
           <label className="block space-y-1">
-            <span className="text-zinc-400">Archive filename</span>
+            <span className="text-zinc-400">Compress filename</span>
             <input
               type="text"
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
+              placeholder="archive"
               className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 font-mono text-zinc-100 focus:border-amber-500 focus:outline-none"
             />
           </label>

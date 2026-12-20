@@ -11,6 +11,8 @@ import { PropertiesDialog } from "./components/dialogs/PropertiesDialog";
 import { SettingsDialog } from "./components/dialogs/SettingsDialog";
 import { RootPasswordDialog } from "./components/dialogs/RootPasswordDialog";
 import { ArchiveCompressDialog } from "./components/dialogs/ArchiveCompressDialog";
+import { ArchivePasswordChangeDialog } from "./components/dialogs/ArchivePasswordChangeDialog";
+import { FolderPickerDialog } from "./components/dialogs/FolderPickerDialog";
 import { ViewerModal } from "./components/viewers/ViewerModal";
 import { AudioMiniPlayer } from "./components/viewers/AudioMiniPlayer";
 import { DiskMapView } from "./components/tools/DiskMapView";
@@ -57,8 +59,10 @@ export const App: React.FC = () => {
   const activeGitTabId = useXplorarStore((s) => s.activeGitTabId);
   const openNewGitTab = useXplorarStore((s) => s.openNewGitTab);
   const archivePasswordPrompt = useXplorarStore((s) => s.archivePasswordPrompt);
-  const extractArchiveToOtherPane = useXplorarStore((s) => s.extractArchiveToOtherPane);
+  const extractArchiveToDir = useXplorarStore((s) => s.extractArchiveToDir);
   const closeArchivePasswordPrompt = useXplorarStore((s) => s.closeArchivePasswordPrompt);
+  const archiveExtractPicker = useXplorarStore((s) => s.archiveExtractPicker);
+  const closeArchiveExtractPicker = useXplorarStore((s) => s.closeArchiveExtractPicker);
 
   const [prompt, setPrompt] = useState<PromptState>(null);
   const [extractPwInput, setExtractPwInput] = useState("");
@@ -351,6 +355,22 @@ export const App: React.FC = () => {
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
 
       <RootPasswordDialog />
+      <ArchivePasswordChangeDialog />
+
+      {archiveExtractPicker && (
+        <FolderPickerDialog
+          title="Extract Archive To..."
+          initialPath={parentPath(archiveExtractPicker.archivePath)}
+          onSelect={(destDir) => {
+            void extractArchiveToDir(
+              archiveExtractPicker.archivePath,
+              archiveExtractPicker.internalPrefix,
+              destDir,
+            );
+          }}
+          onClose={closeArchiveExtractPicker}
+        />
+      )}
 
       {archivePasswordPrompt && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4">
@@ -360,9 +380,10 @@ export const App: React.FC = () => {
               if (!extractPwInput) return;
               const pw = extractPwInput;
               setExtractPwInput("");
-              void extractArchiveToOtherPane(
+              void extractArchiveToDir(
                 archivePasswordPrompt.archivePath,
                 archivePasswordPrompt.internalPrefix,
+                archivePasswordPrompt.destDir,
                 pw,
               );
             }}

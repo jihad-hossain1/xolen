@@ -584,7 +584,11 @@ pub fn extract_archive_with_password(
                         .by_index_decrypt(i, secret.as_bytes())
                         .map_err(|e| {
                             let msg = e.to_string();
-                            if msg.to_lowercase().contains("password") {
+                            let lower = msg.to_lowercase();
+                            if lower.contains("password")
+                                || lower.contains("decrypt")
+                                || lower.contains("encrypted")
+                            {
                                 XplorarError::CommandFailed(format!("PASSWORD_REQUIRED: {msg}"))
                             } else {
                                 XplorarError::CommandFailed(msg)
@@ -593,7 +597,11 @@ pub fn extract_archive_with_password(
                 } else {
                     archive.by_index(i).map_err(|e| {
                         let msg = e.to_string();
-                        if msg.to_lowercase().contains("password") {
+                        let lower = msg.to_lowercase();
+                        if lower.contains("password")
+                            || lower.contains("decrypt")
+                            || lower.contains("encrypted")
+                        {
                             XplorarError::CommandFailed(format!(
                                 "PASSWORD_REQUIRED: This archive is password protected ({msg})"
                             ))
@@ -671,29 +679,44 @@ pub fn extract_archive_with_password(
                     Some(pw) => format!("-p{pw}"),
                     None => "-p-".to_string(),
                 };
+                let mut dest_arg = dest_dir.to_string_lossy().to_string();
+                if !dest_arg.ends_with('/') && !dest_arg.ends_with('\\') {
+                    dest_arg.push(std::path::MAIN_SEPARATOR);
+                }
+
                 let unrar_out = new_cli_command("unrar")
                     .arg("x")
                     .arg("-y")
+                    .arg("-o+")
                     .arg(&pw_arg)
                     .arg(archive_path)
-                    .arg(dest_dir)
+                    .arg(&dest_arg)
                     .output();
 
                 if let Ok(res) = unrar_out {
                     if res.status.success() {
                         return Ok(1);
                     }
-                    let stderr = String::from_utf8_lossy(&res.stderr).trim().to_string();
-                    let lower = stderr.to_lowercase();
-                    if lower.contains("password") || lower.contains("encrypted") {
+                    let combined = format!(
+                        "{}\n{}",
+                        String::from_utf8_lossy(&res.stderr).trim(),
+                        String::from_utf8_lossy(&res.stdout).trim()
+                    )
+                    .trim()
+                    .to_string();
+                    let lower = combined.to_lowercase();
+                    if res.status.code() == Some(11)
+                        || lower.contains("password")
+                        || lower.contains("encrypted")
+                    {
                         return Err(XplorarError::CommandFailed(format!(
-                            "PASSWORD_REQUIRED: {stderr}"
+                            "PASSWORD_REQUIRED: {combined}"
                         )));
                     }
-                    return Err(XplorarError::CommandFailed(if stderr.is_empty() {
+                    return Err(XplorarError::CommandFailed(if combined.is_empty() {
                         "unrar extraction failed".to_string()
                     } else {
-                        stderr
+                        combined
                     }));
                 }
 
@@ -710,22 +733,155 @@ pub fn extract_archive_with_password(
                     .arg(format!("-o{}", dest_dir.to_string_lossy()));
                 let res = cmd.output().map_err(|_| {
                     XplorarError::CommandFailed(
-                        "Cannot extract RAR. Install 'unrar' or '7z' CLI.".to_string(),
+                        "Cannot extract RAR: neither 'unrar' nor '7z' CLI is installed. Install 'unrar' or 'p7zip-plugins' (Fedora) / 'p7zip-full' (Ubuntu)."
+                            .to_string(),
                     )
                 })?;
                 if !res.status.success() {
-                    let stderr = String::from_utf8_lossy(&res.stderr).trim().to_string();
-                    let lower = stderr.to_lowercase();
-                    if lower.contains("password") || lower.contains("wrong") {
+                    let combined = format!(
+                        "{}\n{}",
+                        String::from_utf8_lossy(&res.stderr).trim(),
+                        String::from_utf8_lossy(&res.stdout).trim()
+                    )
+                    .trim()
+                    .to_string();
+                    let lower = combined.to_lowercase();
+                    if lower.contains("password")
+                        || lower.contains("wrong")
+                        || lower.contains("encrypted")
+                    {
                         return Err(XplorarError::CommandFailed(format!(
-                            "PASSWORD_REQUIRED: {stderr}"
+                            "PASSWORD_REQUIRED: {combined}"
                         )));
                     }
-                    return Err(XplorarError::CommandFailed(stderr));
+                    return Err(XplorarError::CommandFailed(combined));
                 }
                 Ok(1)
             }
         }
+    }
+}
+
+pub fn change_archive_password(
+    archive_path: &Path,
+    old_password: Option<&str>,
+    new_password: Option<&str>,
+) -> XplorarResult<usize> {
+    let fmt = detect_archive_format(archive_path)
+        .ok_or_else(|| XplorarError::InvalidArgument("Unsupported archive format".to_string()))?;
+
+    let old_pw = old_password.filter(|p| !p.is_empty());
+    let new_pw = new_password.filter(|p| !p.is_empty());
+
+    match fmt {
+        ArchiveFormat::Zip => {
+            let tmp_path =
+                archive_path.with_extension(format!("zip.pw.tmp.{}", uuid::Uuid::new_v4()));
+            let result = (|| -> XplorarResult<usize> {
+                let in_file = File::open(archive_path)?;
+                let mut archive = ZipArchive::new(in_file)
+                    .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+
+                let out_file = File::create(&tmp_path)?;
+                let mut writer = ZipWriter::new(out_file);
+                let mut base_opts = SimpleFileOptions::default()
+                    .compression_method(CompressionMethod::Deflated);
+                if let Some(secret) = new_pw {
+                    base_opts = base_opts.with_aes_encryption(AesMode::Aes256, secret);
+                }
+
+                let mut count = 0usize;
+                for i in 0..archive.len() {
+                    let mut entry = if let Some(secret) = old_pw {
+                        archive
+                            .by_index_decrypt(i, secret.as_bytes())
+                            .map_err(|e| {
+                                let msg = e.to_string();
+                                if msg.to_lowercase().contains("password") {
+                                    XplorarError::CommandFailed(format!(
+                                        "PASSWORD_REQUIRED: {msg}"
+                                    ))
+                                } else {
+                                    XplorarError::CommandFailed(msg)
+                                }
+                            })?
+                    } else {
+                        archive.by_index(i).map_err(|e| {
+                            let msg = e.to_string();
+                            if msg.to_lowercase().contains("password") {
+                                XplorarError::CommandFailed(format!(
+                                    "PASSWORD_REQUIRED: {msg}"
+                                ))
+                            } else {
+                                XplorarError::CommandFailed(msg)
+                            }
+                        })?
+                    };
+
+                    let name = entry.name().to_string();
+                    if entry.is_dir() {
+                        writer
+                            .add_directory(&name, base_opts)
+                            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                    } else {
+                        writer
+                            .start_file(&name, base_opts)
+                            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                        io::copy(&mut entry, &mut writer)?;
+                        count += 1;
+                    }
+                }
+
+                writer
+                    .finish()
+                    .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                Ok(count)
+            })();
+
+            match result {
+                Ok(count) => {
+                    fs::rename(&tmp_path, archive_path)?;
+                    Ok(count)
+                }
+                Err(err) => {
+                    let _ = fs::remove_file(&tmp_path);
+                    Err(err)
+                }
+            }
+        }
+        ArchiveFormat::Rar => {
+            let tmp_dir = std::env::temp_dir().join(format!("xplorar-rar-pw-{}", uuid::Uuid::new_v4()));
+            let tmp_rar = archive_path.with_extension(format!("rar.pw.tmp.{}", uuid::Uuid::new_v4()));
+            let res = (|| -> XplorarResult<usize> {
+                fs::create_dir_all(&tmp_dir)?;
+                extract_archive_with_password(archive_path, None, &tmp_dir, old_pw)?;
+                let mut sources = Vec::new();
+                for ent in fs::read_dir(&tmp_dir)?.flatten() {
+                    sources.push(ent.path().to_string_lossy().to_string());
+                }
+                let opts = ArchiveCreateOptions {
+                    format: "rar".to_string(),
+                    compression_level: "normal".to_string(),
+                    password: new_pw.map(|s| s.to_string()),
+                };
+                let count = create_rar_archive(&sources, &tmp_rar, &opts)?;
+                Ok(count)
+            })();
+            let _ = fs::remove_dir_all(&tmp_dir);
+            match res {
+                Ok(count) => {
+                    fs::rename(&tmp_rar, archive_path)?;
+                    Ok(count)
+                }
+                Err(err) => {
+                    let _ = fs::remove_file(&tmp_rar);
+                    Err(err)
+                }
+            }
+        }
+        _ => Err(XplorarError::InvalidArgument(
+            "Changing password is supported for ZIP and RAR archives only.".to_string(),
+        )),
     }
 }
 

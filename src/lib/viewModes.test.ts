@@ -60,5 +60,7 @@ describe("viewModes utilities", () => {
       "Empty (0 B)",
       "Small (16 KB – 1 MB)",
     ]);
+    const archive = makeEntry({ name: "backup.zip", kind: "archive", extension: "zip", size: 2048 });
+    expect(getEntryGroupKey(archive, "type", now)).toBe("Files");
   });
 });

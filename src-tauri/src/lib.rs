@@ -37,8 +37,8 @@ use xplorar_core::tools::batch_rename::{
 };
 use xplorar_core::tools::search::{search_files, SearchHit, SearchQuery};
 use xplorar_core::vfs::archive::{
-    create_archive, delete_from_zip, detect_archive_tools, extract_archive_with_password,
-    ArchiveCreateOptions, ArchiveToolStatus,
+    change_archive_password, create_archive, delete_from_zip, detect_archive_tools,
+    extract_archive_with_password, ArchiveCreateOptions, ArchiveToolStatus,
 };
 use xplorar_core::vfs::drives::{list_drives, unmount_drive, DriveInfo};
 use xplorar_core::vfs::local::{
@@ -347,6 +347,23 @@ async fn archive_extract(
             internal_prefix.as_deref(),
             Path::new(&dest_dir),
             password.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn archive_change_password(
+    archive_path: String,
+    old_password: Option<String>,
+    new_password: Option<String>,
+) -> XplorarResult<usize> {
+    tokio::task::spawn_blocking(move || {
+        change_archive_password(
+            Path::new(&archive_path),
+            old_password.as_deref(),
+            new_password.as_deref(),
         )
     })
     .await
@@ -692,6 +709,7 @@ pub fn run() {
             archive_tool_status,
             archive_create,
             archive_extract,
+            archive_change_password,
             archive_delete_zip_entries,
             viewer_read_text,
             viewer_write_text,

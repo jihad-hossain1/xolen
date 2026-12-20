@@ -144,6 +144,13 @@ export const ipc = {
   ) =>
     invoke<number>("archive_extract", { archivePath, internalPrefix, destDir, password }),
 
+  archiveChangePassword: (
+    archivePath: string,
+    oldPassword: string | null,
+    newPassword: string | null,
+  ) =>
+    invoke<number>("archive_change_password", { archivePath, oldPassword, newPassword }),
+
   archiveDeleteZipEntries: (archivePath: string, internalPaths: string[]) =>
     invoke<number>("archive_delete_zip_entries", { archivePath, internalPaths }),
 
