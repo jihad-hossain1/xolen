@@ -227,32 +227,47 @@ fn known_cache_candidates() -> Vec<(PathBuf, CleanupCategory, &'static str, &'st
     let mut items = Vec::new();
     let home = crate::platform::app_home_dir();
     let cache = crate::platform::app_cache_dir();
+    let data = crate::platform::app_data_dir();
     let cache_root = cache.parent().unwrap_or(&cache);
+    let data_root = data.parent().unwrap_or(&data);
 
     let candidates: Vec<(PathBuf, CleanupCategory, &'static str, &'static str)> = vec![
-        // Cross-platform user caches
+        // JS / TS package manager caches (npm, bun, yarn, pnpm, deno)
         (home.join(".npm").join("_cacache"), CleanupCategory::Node, "safe", "npm download cache"),
-        (home.join(".pnpm-store"), CleanupCategory::Node, "safe", "pnpm package cache"),
+        (home.join(".npm").join("_npx"), CleanupCategory::Node, "safe", "npm npx temporary package cache"),
+        (cache_root.join("npm"), CleanupCategory::Node, "safe", "npm cache"),
+        (cache_root.join("npm-cache"), CleanupCategory::Node, "safe", "npm cache"),
+        (home.join(".bun").join("install").join("cache"), CleanupCategory::Node, "safe", "Bun package install cache"),
+        (cache_root.join("bun"), CleanupCategory::Node, "safe", "Bun cache"),
+        (home.join(".pnpm-store"), CleanupCategory::Node, "safe", "pnpm content-addressable store"),
+        (cache_root.join("pnpm"), CleanupCategory::Node, "safe", "pnpm metadata cache"),
+        (data_root.join("pnpm").join("store"), CleanupCategory::Node, "safe", "pnpm content-addressable store"),
         (home.join(".yarn").join("cache"), CleanupCategory::Node, "safe", "Yarn package cache"),
+        (home.join(".yarn").join("berry").join("cache"), CleanupCategory::Node, "safe", "Yarn Berry package cache"),
+        (cache_root.join("yarn"), CleanupCategory::Node, "safe", "Yarn cache"),
+        (cache_root.join("deno"), CleanupCategory::Node, "safe", "Deno module cache"),
+        (cache_root.join("ms-playwright"), CleanupCategory::Node, "reinstallable", "Playwright browser cache"),
+        // Rust caches
         (home.join(".cargo").join("registry").join("cache"), CleanupCategory::Rust, "safe", "Cargo crate download cache"),
+        (home.join(".cargo").join("registry").join("src"), CleanupCategory::Rust, "safe", "Cargo extracted crate sources"),
+        (home.join(".cargo").join("git").join("db"), CleanupCategory::Rust, "safe", "Cargo git dependency cache"),
+        // Android / Gradle / JVM caches
         (home.join(".gradle").join("caches"), CleanupCategory::Android, "safe", "Gradle dependency & build cache"),
         (home.join(".gradle").join("wrapper"), CleanupCategory::Android, "safe", "Gradle wrapper distributions cache"),
         (home.join(".android").join("build-cache"), CleanupCategory::Android, "safe", "Android build cache"),
         (home.join(".m2").join("repository"), CleanupCategory::OtherDev, "reinstallable", "Maven local repository cache"),
         (home.join("go").join("pkg").join("mod").join("cache"), CleanupCategory::OtherDev, "safe", "Go module download cache"),
-        // OS cache root (~/.cache on Linux, %LOCALAPPDATA% on Windows)
+        (cache_root.join("go-build"), CleanupCategory::OtherDev, "safe", "Go compiler build cache"),
+        (cache_root.join("NuGet").join("v3-cache"), CleanupCategory::OtherDev, "safe", "NuGet HTTP cache"),
+        // Python caches
+        (cache_root.join("pip"), CleanupCategory::Python, "safe", "pip wheel & HTTP cache"),
+        (cache_root.join("uv"), CleanupCategory::Python, "safe", "uv package & wheel cache"),
+        // OS / Browser caches
         (cache_root.join("thumbnails"), CleanupCategory::Cache, "safe", "Desktop thumbnail cache"),
         (cache_root.join("fontconfig"), CleanupCategory::Cache, "safe", "Font cache"),
-        (cache_root.join("pip"), CleanupCategory::Python, "safe", "pip wheel & HTTP cache"),
-        (cache_root.join("go-build"), CleanupCategory::OtherDev, "safe", "Go compiler build cache"),
-        (cache_root.join("ms-playwright"), CleanupCategory::Node, "reinstallable", "Playwright browser cache"),
-        (cache_root.join("deno"), CleanupCategory::Node, "safe", "Deno module cache"),
-        (cache_root.join("yarn"), CleanupCategory::Node, "safe", "Yarn cache"),
         (cache_root.join("mozilla"), CleanupCategory::Cache, "safe", "Firefox browser cache"),
         (cache_root.join("google-chrome"), CleanupCategory::Cache, "safe", "Chrome browser cache"),
         (cache_root.join("Chromium"), CleanupCategory::Cache, "safe", "Chromium browser cache"),
-        (cache_root.join("npm-cache"), CleanupCategory::Node, "safe", "npm cache"),
-        (cache_root.join("NuGet").join("v3-cache"), CleanupCategory::OtherDev, "safe", "NuGet HTTP cache"),
         (cache_root.join("CrashDumps"), CleanupCategory::Cache, "safe", "Application crash dumps"),
         (cache_root.join("Temp"), CleanupCategory::Cache, "safe", "User temporary files"),
     ];

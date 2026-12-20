@@ -9,6 +9,7 @@ import {
   GitBranch,
   Globe,
   HardDrive,
+  Info,
   Lock,
   MoreHorizontal,
   Package,
@@ -36,6 +37,7 @@ interface TopBarProps {
   onOpenSsh: () => void;
   onOpenWebServer: () => void;
   onOpenSettings: () => void;
+  onOpenAbout: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -48,6 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSsh,
   onOpenWebServer,
   onOpenSettings,
+  onOpenAbout,
 }) => {
   const activePane = useXplorarStore((s) => s.activePane);
   const pane = useXplorarStore((s) => s.panes[s.activePane]);
@@ -370,6 +373,18 @@ export const TopBar: React.FC<TopBarProps> = ({
                   SSH Shell
                 </button>
               )}
+              <div className="my-1 border-t border-zinc-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenAbout();
+                  setShowToolsMenu(false);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+              >
+                <Info className="h-3.5 w-3.5 text-amber-400" />
+                About Linux Xplorar
+              </button>
             </div>
           )}
         </div>
@@ -444,6 +459,15 @@ export const TopBar: React.FC<TopBarProps> = ({
           title="Settings & Toolbar Customizer"
         >
           <Settings className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenAbout}
+          className="hidden rounded border border-zinc-700 bg-zinc-800 p-1 text-zinc-300 hover:bg-zinc-700 hover:text-amber-300 md:inline-flex"
+          title="About Linux Xplorar"
+        >
+          <Info className="h-3.5 w-3.5" />
         </button>
       </div>
     </header>

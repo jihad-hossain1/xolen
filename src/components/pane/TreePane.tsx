@@ -107,6 +107,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
   const toggleExpand = useXplorarStore((s) => s.toggleExpand);
   const setFocused = useXplorarStore((s) => s.setFocused);
   const toggleSelect = useXplorarStore((s) => s.toggleSelect);
+  const clearSelection = useXplorarStore((s) => s.clearSelection);
   const openItem = useXplorarStore((s) => s.openItem);
   const setViewMode = useXplorarStore((s) => s.setViewMode);
   const unmountDrive = useXplorarStore((s) => s.unmountDrive);
@@ -203,6 +204,15 @@ export const TreePane: React.FC<TreePaneProps> = ({
       : parentPath(entry.path);
     const siblings = pane.childrenMap[parentKey] ?? pane.childrenMap[pane.rootPath] ?? [];
     void openItem(entry, siblings);
+  };
+
+  const handleBlankSpaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-entry-item="true"], button, input, a, [role="menu"]')) {
+      return;
+    }
+    clearSelection(paneId);
+    setFocused(paneId, null);
   };
 
   return (
@@ -420,7 +430,11 @@ export const TreePane: React.FC<TreePaneProps> = ({
         </div>
       ) : viewModeStyle === "details" && groupByMode === "none" ? (
         /* Virtualized Dual-Pane Collapsible Tree View */
-        <div ref={parentRef} className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={parentRef}
+          onClick={handleBlankSpaceClick}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
           {pane.error && (
             <div className="m-2 flex items-start justify-between gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               <span className="break-all">{pane.error}</span>
@@ -456,6 +470,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                 return (
                   <div
                     key={entry.path}
+                    data-entry-item="true"
                     style={{
                       position: "absolute",
                       top: 0,
@@ -465,8 +480,19 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       transform: `translateY(${virtualRow.start}px)`,
                       paddingLeft: `${depth * (isMobileViewport ? 14 : 18) + 8}px`,
                     }}
-                    onClick={() => setFocused(paneId, entry.path)}
-                    onDoubleClick={() => handleOpenEntry(entry, true)}
+                    onClick={() => {
+                      if (platform.platform === "android") {
+                        setFocused(paneId, entry.path);
+                        handleOpenEntry(entry, true);
+                      } else {
+                        setFocused(paneId, entry.path);
+                      }
+                    }}
+                    onDoubleClick={() => {
+                      if (platform.platform !== "android") {
+                        handleOpenEntry(entry, true);
+                      }
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       setFocused(paneId, entry.path);
@@ -569,7 +595,10 @@ export const TreePane: React.FC<TreePaneProps> = ({
         </div>
       ) : (
         /* Icon Grid, List, Tiles, Content, and Grouped Details Views */
-        <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        <div
+          onClick={handleBlankSpaceClick}
+          className="min-h-0 flex-1 overflow-y-auto p-2"
+        >
           {pane.error && (
             <div className="mb-2 flex items-start justify-between gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
               <span className="break-all">{pane.error}</span>
@@ -644,8 +673,20 @@ export const TreePane: React.FC<TreePaneProps> = ({
                             : "border-transparent text-zinc-300 hover:bg-zinc-900";
 
                         const commonHandlers = {
-                          onClick: () => setFocused(paneId, entry.path),
-                          onDoubleClick: () => handleOpenEntry(entry, false),
+                          "data-entry-item": "true",
+                          onClick: () => {
+                            if (platform.platform === "android") {
+                              setFocused(paneId, entry.path);
+                              handleOpenEntry(entry, false);
+                            } else {
+                              setFocused(paneId, entry.path);
+                            }
+                          },
+                          onDoubleClick: () => {
+                            if (platform.platform !== "android") {
+                              handleOpenEntry(entry, false);
+                            }
+                          },
                           onContextMenu: (e: React.MouseEvent) => {
                             e.preventDefault();
                             setFocused(paneId, entry.path);

@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { joinPath, parentPath, pathBaseName } from "../../lib/format";
+import { getInstallerLabel, isAndroidApk, isInstallerFile } from "../../lib/installers";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { useViewerStore } from "../../store/useViewerStore";
 import type { DesktopAppMatch, PaneId, VfsEntry } from "../../types/vfs";
@@ -99,6 +100,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const extractArchiveToOtherPane = useXplorarStore((s) => s.extractArchiveToOtherPane);
   const extractArchiveToDir = useXplorarStore((s) => s.extractArchiveToDir);
   const openArchiveExtractPicker = useXplorarStore((s) => s.openArchiveExtractPicker);
+  const openArchiveViewer = useXplorarStore((s) => s.openArchiveViewer);
   const openChangeArchivePassword = useXplorarStore((s) => s.openChangeArchivePassword);
   const loadDirectory = useXplorarStore((s) => s.loadDirectory);
   const pushToast = useXplorarStore((s) => s.pushToast);
@@ -120,6 +122,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const isVideo = isFile && VIDEO_EXTS.has(ext);
   const isHiddenByUser = config.hidden_paths.includes(entry.path);
   const isMarked = pane.selectedPaths.includes(entry.path);
+  const isInstaller = !isInArchive && !isDir && isInstallerFile(entry.path, platform.platform);
+  const showBrowseApkAsArchive =
+    !isInArchive && platform.platform === "android" && isAndroidApk(entry.path);
 
   const targetDir = useMemo(() => {
     if (isInArchive) return pane.rootPath;
@@ -262,8 +267,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         className={itemBtn}
       >
         <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-        <span className="flex-1 font-medium">Open</span>
+        <span className="flex-1 font-medium">
+          {isInstaller ? getInstallerLabel(entry.path, platform.platform) : "Open"}
+        </span>
       </button>
+
+      {showBrowseApkAsArchive && (
+        <button
+          type="button"
+          onClick={() => {
+            openArchiveViewer(entry.path);
+            onClose();
+          }}
+          className={itemBtn}
+        >
+          <Archive className="h-3.5 w-3.5 shrink-0 text-purple-400" />
+          <span className="flex-1">Browse as Archive</span>
+        </button>
+      )}
 
       {isDir && !isInArchive && (
         <button

@@ -46,7 +46,8 @@ use xplorar_core::vfs::archive::{
 };
 use xplorar_core::vfs::drives::{list_drives, unmount_drive, DriveInfo};
 use xplorar_core::vfs::local::{
-    clear_default_app_handler, home_dir_path, list_trash_entries, open_with_system_app,
+    clear_default_app_handler, home_dir_path, list_trash_entries, open_installer,
+    open_with_system_app,
     purge_trash_entries, query_default_app, restore_trash_entries, set_permissions,
     MimeHandlerInfo, TrashEntry,
 };
@@ -195,6 +196,11 @@ async fn vfs_set_permissions(
 #[tauri::command]
 async fn vfs_open_system(path: String) -> XplorarResult<()> {
     open_with_system_app(Path::new(&path))
+}
+
+#[tauri::command]
+async fn vfs_open_installer(path: String) -> XplorarResult<()> {
+    open_installer(Path::new(&path))
 }
 
 #[tauri::command]
@@ -722,6 +728,7 @@ pub fn run() {
             vfs_delete,
             vfs_set_permissions,
             vfs_open_system,
+            vfs_open_installer,
             vfs_query_mime,
             vfs_clear_default_app,
             list_system_drives,

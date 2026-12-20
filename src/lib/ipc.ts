@@ -73,6 +73,8 @@ export const ipc = {
 
   openSystem: (path: string) => invoke<void>("vfs_open_system", { path }),
 
+  openInstaller: (path: string) => invoke<void>("vfs_open_installer", { path }),
+
   queryMime: (path: string) => invoke<MimeHandlerInfo>("vfs_query_mime", { path }),
 
   clearDefaultApp: (mimeType: string) =>

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { ipc, isTauriRuntime } from "../lib/ipc";
 import { formatBytes, joinPath, parentPath, pathBaseName } from "../lib/format";
+import { isInstallerFile } from "../lib/installers";
 import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/themes";
 import { detectViewerKind, useViewerStore } from "./useViewerStore";
 import type {
@@ -983,8 +984,37 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   },
 
   openItem: async (entry, siblings = []) => {
+    const platformName = get().platform.platform;
     if (entry.kind === "directory") {
-      await get().toggleExpand(get().activePane, entry.path);
+      if (platformName === "android") {
+        await get().navigateRoot(get().activePane, entry.path);
+      } else {
+        await get().toggleExpand(get().activePane, entry.path);
+      }
+      return;
+    }
+    if (!entry.uri.startsWith("archive://") && isInstallerFile(entry.path, platformName)) {
+      if (platformName === "android") {
+        if (window.XplorarAndroid?.installApk) {
+          const err = window.XplorarAndroid.installApk(entry.path);
+          if (err === "permission_required") {
+            get().pushToast(
+              "info",
+              "Allow 'Install unknown apps' for Linux Xplorar, then tap the APK again.",
+            );
+          } else if (err) {
+            get().pushToast("error", `Could not launch APK installer: ${err}`);
+          }
+        } else {
+          get().pushToast("error", "Native Android APK installer bridge is not available.");
+        }
+        return;
+      }
+      try {
+        await ipc.openInstaller(entry.path);
+      } catch (err) {
+        get().pushToast("error", `Could not launch installer for ${entry.name}: ${String(err)}`);
+      }
       return;
     }
     if (entry.kind === "archive") {

@@ -8,6 +8,7 @@ import { PromptDialog } from "./components/dialogs/PromptDialog";
 import { BatchRenameDialog } from "./components/dialogs/BatchRenameDialog";
 import { SearchDialog } from "./components/dialogs/SearchDialog";
 import { PropertiesDialog } from "./components/dialogs/PropertiesDialog";
+import { AboutDialog } from "./components/dialogs/AboutDialog";
 import { SettingsDialog } from "./components/dialogs/SettingsDialog";
 import { RootPasswordDialog } from "./components/dialogs/RootPasswordDialog";
 import { ArchiveCompressDialog } from "./components/dialogs/ArchiveCompressDialog";
@@ -74,6 +75,7 @@ export const App: React.FC = () => {
   const [showSsh, setShowSsh] = useState(false);
   const [lanSharePath, setLanSharePath] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [batchRenamePaths, setBatchRenamePaths] = useState<string[] | null>(null);
   const [propertiesEntry, setPropertiesEntry] = useState<VfsEntry | null>(null);
 
@@ -190,6 +192,7 @@ export const App: React.FC = () => {
         onOpenSsh={() => setShowSsh(true)}
         onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
         onOpenSettings={() => setShowSettings(true)}
+        onOpenAbout={() => setShowAbout(true)}
       />
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
@@ -354,6 +357,8 @@ export const App: React.FC = () => {
       )}
 
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+
+      {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
 
       <RootPasswordDialog />
       <ArchiveExtractorModal />
