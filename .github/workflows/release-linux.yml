@@ -1,12 +1,12 @@
-name: Release Linux
+name: Release Linux App (Manual)
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "GitHub Release tag (e.g. v0.2.0; leave blank to auto-pick or bump patch version)"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -47,6 +47,7 @@ jobs:
     needs: verify
     runs-on: ubuntu-latest
     outputs:
+      tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
@@ -56,20 +57,22 @@ jobs:
       - name: Fetch existing tags
         run: git fetch --tags --force
 
-      - name: Compute release version
+      - name: Compute release tag & version
         id: version
         shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           python3 - <<'PY'
           import json, os, re, subprocess, pathlib
 
-          pkg = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8"))
-          base_ver = pkg["version"].strip()
-          ref = os.environ.get("GITHUB_REF", "")
-
-          if ref.startswith("refs/tags/v"):
-              version = ref.removeprefix("refs/tags/v")
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          if input_tag:
+              tag = input_tag if input_tag.startswith("v") else f"v{input_tag}"
+              version = tag.removeprefix("v")
           else:
+              pkg = json.loads(pathlib.Path("package.json").read_text(encoding="utf-8"))
+              base_ver = pkg["version"].strip()
               tags_out = subprocess.check_output(["git", "tag", "-l", "v*"], text=True)
               existing_tags = {t.strip() for t in tags_out.splitlines() if t.strip()}
 
@@ -82,14 +85,16 @@ jobs:
                   major, minor, patch = int(m.group(1)), int(m.group(2)), int(m.group(3))
                   max_patch = patch
                   pat = re.compile(rf"^v{major}\.{minor}\.(\d+)$")
-                  for tag in existing_tags:
-                      tm = pat.match(tag)
+                  for t in existing_tags:
+                      tm = pat.match(t)
                       if tm:
                           max_patch = max(max_patch, int(tm.group(1)))
                   version = f"{major}.{minor}.{max_patch + 1}"
+              tag = f"v{version}"
 
-          print(f"Selected release version: {version}")
+          print(f"Selected release tag: {tag} (version: {version})")
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
               out.write(f"version={version}\n")
           PY
 
@@ -142,14 +147,19 @@ jobs:
           cargo.write_text(txt, encoding="utf-8")
           PY
 
-      - name: Build Linux bundles & publish GitHub Release
-        uses: tauri-apps/tauri-action@v1
+      - name: Build & package Linux bundles
+        run: bash setups/linux/build.sh --out-dir dist-release --skip-tests
+
+      - name: Publish Linux Release on GitHub
+        uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: v${{ needs.determine-version.outputs.version }}
-          releaseName: "Linux Xplorar v${{ needs.determine-version.outputs.version }}"
-          releaseBody: "Automated Linux release (AppImage, DEB, RPM) built automatically after all tests passed."
-          releaseDraft: false
-          prerelease: false
-          releaseCommitish: ${{ github.sha }}
+          tag_name: ${{ needs.determine-version.outputs.tag }}
+          name: "Linux Xplorar ${{ needs.determine-version.outputs.tag }}"
+          body: "Manual Linux release (AppImage, DEB, RPM) built after all tests passed."
+          target_commitish: ${{ github.sha }}
+          files: |
+            dist-release/*.AppImage
+            dist-release/*.deb
+            dist-release/*.rpm

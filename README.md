@@ -107,7 +107,14 @@ linux-xplorar/
 
 ---
 
-## Prerequisites (Fedora 42)
+## Prerequisites & Platform Setups
+
+Full platform-specific setup guides, dev launchers, and release build scripts live under [`setups/`](./setups/README.md):
+- **Linux Desktop:** [`setups/linux/`](./setups/linux/README.md) (`setup.sh`, `dev.sh`, `build.sh` — auto-supports Fedora, Ubuntu/Debian, Arch)
+- **Windows Desktop (x64):** [`setups/windows/`](./setups/windows/README.md) (`setup.ps1`, `dev.ps1`, `build.ps1`, plus `setup-linux-cross.sh` & `build-from-linux.sh`)
+- **Android (arm64):** [`setups/android/`](./setups/android/README.md) (`setup.sh` / `setup.ps1`, `dev.sh` / `dev.ps1`, `build-apk.sh` / `build-apk.ps1`)
+
+Quick Linux (Fedora) system prerequisites:
 
 ```bash
 sudo dnf install -y \
@@ -143,12 +150,12 @@ npm run tauri dev
 npm run tauri build
 ```
 
-### Automated GitHub Actions Release (Linux)
+### Manual GitHub Actions Release (Linux)
 
-Merging or pushing to `main` (or pushing a `v*` tag / running **Actions → Release Linux**) triggers `.github/workflows/release.yml`:
-1. **`verify`** — runs `cargo test -p xplorar-core`, `npm run build`, and `npm test`.
-2. **`determine-version`** — uses the current version if its tag doesn't exist yet, or automatically increments the patch version from existing tags (e.g. `v0.1.0` → `v0.1.1`) without creating extra commits on `main`.
-3. **`release-linux`** — builds and publishes `.AppImage`, `.deb`, and `.rpm` packages to GitHub Releases.
+Linux releases live in a **manual-only** workflow (`.github/workflows/release-linux.yml`), while `.github/workflows/ci.yml` runs automated tests on pushes and PRs to `main`:
+1. Open **Actions → Release Linux App (Manual) → Run workflow**.
+2. Optionally enter a `tag` (e.g. `v0.2.0`), or leave blank to use `v<package.json version>` if unused or auto-increment the latest patch version (`vX.Y.Z+1`) without extra commits on `main`.
+3. Runs `verify` (`cargo test -p xplorar-core`, `npm run build`, `npm test`), builds `.AppImage`, `.deb`, and `.rpm` via `setups/linux/build.sh` on `ubuntu-22.04`, and publishes/updates the GitHub Release.
 
 ### Manual Android Release APK Workflow
 
@@ -159,14 +166,31 @@ Android builds live in a separate **manual-only** workflow (`.github/workflows/r
    - **Signed release APK:** add `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` under **Settings → Secrets and variables → Actions** to output `...-android-arm64.apk`.
    - **Zero-setup fallback:** when those secrets are not set, the workflow still builds the optimized **release** APK and signs it with a fallback debug keystore (`...-android-arm64-devsigned.apk`) so it stays small and sideloadable. (Note: switching from a fallback debug key to a permanent release keystore later requires uninstalling the old APK once before installing the newly signed one.)
 
-To cut a specific minor/major release manually, bump `version` in `package.json`, `Cargo.toml`, and `src-tauri/tauri.conf.json`, then merge to `main` (or push the tag):
+### Manual & Local Windows x64 Release Builds
 
-```bash
-git push origin main
-# Optional explicit tag:
-git tag v0.2.0
-git push origin v0.2.0
-```
+Windows x64 (`x86_64-pc-windows-msvc`) builds are available both via a **manual-only** GitHub Actions workflow (`.github/workflows/release-windows.yml`) and locally:
+
+1. **GitHub Actions (Manual):**
+   - Open **Actions → Release Windows App (Manual) → Run workflow**.
+   - Optionally enter a release tag (defaults to the latest `v*` tag, or `v<package.json version>` if none exists).
+   - Runs tests, builds via `setups/windows/build.ps1` on `windows-latest`, and attaches both `linux-xplorar-v<version>-windows-x64-setup.exe` (NSIS installer) and `linux-xplorar-v<version>-windows-x64-portable.zip` to that GitHub Release.
+2. **Local Build on Windows (PowerShell):**
+   ```powershell
+   powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/setup.ps1
+   npm run build:windows
+   ```
+3. **Local Cross-Compile from Linux (`cargo-xwin` + `makensis`):**
+   ```bash
+   bash setups/windows/setup-linux-cross.sh
+   npm run build:windows:linux
+   # Or portable .exe zip only (without NSIS):
+   bash setups/windows/build-from-linux.sh --portable-only
+   ```
+   Both local scripts output artifacts into `dist-windows/`.
+
+> **Windows feature note:** Core file browsing, drives (`A:\`–`Z:\`), Recycle Bin (`trash`), archives, viewers, Disk Map, Encrypted Vault, Git, SSH, FTP, WebDAV, DLNA, `rclone`, and LAN Web Server work natively on Windows. Linux-only features (`pkexec` Root mode, Unix `chmod`, `udisksctl` unmount, `smbclient`, Flatpak/`.desktop` App Manager) are automatically hidden or disabled on Windows.
+
+To cut a specific minor/major release manually, bump `version` in `package.json`, `Cargo.toml`, and `src-tauri/tauri.conf.json`, commit to `main`, and run **Actions → Release Linux App (Manual)** (optionally specifying `tag`, e.g. `v0.2.0`), then run the manual **Android** and **Windows** release workflows to attach their artifacts to that release.
 
 > **Android feature note:** Core file browsing, archives, viewers (Markdown/Text/Hex/Image/PDF/SQLite/Video/Audio), Disk Map, Encrypted Vault, FTP, WebDAV, DLNA, and the LAN Web Server work on Android with long-press context menus. Desktop-only features (`pkexec` Root mode, FreeDesktop Trash, `lsblk`/`udisksctl`, Flatpak/`.desktop` App Manager, `smbclient`, `rclone`, `ssh`, `git`) are automatically hidden on Android.
 

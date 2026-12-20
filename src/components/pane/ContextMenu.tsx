@@ -129,7 +129,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
   const siblingEntries = useMemo(() => {
     const key = isInArchive
-      ? entry.path.slice(0, Math.max(entry.path.lastIndexOf("/"), entry.path.indexOf("!") + 1))
+      ? entry.path.slice(
+          0,
+          Math.max(
+            entry.path.lastIndexOf("/"),
+            entry.path.lastIndexOf("\\"),
+            entry.path.indexOf("!") + 1,
+          ),
+        )
       : parentPath(entry.path);
     return pane.childrenMap[key] ?? pane.childrenMap[pane.rootPath] ?? [];
   }, [entry.path, isInArchive, pane.childrenMap, pane.rootPath]);
@@ -185,6 +192,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       !isFile ||
       isInArchive ||
       !platform.supports_system_open ||
+      !platform.supports_app_manager ||
       !isTauriRuntime()
     ) {
       return;

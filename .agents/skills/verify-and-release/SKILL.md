@@ -38,12 +38,15 @@ When adding or removing IPC features:
    - `src-tauri/tauri.conf.json` (`"version"`)
 2. Run `bash .agents/skills/verify-and-release/scripts/verify.sh`.
 3. Commit the changes and let the user push/merge (never push unprompted):
-   - Merging or pushing to `main` automatically triggers `.github/workflows/release.yml` (`verify` → `determine-version` → `release-linux`):
-     - Auto-increments the patch version if `v<version>` already exists on GitHub (no extra bot commits on `main`).
-     - Publishes `.AppImage`, `.deb`, and `.rpm` bundles on `ubuntu-22.04`.
+   - Merging or pushing to `main` triggers `.github/workflows/ci.yml` (`cargo test -p xplorar-core`, `npm run build`, `npm test`).
+   - Linux releases are built **manually only** via `.github/workflows/release-linux.yml` (**Actions → Release Linux App (Manual) → Run workflow**):
+     - Optionally accepts a `tag` input; if blank, uses `v<package.json version>` if unused or auto-increments the patch version from existing `v*` tags (no extra bot commits on `main`).
+     - Runs `verify`, builds `.AppImage`, `.deb`, and `.rpm` bundles via `setups/linux/build.sh` on `ubuntu-22.04`, and publishes/updates the GitHub Release.
    - Android release APKs are built **manually only** via `.github/workflows/release-android.yml` (**Actions → Release Android APK (Manual) → Run workflow**):
      - Optionally accepts a `tag` input (defaults to the latest `v*` tag).
      - Initializes & patches Android (`python3 .github/scripts/configure-android.py`), builds the optimized `aarch64` **release** `.apk` (`[profile.release]` + R8), aligns and signs it via `zipalign`/`apksigner` (using `ANDROID_KEYSTORE_*` secrets when set, else a fallback debug keystore producing `...-android-arm64-devsigned.apk`), verifies the signature, and attaches it to that GitHub Release.
+   - Windows x64 builds (`*-windows-x64-setup.exe` NSIS installer + `*-windows-x64-portable.zip`) are built **manually only** via `.github/workflows/release-windows.yml` (**Actions → Release Windows App (Manual) → Run workflow**), or locally via `setups/windows/build.ps1` (Windows) / `setups/windows/build-from-linux.sh` (Linux cross-compile with `cargo-xwin` + `makensis`):
+     - Optionally accepts a `tag` input (defaults to the latest `v*` tag), runs checks, invokes `setups/windows/build.ps1 -OutDir dist-release -SkipTests` on `windows-latest`, and attaches both artifacts to that GitHub Release.
    - For a specific major/minor release, bump all three files above, commit, and optionally tag:
      ```bash
      git tag vX.Y.Z

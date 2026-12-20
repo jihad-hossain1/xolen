@@ -27,7 +27,7 @@ pub fn app_home_dir() -> PathBuf {
     }
     #[cfg(not(target_os = "android"))]
     {
-        dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"))
+        dirs::home_dir().unwrap_or_else(std::env::temp_dir)
     }
 }
 
@@ -36,7 +36,7 @@ pub fn app_config_dir() -> PathBuf {
         return p.config_dir.clone();
     }
     dirs::config_dir()
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .unwrap_or_else(std::env::temp_dir)
         .join("linux-xplorar")
 }
 
@@ -45,7 +45,7 @@ pub fn app_data_dir() -> PathBuf {
         return p.data_dir.clone();
     }
     dirs::data_local_dir()
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .unwrap_or_else(std::env::temp_dir)
         .join("linux-xplorar")
 }
 
@@ -54,7 +54,7 @@ pub fn app_cache_dir() -> PathBuf {
         return p.cache_dir.clone();
     }
     dirs::cache_dir()
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
+        .unwrap_or_else(std::env::temp_dir)
         .join("linux-xplorar")
 }
 
@@ -89,7 +89,22 @@ impl PlatformCapabilities {
                 supports_rclone: false,
             }
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(target_os = "windows")]
+        {
+            Self {
+                platform: "windows".to_string(),
+                supports_trash: true,
+                supports_root: false,
+                supports_drives: true,
+                supports_app_manager: false,
+                supports_git: true,
+                supports_ssh: true,
+                supports_system_open: true,
+                supports_smb: false,
+                supports_rclone: true,
+            }
+        }
+        #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
         {
             Self {
                 platform: "linux".to_string(),

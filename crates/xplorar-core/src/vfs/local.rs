@@ -2,7 +2,12 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fs::{self, Metadata};
 use std::io::{Read, Seek, SeekFrom};
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
+#[cfg(windows)]
+use std::os::windows::fs::MetadataExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 #[cfg(not(target_os = "android"))]
 use std::process::Command;
@@ -80,9 +85,18 @@ fn metadata_to_entry(path: &Path, symlink_meta: &Metadata) -> VfsEntry {
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_millis() as i64);
 
-    let mode = effective_meta.permissions().mode();
-    let permissions_octal = Some(format!("{:04o}", mode & 0o7777));
+    #[cfg(unix)]
+    let permissions_octal = {
+        let mode = effective_meta.permissions().mode();
+        Some(format!("{:04o}", mode & 0o7777))
+    };
+    #[cfg(not(unix))]
+    let permissions_octal = None;
+
     let is_readonly = effective_meta.permissions().readonly();
+    #[cfg(windows)]
+    let is_hidden = (effective_meta.file_attributes() & 0x2) != 0 || name.starts_with('.');
+    #[cfg(not(windows))]
     let is_hidden = name.starts_with('.');
     let path_str = path.to_string_lossy().to_string();
 
@@ -158,7 +172,7 @@ impl VfsProvider for LocalFsProvider {
             rename: true,
             delete: true,
             trash: true,
-            chmod: true,
+            chmod: cfg!(unix),
         }
     }
 
@@ -311,13 +325,34 @@ impl VfsProvider for LocalFsProvider {
 }
 
 pub fn set_permissions(path: &Path, octal_mode: u32) -> XplorarResult<()> {
-    let perms = fs::Permissions::from_mode(octal_mode);
-    fs::set_permissions(path, perms)?;
-    Ok(())
+    #[cfg(unix)]
+    {
+        let perms = fs::Permissions::from_mode(octal_mode);
+        fs::set_permissions(path, perms)?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, octal_mode);
+        Err(XplorarError::InvalidArgument(
+            "POSIX chmod permissions are only supported on Unix systems".to_string(),
+        ))
+    }
 }
 
 pub fn open_with_system_app(path: &Path) -> XplorarResult<()> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        Command::new("cmd")
+            .args(["/C", "start", ""])
+            .arg(path)
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| XplorarError::CommandFailed(format!("Failed to open with Windows shell: {e}")))?;
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         Command::new("xdg-open")
             .arg(path)
@@ -341,7 +376,7 @@ pub struct MimeHandlerInfo {
 }
 
 pub fn query_default_app(path: &Path) -> XplorarResult<MimeHandlerInfo> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         let mime_out = Command::new("xdg-mime")
             .args(["query", "filetype"])
@@ -372,7 +407,7 @@ pub fn query_default_app(path: &Path) -> XplorarResult<MimeHandlerInfo> {
             },
         })
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "windows"))]
     {
         let _ = path;
         Ok(MimeHandlerInfo {
@@ -383,7 +418,7 @@ pub fn query_default_app(path: &Path) -> XplorarResult<MimeHandlerInfo> {
 }
 
 pub fn clear_default_app_handler(mime_type: &str) -> XplorarResult<bool> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         let Some(config_dir) = dirs::config_dir() else {
             return Ok(false);
@@ -414,7 +449,7 @@ pub fn clear_default_app_handler(mime_type: &str) -> XplorarResult<bool> {
         }
         Ok(removed)
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "windows"))]
     {
         let _ = mime_type;
         Ok(false)

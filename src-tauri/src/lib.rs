@@ -557,21 +557,22 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let resolver = app.path();
+            let fallback_base = std::env::temp_dir().join("linux-xplorar");
             let config_dir = resolver
                 .app_config_dir()
-                .unwrap_or_else(|_| std::path::PathBuf::from("/tmp/linux-xplorar"));
+                .unwrap_or_else(|_| fallback_base.clone());
             let data_dir = resolver
                 .app_data_dir()
-                .unwrap_or_else(|_| std::path::PathBuf::from("/tmp/linux-xplorar"));
+                .unwrap_or_else(|_| fallback_base.clone());
             let cache_dir = resolver
                 .app_cache_dir()
-                .unwrap_or_else(|_| std::path::PathBuf::from("/tmp/linux-xplorar"));
+                .unwrap_or_else(|_| fallback_base);
             let home_dir = if cfg!(target_os = "android") {
                 std::path::PathBuf::from("/storage/emulated/0")
             } else {
                 resolver
                     .home_dir()
-                    .unwrap_or_else(|_| std::path::PathBuf::from("/"))
+                    .unwrap_or_else(|_| std::env::temp_dir())
             };
 
             init_app_paths(AppPaths {

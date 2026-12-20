@@ -1,5 +1,7 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -36,6 +38,7 @@ pub struct DesktopAppMatch {
     pub desktop_path: String,
 }
 
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 fn parse_desktop_mime_types(path: &Path) -> Option<(String, String, Vec<String>)> {
     let content = fs::read_to_string(path).ok()?;
     let mut in_entry = false;
@@ -76,6 +79,7 @@ fn parse_desktop_mime_types(path: &Path) -> Option<(String, String, Vec<String>)
     Some((name?, exec?, mimes))
 }
 
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 fn mime_matches(pattern: &str, target: &str) -> bool {
     if pattern == target {
         return true;
@@ -89,7 +93,14 @@ fn mime_matches(pattern: &str, target: &str) -> bool {
 }
 
 pub fn list_apps_for_file(file_path: &Path) -> XplorarResult<Vec<DesktopAppMatch>> {
-    let mime_info = crate::vfs::local::query_default_app(file_path)?;
+    #[cfg(any(target_os = "android", target_os = "windows"))]
+    {
+        let _ = file_path;
+        return Ok(Vec::new());
+    }
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    {
+        let mime_info = crate::vfs::local::query_default_app(file_path)?;
     let mime_lower = mime_info.mime_type.to_lowercase();
     let (super_type, _) = mime_lower.split_once('/').unwrap_or((&mime_lower, ""));
 
@@ -136,9 +147,10 @@ pub fn list_apps_for_file(file_path: &Path) -> XplorarResult<Vec<DesktopAppMatch
         }
     }
 
-    matches.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    matches.truncate(20);
-    Ok(matches)
+        matches.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        matches.truncate(20);
+        Ok(matches)
+    }
 }
 
 pub fn open_file_with_exec(exec_raw: &str, file_path: &Path) -> XplorarResult<()> {
@@ -237,6 +249,7 @@ pub fn parse_desktop_file(path: &Path, is_system: bool) -> Option<LinuxAppInfo> 
     })
 }
 
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 fn scan_desktop_dirs() -> Vec<LinuxAppInfo> {
     let mut dirs_to_scan: Vec<(PathBuf, bool)> = vec![
         (PathBuf::from("/usr/share/applications"), true),
@@ -261,6 +274,7 @@ fn scan_desktop_dirs() -> Vec<LinuxAppInfo> {
     apps
 }
 
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 fn scan_flatpaks() -> Vec<LinuxAppInfo> {
     let Ok(out) = Command::new("flatpak")
         .args(["list", "--app", "--columns=application,name,version,description"])
@@ -293,6 +307,7 @@ fn scan_flatpaks() -> Vec<LinuxAppInfo> {
         .collect()
 }
 
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
 fn scan_appimages() -> Vec<LinuxAppInfo> {
     let mut results = Vec::new();
     let Some(home) = dirs::home_dir() else {
@@ -323,16 +338,24 @@ fn scan_appimages() -> Vec<LinuxAppInfo> {
 }
 
 pub fn list_linux_apps(include_system: bool) -> Vec<LinuxAppInfo> {
-    let mut apps = Vec::new();
-    apps.extend(scan_flatpaks());
-    apps.extend(scan_appimages());
-    apps.extend(
-        scan_desktop_dirs()
-            .into_iter()
-            .filter(|a| include_system || !a.is_system),
-    );
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    apps
+    #[cfg(any(target_os = "android", target_os = "windows"))]
+    {
+        let _ = include_system;
+        Vec::new()
+    }
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    {
+        let mut apps = Vec::new();
+        apps.extend(scan_flatpaks());
+        apps.extend(scan_appimages());
+        apps.extend(
+            scan_desktop_dirs()
+                .into_iter()
+                .filter(|a| include_system || !a.is_system),
+        );
+        apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        apps
+    }
 }
 
 pub fn launch_linux_app(app: &LinuxAppInfo) -> XplorarResult<()> {

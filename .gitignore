@@ -1,5 +1,9 @@
 node_modules/
 dist/
+dist-linux/
+dist-windows/
+dist-android/
+dist-release/
 target/
 src-tauri/gen/
 *.apk
