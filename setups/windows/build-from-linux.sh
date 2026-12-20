@@ -103,7 +103,8 @@ else
   npx tauri build --runner cargo-xwin --target x86_64-pc-windows-msvc --bundles nsis
 fi
 
-TARGET_RELEASE_DIR="src-tauri/target/x86_64-pc-windows-msvc/release"
+CARGO_TARGET_ROOT="${CARGO_TARGET_DIR:-target}"
+TARGET_RELEASE_DIR="${CARGO_TARGET_ROOT}/x86_64-pc-windows-msvc/release"
 EXE_PATH="${TARGET_RELEASE_DIR}/linux-xplorar.exe"
 if [[ ! -f "$EXE_PATH" ]]; then
   echo "Error: expected executable not found at ${EXE_PATH}" >&2

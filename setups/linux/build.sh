@@ -76,7 +76,8 @@ echo "==> Building Linux release bundles"
 npx tauri build "${BUILD_ARGS[@]}"
 
 mkdir -p "$OUT_DIR"
-BUNDLE_DIR="src-tauri/target/release/bundle"
+CARGO_TARGET_ROOT="${CARGO_TARGET_DIR:-target}"
+BUNDLE_DIR="${CARGO_TARGET_ROOT}/release/bundle"
 
 for ext in AppImage deb rpm; do
   while IFS= read -r -d '' file; do
