@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CornerLeftUp, Folder, HardDrive, Home, X } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
-import { parentPath } from "../../lib/format";
+import { parentPath, splitPathBreadcrumbs } from "../../lib/format";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import type { VfsEntry } from "../../types/vfs";
 
@@ -132,9 +132,30 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
           >
             <CornerLeftUp className="h-3.5 w-3.5" />
           </button>
-          <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-zinc-300" title={currentPath}>
-            {currentPath}
-          </span>
+          <div
+            className="flex min-w-0 flex-1 items-center overflow-x-auto font-mono text-[11px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            title={currentPath}
+          >
+            {splitPathBreadcrumbs(currentPath).map((crumb, idx, arr) => {
+              const isLast = idx === arr.length - 1;
+              return (
+                <React.Fragment key={crumb.path}>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentPath(crumb.path)}
+                    className={`shrink-0 rounded px-1 py-0.5 hover:bg-zinc-800 hover:text-amber-300 ${
+                      isLast ? "font-semibold text-zinc-100" : "text-zinc-400"
+                    }`}
+                  >
+                    {crumb.label}
+                  </button>
+                  {idx > 0 && !isLast && (
+                    <span className="shrink-0 text-zinc-600">/</span>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
         </div>
 
         {/* Directory list */}

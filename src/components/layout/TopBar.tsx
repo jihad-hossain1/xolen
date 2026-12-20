@@ -5,6 +5,7 @@ import {
   Eye,
   EyeOff,
   FolderKanban,
+  FolderOpen,
   GitBranch,
   Globe,
   HardDrive,
@@ -23,6 +24,7 @@ import {
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { normalizeThemeId, THEME_OPTIONS } from "../../lib/themes";
 import { ViewSortMenus } from "./ViewSortMenus";
+import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 
 interface TopBarProps {
   onOpenSearch: () => void;
@@ -60,6 +62,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [pathInput, setPathInput] = useState(pane.rootPath);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [showFolderPicker, setShowFolderPicker] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
   const activeTheme = normalizeThemeId(config.theme);
@@ -107,16 +110,33 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Full-width second row on mobile, inline flex-1 on desktop */}
       <form
         onSubmit={handleSubmitPath}
-        className="order-last w-full md:order-none md:w-auto md:flex-1"
+        className="order-last flex w-full items-center gap-1 md:order-none md:w-auto md:flex-1"
       >
         <input
           type="text"
           value={pathInput}
           onChange={(e) => setPathInput(e.target.value)}
           placeholder="/path/to/folder"
-          className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs text-zinc-100 outline-none focus:border-amber-500"
+          className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs text-zinc-100 outline-none focus:border-amber-500"
         />
+        <button
+          type="button"
+          onClick={() => setShowFolderPicker(true)}
+          className="shrink-0 rounded border border-zinc-700 bg-zinc-800 p-1.5 text-amber-400 hover:bg-zinc-700 md:p-1"
+          title="Select directory"
+        >
+          <FolderOpen className="h-3.5 w-3.5" />
+        </button>
       </form>
+
+      {showFolderPicker && (
+        <FolderPickerDialog
+          title="Select Directory"
+          initialPath={pathInput.trim() || pane.rootPath}
+          onSelect={(selected) => void navigateRoot(activePane, selected)}
+          onClose={() => setShowFolderPicker(false)}
+        />
+      )}
 
       <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
         <ViewSortMenus />
