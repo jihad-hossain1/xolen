@@ -6,7 +6,9 @@ import type {
   ArchiveToolStatus,
   BatchRenamePreviewItem,
   BatchRenameRule,
+  CleanupItem,
   ConflictStrategy,
+  ContainerScanResult,
   DesktopAppMatch,
   DiskNode,
   DlnaDevice,
@@ -181,6 +183,18 @@ export const ipc = {
   // --- Phase 3: Disk Map, Vault, App Manager, Git ---
   diskMap: (rootPath: string, maxDepth = 4) =>
     invoke<DiskNode>("tool_disk_map", { rootPath, maxDepth }),
+
+  cleanupScan: (rootPath: string) =>
+    invoke<CleanupItem[]>("cleanup_scan", { rootPath }),
+
+  containerListImages: () =>
+    invoke<ContainerScanResult>("container_list_images"),
+
+  containerRemoveImage: (runtime: string, imageId: string) =>
+    invoke<string>("container_remove_image", { runtime, imageId }),
+
+  containerPruneImages: (runtime: string) =>
+    invoke<string>("container_prune_images", { runtime }),
 
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
 

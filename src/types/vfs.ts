@@ -328,6 +328,40 @@ export interface PlatformCapabilities {
   supports_system_open: boolean;
   supports_smb: boolean;
   supports_rclone: boolean;
+  supports_dev_cleanup: boolean;
+}
+
+export type CleanupCategory =
+  | "node"
+  | "rust"
+  | "android"
+  | "python"
+  | "other_dev"
+  | "cache";
+
+export interface CleanupItem {
+  path: string;
+  name: string;
+  category: CleanupCategory;
+  size: number;
+  safety: "safe" | "reinstallable" | string;
+  reason: string;
+}
+
+export interface ContainerImageInfo {
+  runtime: "docker" | "podman" | string;
+  id: string;
+  repository: string;
+  tag: string;
+  size_display: string;
+  size_bytes: number;
+  created_since: string;
+}
+
+export interface ContainerScanResult {
+  docker_available: boolean;
+  podman_available: boolean;
+  images: ContainerImageInfo[];
 }
 
 

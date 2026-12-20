@@ -20,9 +20,10 @@ export const JobDrawer: React.FC = () => {
   const activePane = useXplorarStore((s) => s.activePane);
   const pane = useXplorarStore((s) => s.panes[activePane]);
 
-  const diskMap = useXplorarStore((s) => s.diskMap);
-  const restoreDiskMap = useXplorarStore((s) => s.restoreDiskMap);
-  const closeDiskMap = useXplorarStore((s) => s.closeDiskMap);
+  const diskMapTabs = useXplorarStore((s) => s.diskMapTabs);
+  const activeDiskMapId = useXplorarStore((s) => s.activeDiskMapId);
+  const selectDiskMapTab = useXplorarStore((s) => s.selectDiskMapTab);
+  const closeDiskMapTab = useXplorarStore((s) => s.closeDiskMapTab);
 
   const gitTabs = useXplorarStore((s) => s.gitTabs);
   const activeGitTabId = useXplorarStore((s) => s.activeGitTabId);
@@ -40,23 +41,22 @@ export const JobDrawer: React.FC = () => {
   const [expanded, setExpanded] = useState(false);
 
   const jobs = Object.values(jobsMap);
-  const hasMinimizedDiskMap = diskMap.isOpen && diskMap.isMinimized;
+  const minimizedDiskMaps = activeDiskMapId === null ? diskMapTabs : [];
   const minimizedArchiveTabs = activeArchiveTabId === null ? archiveViewerTabs : [];
   const minimizedGitTabs = activeGitTabId === null ? gitTabs : [];
   const activeArchiveJob = archiveQueue.find((j) => j.status === "running");
   const queuedArchiveCount = archiveQueue.filter((j) => j.status === "queued").length;
   const runningCount =
     jobs.filter((j) => j.status === "running").length +
-    (hasMinimizedDiskMap && diskMap.loading ? 1 : 0) +
+    minimizedDiskMaps.filter((d) => d.loading).length +
     minimizedGitTabs.filter((t) => t.loadingRepo).length +
     (activeArchiveJob ? 1 : 0);
   const totalJobsCount =
     jobs.length +
-    (hasMinimizedDiskMap ? 1 : 0) +
+    minimizedDiskMaps.length +
     minimizedArchiveTabs.length +
     minimizedGitTabs.length +
     archiveQueue.length;
-  const diskMapLabel = diskMap.scanPath ? pathBaseName(diskMap.scanPath) : "Disk";
 
   return (
     <footer className="border-t border-zinc-800 bg-zinc-900 text-xs text-zinc-400">
@@ -107,61 +107,67 @@ export const JobDrawer: React.FC = () => {
               </div>
             ))}
 
-            {hasMinimizedDiskMap && (
-              <div className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5">
+            {minimizedDiskMaps.map((dm) => (
+              <div
+                key={dm.id}
+                className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5"
+              >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 truncate">
-                    {diskMap.loading && (
+                    {dm.loading && (
                       <Activity className="h-3.5 w-3.5 animate-pulse text-amber-400" />
                     )}
-                    {!diskMap.loading && !diskMap.error && (
+                    {!dm.loading && !dm.error && dm.rootNode && (
                       <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
                     )}
-                    {!diskMap.loading && diskMap.error && (
+                    {!dm.loading && !dm.error && !dm.rootNode && (
+                      <HardDrive className="h-3.5 w-3.5 text-zinc-400" />
+                    )}
+                    {!dm.loading && dm.error && (
                       <XCircle className="h-3.5 w-3.5 text-rose-400" />
                     )}
                     <span className="font-medium uppercase text-zinc-200">DISK MAP</span>
-                    <span className="truncate text-zinc-400" title={diskMap.scanPath ?? ""}>
-                      {diskMap.scanPath}
+                    <span className="truncate text-zinc-400" title={dm.scanPath}>
+                      {dm.scanPath}
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span className="text-[11px] text-zinc-300">
-                      {diskMap.loading
+                      {dm.loading
                         ? "Scanning..."
-                        : diskMap.error
+                        : dm.error
                           ? "Failed"
-                          : diskMap.rootNode
-                            ? formatBytes(diskMap.rootNode.size)
-                            : "Done"}
+                          : dm.rootNode
+                            ? formatBytes(dm.rootNode.size)
+                            : "Ready"}
                     </span>
                     <button
                       type="button"
-                      onClick={restoreDiskMap}
+                      onClick={() => selectDiskMapTab(dm.id)}
                       className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-700"
                     >
                       Open
                     </button>
                     <button
                       type="button"
-                      onClick={closeDiskMap}
+                      onClick={() => closeDiskMapTab(dm.id)}
                       className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
-                      title="Dismiss Disk Map"
+                      title="Close Disk Map"
                     >
                       <X className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
-                {diskMap.loading && (
+                {dm.loading && (
                   <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-zinc-800">
                     <div className="h-full w-2/3 animate-pulse bg-amber-400" />
                   </div>
                 )}
-                {diskMap.error && (
-                  <p className="mt-1 text-[11px] text-rose-400">{diskMap.error}</p>
+                {dm.error && (
+                  <p className="mt-1 text-[11px] text-rose-400">{dm.error}</p>
                 )}
               </div>
-            )}
+            ))}
 
             {minimizedGitTabs.map((t) => {
               const repoName = pathBaseName(t.summary?.repo_root ?? t.targetPath);
@@ -427,39 +433,49 @@ export const JobDrawer: React.FC = () => {
             );
           })}
 
-          {hasMinimizedDiskMap && (
-            <div className="flex items-center overflow-hidden rounded border border-zinc-700 bg-zinc-800/80 text-[11px]">
-              <button
-                type="button"
-                onClick={restoreDiskMap}
-                className="flex items-center gap-1.5 px-2 py-0.5 text-zinc-200 hover:bg-zinc-700"
-                title={`Restore Disk Map (${diskMap.scanPath ?? ""})`}
+          {minimizedDiskMaps.map((dm) => {
+            const label = pathBaseName(dm.scanPath);
+            return (
+              <div
+                key={dm.id}
+                className="flex shrink-0 items-center overflow-hidden rounded border border-zinc-700 bg-zinc-800/80 text-[11px]"
               >
-                {diskMap.loading ? (
-                  <HardDrive className="h-3 w-3 animate-pulse text-amber-400" />
-                ) : diskMap.error ? (
-                  <XCircle className="h-3 w-3 text-rose-400" />
-                ) : (
-                  <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                )}
-                <span className="max-w-[180px] truncate">
-                  {diskMap.loading
-                    ? `Scanning ${diskMapLabel}...`
-                    : diskMap.error
-                      ? `Disk scan failed: ${diskMapLabel}`
-                      : `Disk Map: ${diskMapLabel}${diskMap.rootNode ? ` (${formatBytes(diskMap.rootNode.size)})` : ""}`}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={closeDiskMap}
-                className="border-l border-zinc-700 px-1 py-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-rose-400"
-                title="Dismiss minimized Disk Map"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          )}
+                <button
+                  type="button"
+                  onClick={() => selectDiskMapTab(dm.id)}
+                  className="flex items-center gap-1.5 px-2 py-0.5 text-zinc-200 hover:bg-zinc-700"
+                  title={`Restore Disk Map (${dm.scanPath})`}
+                >
+                  {dm.loading ? (
+                    <HardDrive className="h-3 w-3 animate-pulse text-amber-400" />
+                  ) : dm.error ? (
+                    <XCircle className="h-3 w-3 text-rose-400" />
+                  ) : dm.rootNode ? (
+                    <CheckCircle2 className="h-3 w-3 text-emerald-400" />
+                  ) : (
+                    <HardDrive className="h-3 w-3 text-zinc-400" />
+                  )}
+                  <span className="max-w-[180px] truncate">
+                    {dm.loading
+                      ? `Scanning ${label}...`
+                      : dm.error
+                        ? `Disk scan failed: ${label}`
+                        : dm.rootNode
+                          ? `Disk Map: ${label} (${formatBytes(dm.rootNode.size)})`
+                          : `Disk Map: ${label}`}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => closeDiskMapTab(dm.id)}
+                  className="border-l border-zinc-700 px-1 py-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-rose-400"
+                  title="Close Disk Map"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            );
+          })}
 
           <button
             type="button"

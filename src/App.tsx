@@ -55,7 +55,7 @@ export const App: React.FC = () => {
   const copyToClipboard = useXplorarStore((s) => s.copyToClipboard);
   const pasteFromClipboard = useXplorarStore((s) => s.pasteFromClipboard);
   const pushToast = useXplorarStore((s) => s.pushToast);
-  const diskMapOpen = useXplorarStore((s) => s.diskMap.isOpen && !s.diskMap.isMinimized);
+  const diskMapOpen = useXplorarStore((s) => s.activeDiskMapId !== null);
   const openDiskMap = useXplorarStore((s) => s.openDiskMap);
   const activeGitTabId = useXplorarStore((s) => s.activeGitTabId);
   const openNewGitTab = useXplorarStore((s) => s.openNewGitTab);
@@ -164,7 +164,7 @@ export const App: React.FC = () => {
     <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       <TopBar
         onOpenSearch={() => setShowSearch(true)}
-        onOpenDiskMap={() => void openDiskMap(panes[activePane].rootPath)}
+        onOpenDiskMap={() => openDiskMap(panes[activePane].rootPath)}
         onOpenVault={() => setShowVault(true)}
         onOpenApps={() => setShowApps(true)}
         onOpenGit={() => {
@@ -198,7 +198,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId="left"
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => void openDiskMap(p)}
+              onOpenDiskMap={(p) => openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
@@ -223,7 +223,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId="right"
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => void openDiskMap(p)}
+              onOpenDiskMap={(p) => openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
@@ -241,7 +241,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId={activePane}
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => void openDiskMap(p)}
+              onOpenDiskMap={(p) => openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })

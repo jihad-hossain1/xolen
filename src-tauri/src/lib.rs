@@ -12,6 +12,10 @@ use xplorar_core::services::app_manager::{
     launch_linux_app, list_apps_for_file, list_linux_apps, open_file_with_exec, uninstall_flatpak,
     DesktopAppMatch, LinuxAppInfo,
 };
+use xplorar_core::services::dev_cleanup::{
+    list_container_images, prune_container_images, remove_container_image, scan_dev_cleanup,
+    CleanupItem, ContainerScanResult,
+};
 use xplorar_core::services::disk_map::{scan_disk_map, DiskNode};
 use xplorar_core::services::file_viewer::{
     load_subtitle_as_vtt, read_file_base64, read_hex_chunk, read_text_file, write_text_file,
@@ -454,6 +458,34 @@ async fn tool_disk_map(root_path: String, max_depth: Option<usize>) -> XplorarRe
 }
 
 #[tauri::command]
+async fn cleanup_scan(root_path: String) -> XplorarResult<Vec<CleanupItem>> {
+    tokio::task::spawn_blocking(move || scan_dev_cleanup(Path::new(&root_path)))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn container_list_images() -> XplorarResult<ContainerScanResult> {
+    tokio::task::spawn_blocking(list_container_images)
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn container_remove_image(runtime: String, image_id: String) -> XplorarResult<String> {
+    tokio::task::spawn_blocking(move || remove_container_image(&runtime, &image_id))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn container_prune_images(runtime: String) -> XplorarResult<String> {
+    tokio::task::spawn_blocking(move || prune_container_images(&runtime))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
 fn vault_status(state: State<'_, AppState>) -> VaultStatus {
     state.vault.status()
 }
@@ -720,6 +752,10 @@ pub fn run() {
             viewer_sqlite_page,
             viewer_get_thumbnail,
             tool_disk_map,
+            cleanup_scan,
+            container_list_images,
+            container_remove_image,
+            container_prune_images,
             vault_status,
             vault_init,
             vault_unlock,

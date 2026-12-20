@@ -525,4 +525,54 @@ mod tests {
             "zipcrypto content"
         );
     }
+
+    #[test]
+    fn dev_cleanup_scans_project_artifacts_safely() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+
+        // node_modules with nested node_modules (should only report outer)
+        let nm = root.join("web").join("node_modules");
+        let nested_nm = nm.join("pkg").join("node_modules");
+        fs::create_dir_all(&nested_nm).unwrap();
+        fs::write(nm.join("a.js"), vec![1u8; 64]).unwrap();
+        fs::write(nested_nm.join("b.js"), vec![1u8; 64]).unwrap();
+
+        // Rust target WITH Cargo.toml
+        let rust_proj = root.join("rust_app");
+        let rust_target = rust_proj.join("target");
+        fs::create_dir_all(&rust_target).unwrap();
+        fs::write(rust_proj.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+        fs::write(rust_target.join("artifact.bin"), vec![2u8; 128]).unwrap();
+
+        // Plain target dir WITHOUT Cargo.toml (must be ignored)
+        let plain_target = root.join("plain").join("target");
+        fs::create_dir_all(&plain_target).unwrap();
+        fs::write(plain_target.join("keep.txt"), vec![3u8; 64]).unwrap();
+
+        // Gradle build WITH build.gradle
+        let android_proj = root.join("android_app");
+        let android_build = android_proj.join("build");
+        fs::create_dir_all(&android_build).unwrap();
+        fs::write(android_proj.join("build.gradle"), "plugins {}\n").unwrap();
+        fs::write(android_build.join("out.apk"), vec![4u8; 256]).unwrap();
+
+        // Python __pycache__
+        let py_cache = root.join("py_app").join("__pycache__");
+        fs::create_dir_all(&py_cache).unwrap();
+        fs::write(py_cache.join("mod.pyc"), vec![5u8; 32]).unwrap();
+
+        let found = crate::services::dev_cleanup::scan_dev_cleanup(root).unwrap();
+        let in_temp: Vec<_> = found
+            .into_iter()
+            .filter(|i| i.path.starts_with(&root.to_string_lossy().to_string()))
+            .collect();
+
+        assert!(in_temp.iter().any(|i| i.path == nm.to_string_lossy()));
+        assert!(!in_temp.iter().any(|i| i.path == nested_nm.to_string_lossy()));
+        assert!(in_temp.iter().any(|i| i.path == rust_target.to_string_lossy()));
+        assert!(!in_temp.iter().any(|i| i.path == plain_target.to_string_lossy()));
+        assert!(in_temp.iter().any(|i| i.path == android_build.to_string_lossy()));
+        assert!(in_temp.iter().any(|i| i.path == py_cache.to_string_lossy()));
+    }
 }

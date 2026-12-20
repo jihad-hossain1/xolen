@@ -43,10 +43,9 @@ export interface ToastMessage {
   text: string;
 }
 
-export interface DiskMapState {
-  isOpen: boolean;
-  isMinimized: boolean;
-  scanPath: string | null;
+export interface DiskMapTabState {
+  id: string;
+  scanPath: string;
   rootNode: DiskNode | null;
   stack: DiskNode[];
   loading: boolean;
@@ -98,7 +97,8 @@ interface XplorarStore {
   jobs: Record<string, JobProgress>;
   clipboard: { mode: "copy" | "cut"; paths: string[] } | null;
   toasts: ToastMessage[];
-  diskMap: DiskMapState;
+  diskMapTabs: DiskMapTabState[];
+  activeDiskMapId: string | null;
   gitTabs: GitTabState[];
   activeGitTabId: string | null;
   rootUnlocked: boolean;
@@ -225,12 +225,13 @@ interface XplorarStore {
   pushToast: (kind: ToastMessage["kind"], text: string) => void;
   dismissToast: (id: string) => void;
 
-  openDiskMap: (path: string) => Promise<void>;
-  runDiskMapScan: (path: string) => Promise<void>;
+  openDiskMap: (path: string) => void;
+  selectDiskMapTab: (id: string) => void;
+  setDiskMapPath: (id: string, path: string) => void;
+  runDiskMapScan: (id: string, path: string) => Promise<void>;
   minimizeDiskMap: () => void;
-  restoreDiskMap: () => void;
-  closeDiskMap: () => void;
-  setDiskMapStack: (stack: DiskNode[]) => void;
+  closeDiskMapTab: (id: string) => void;
+  setDiskMapStack: (id: string, stack: DiskNode[]) => void;
 
   openNewGitTab: (initialPath: string) => void;
   selectGitTab: (id: string) => void;
@@ -324,17 +325,7 @@ const DEFAULT_PLATFORM: PlatformCapabilities = {
   supports_system_open: true,
   supports_smb: true,
   supports_rclone: true,
-};
-
-const DEFAULT_DISK_MAP: DiskMapState = {
-  isOpen: false,
-  isMinimized: false,
-  scanPath: null,
-  rootNode: null,
-  stack: [],
-  loading: false,
-  error: null,
-  scanId: 0,
+  supports_dev_cleanup: true,
 };
 
 export const useXplorarStore = create<XplorarStore>((set, get) => ({
@@ -352,7 +343,8 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   jobs: {},
   clipboard: null,
   toasts: [],
-  diskMap: DEFAULT_DISK_MAP,
+  diskMapTabs: [],
+  activeDiskMapId: null,
   gitTabs: [],
   activeGitTabId: null,
   rootUnlocked: false,
@@ -1461,102 +1453,108 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   dismissToast: (id) =>
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
-  openDiskMap: async (path) => {
-    const cur = get().diskMap;
-    if (cur.scanPath === path && (cur.loading || cur.rootNode !== null)) {
-      set((s) => ({
-        diskMap: { ...s.diskMap, isOpen: true, isMinimized: false },
-      }));
-      return;
-    }
+  openDiskMap: (path) => {
+    const id = `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const tab: DiskMapTabState = {
+      id,
+      scanPath: path,
+      rootNode: null,
+      stack: [],
+      loading: false,
+      error: null,
+      scanId: 0,
+    };
     set((s) => ({
-      diskMap: {
-        ...s.diskMap,
-        isOpen: true,
-        isMinimized: false,
-        scanPath: path,
-        rootNode: null,
-        stack: [],
-        error: null,
-      },
+      diskMapTabs: [...s.diskMapTabs, tab],
+      activeDiskMapId: id,
     }));
-    await get().runDiskMapScan(path);
   },
 
-  runDiskMapScan: async (path) => {
-    const nextScanId = get().diskMap.scanId + 1;
+  selectDiskMapTab: (id) =>
     set((s) => ({
-      diskMap: {
-        ...s.diskMap,
-        scanPath: path,
-        loading: true,
-        error: null,
-        scanId: nextScanId,
-      },
+      activeDiskMapId: s.diskMapTabs.some((t) => t.id === id) ? id : s.activeDiskMapId,
+    })),
+
+  setDiskMapPath: (id, path) =>
+    set((s) => ({
+      diskMapTabs: s.diskMapTabs.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              scanPath: path,
+              rootNode: null,
+              stack: [],
+              loading: false,
+              error: null,
+              scanId: t.scanId + 1,
+            }
+          : t,
+      ),
+    })),
+
+  runDiskMapScan: async (id, path) => {
+    const existing = get().diskMapTabs.find((t) => t.id === id);
+    if (!existing) return;
+    const nextScanId = existing.scanId + 1;
+    set((s) => ({
+      diskMapTabs: s.diskMapTabs.map((t) =>
+        t.id === id
+          ? { ...t, scanPath: path, loading: true, error: null, scanId: nextScanId }
+          : t,
+      ),
     }));
 
     try {
       const tree = await ipc.diskMap(path, 4);
-      const latest = get().diskMap;
-      if (latest.scanId !== nextScanId || !latest.isOpen) return;
+      const latest = get().diskMapTabs.find((t) => t.id === id);
+      if (!latest || latest.scanId !== nextScanId) return;
 
       set((s) => ({
-        diskMap: {
-          ...s.diskMap,
-          scanPath: path,
-          rootNode: tree,
-          stack: [tree],
-          loading: false,
-          error: null,
-        },
+        diskMapTabs: s.diskMapTabs.map((t) =>
+          t.id === id
+            ? { ...t, scanPath: path, rootNode: tree, stack: [tree], loading: false, error: null }
+            : t,
+        ),
       }));
 
-      if (latest.isMinimized) {
+      if (get().activeDiskMapId !== id) {
         get().pushToast(
           "success",
           `Disk scan done: ${pathBaseName(path)} (${formatBytes(tree.size)})`,
         );
       }
     } catch (err) {
-      const latest = get().diskMap;
-      if (latest.scanId !== nextScanId || !latest.isOpen) return;
+      const latest = get().diskMapTabs.find((t) => t.id === id);
+      if (!latest || latest.scanId !== nextScanId) return;
 
       const message = String(err);
       set((s) => ({
-        diskMap: {
-          ...s.diskMap,
-          loading: false,
-          error: message,
-        },
+        diskMapTabs: s.diskMapTabs.map((t) =>
+          t.id === id ? { ...t, loading: false, error: message } : t,
+        ),
       }));
 
-      if (latest.isMinimized) {
+      if (get().activeDiskMapId !== id) {
         get().pushToast("error", `Disk scan failed (${pathBaseName(path)}): ${message}`);
       }
     }
   },
 
-  minimizeDiskMap: () =>
-    set((s) => ({
-      diskMap: s.diskMap.isOpen ? { ...s.diskMap, isMinimized: true } : s.diskMap,
-    })),
+  minimizeDiskMap: () => set({ activeDiskMapId: null }),
 
-  restoreDiskMap: () =>
-    set((s) => ({
-      diskMap: s.diskMap.isOpen ? { ...s.diskMap, isMinimized: false } : s.diskMap,
-    })),
+  closeDiskMapTab: (id) =>
+    set((s) => {
+      const next = s.diskMapTabs.filter((t) => t.id !== id);
+      const nextActive =
+        s.activeDiskMapId === id
+          ? (next[next.length - 1]?.id ?? null)
+          : s.activeDiskMapId;
+      return { diskMapTabs: next, activeDiskMapId: nextActive };
+    }),
 
-  closeDiskMap: () =>
+  setDiskMapStack: (id, stack) =>
     set((s) => ({
-      diskMap: {
-        ...DEFAULT_DISK_MAP,
-        scanId: s.diskMap.scanId + 1,
-      },
-    })),
-
-  setDiskMapStack: (stack) =>
-    set((s) => ({
-      diskMap: { ...s.diskMap, stack },
+      diskMapTabs: s.diskMapTabs.map((t) => (t.id === id ? { ...t, stack } : t)),
     })),
 
   openNewGitTab: (initialPath) => {
