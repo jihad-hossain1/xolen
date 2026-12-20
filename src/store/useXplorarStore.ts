@@ -1,11 +1,13 @@
 import { create } from "zustand";
 import { ipc, isTauriRuntime } from "../lib/ipc";
-import { joinPath, parentPath } from "../lib/format";
+import { formatBytes, joinPath, parentPath, pathBaseName } from "../lib/format";
 import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/themes";
 import { detectViewerKind, useViewerStore } from "./useViewerStore";
 import type {
   AppConfig,
+  DiskNode,
   DriveInfo,
+  GitRepoSummary,
   JobKind,
   JobProgress,
   ListOptions,
@@ -35,6 +37,33 @@ export interface ToastMessage {
   text: string;
 }
 
+export interface DiskMapState {
+  isOpen: boolean;
+  isMinimized: boolean;
+  scanPath: string | null;
+  rootNode: DiskNode | null;
+  stack: DiskNode[];
+  loading: boolean;
+  error: string | null;
+  scanId: number;
+}
+
+export interface GitTabState {
+  id: string;
+  targetPath: string;
+  pathInput: string;
+  summary: GitRepoSummary | null;
+  selectedCommit: string | null;
+  diffText: string;
+  viewMode: "preview" | "raw";
+  loadingRepo: boolean;
+  loadingDiff: boolean;
+  switchingBranch: boolean;
+  error: string | null;
+  repoReqId: number;
+  diffReqId: number;
+}
+
 interface XplorarStore {
   initialized: boolean;
   platform: PlatformCapabilities;
@@ -47,6 +76,9 @@ interface XplorarStore {
   jobs: Record<string, JobProgress>;
   clipboard: { mode: "copy" | "cut"; paths: string[] } | null;
   toasts: ToastMessage[];
+  diskMap: DiskMapState;
+  gitTabs: GitTabState[];
+  activeGitTabId: string | null;
 
   init: () => Promise<void>;
   setActivePane: (pane: PaneId) => void;
@@ -102,6 +134,23 @@ interface XplorarStore {
 
   pushToast: (kind: ToastMessage["kind"], text: string) => void;
   dismissToast: (id: string) => void;
+
+  openDiskMap: (path: string) => Promise<void>;
+  runDiskMapScan: (path: string) => Promise<void>;
+  minimizeDiskMap: () => void;
+  restoreDiskMap: () => void;
+  closeDiskMap: () => void;
+  setDiskMapStack: (stack: DiskNode[]) => void;
+
+  openNewGitTab: (initialPath: string) => void;
+  selectGitTab: (id: string) => void;
+  minimizeGitModal: () => void;
+  closeGitTab: (id: string) => void;
+  setGitTabPathInput: (id: string, value: string) => void;
+  inspectGitTab: (id: string, path: string) => Promise<void>;
+  selectGitTabCommit: (id: string, commitHash: string) => Promise<void>;
+  checkoutGitTabBranch: (id: string, branch: string) => Promise<void>;
+  setGitTabViewMode: (id: string, mode: "preview" | "raw") => void;
 }
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -163,6 +212,17 @@ const DEFAULT_PLATFORM: PlatformCapabilities = {
   supports_rclone: true,
 };
 
+const DEFAULT_DISK_MAP: DiskMapState = {
+  isOpen: false,
+  isMinimized: false,
+  scanPath: null,
+  rootNode: null,
+  stack: [],
+  loading: false,
+  error: null,
+  scanId: 0,
+};
+
 export const useXplorarStore = create<XplorarStore>((set, get) => ({
   initialized: false,
   platform: DEFAULT_PLATFORM,
@@ -178,6 +238,9 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   jobs: {},
   clipboard: null,
   toasts: [],
+  diskMap: DEFAULT_DISK_MAP,
+  gitTabs: [],
+  activeGitTabId: null,
 
   init: async () => {
     if (get().initialized) return;
@@ -890,4 +953,270 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
 
   dismissToast: (id) =>
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  openDiskMap: async (path) => {
+    const cur = get().diskMap;
+    if (cur.scanPath === path && (cur.loading || cur.rootNode !== null)) {
+      set((s) => ({
+        diskMap: { ...s.diskMap, isOpen: true, isMinimized: false },
+      }));
+      return;
+    }
+    set((s) => ({
+      diskMap: {
+        ...s.diskMap,
+        isOpen: true,
+        isMinimized: false,
+        scanPath: path,
+        rootNode: null,
+        stack: [],
+        error: null,
+      },
+    }));
+    await get().runDiskMapScan(path);
+  },
+
+  runDiskMapScan: async (path) => {
+    const nextScanId = get().diskMap.scanId + 1;
+    set((s) => ({
+      diskMap: {
+        ...s.diskMap,
+        scanPath: path,
+        loading: true,
+        error: null,
+        scanId: nextScanId,
+      },
+    }));
+
+    try {
+      const tree = await ipc.diskMap(path, 4);
+      const latest = get().diskMap;
+      if (latest.scanId !== nextScanId || !latest.isOpen) return;
+
+      set((s) => ({
+        diskMap: {
+          ...s.diskMap,
+          scanPath: path,
+          rootNode: tree,
+          stack: [tree],
+          loading: false,
+          error: null,
+        },
+      }));
+
+      if (latest.isMinimized) {
+        get().pushToast(
+          "success",
+          `Disk scan done: ${pathBaseName(path)} (${formatBytes(tree.size)})`,
+        );
+      }
+    } catch (err) {
+      const latest = get().diskMap;
+      if (latest.scanId !== nextScanId || !latest.isOpen) return;
+
+      const message = String(err);
+      set((s) => ({
+        diskMap: {
+          ...s.diskMap,
+          loading: false,
+          error: message,
+        },
+      }));
+
+      if (latest.isMinimized) {
+        get().pushToast("error", `Disk scan failed (${pathBaseName(path)}): ${message}`);
+      }
+    }
+  },
+
+  minimizeDiskMap: () =>
+    set((s) => ({
+      diskMap: s.diskMap.isOpen ? { ...s.diskMap, isMinimized: true } : s.diskMap,
+    })),
+
+  restoreDiskMap: () =>
+    set((s) => ({
+      diskMap: s.diskMap.isOpen ? { ...s.diskMap, isMinimized: false } : s.diskMap,
+    })),
+
+  closeDiskMap: () =>
+    set((s) => ({
+      diskMap: {
+        ...DEFAULT_DISK_MAP,
+        scanId: s.diskMap.scanId + 1,
+      },
+    })),
+
+  setDiskMapStack: (stack) =>
+    set((s) => ({
+      diskMap: { ...s.diskMap, stack },
+    })),
+
+  openNewGitTab: (initialPath) => {
+    const id = `git-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const tab: GitTabState = {
+      id,
+      targetPath: initialPath,
+      pathInput: initialPath,
+      summary: null,
+      selectedCommit: null,
+      diffText: "",
+      viewMode: "preview",
+      loadingRepo: false,
+      loadingDiff: false,
+      switchingBranch: false,
+      error: null,
+      repoReqId: 0,
+      diffReqId: 0,
+    };
+    set((s) => ({
+      gitTabs: [...s.gitTabs, tab],
+      activeGitTabId: id,
+    }));
+    void get().inspectGitTab(id, initialPath);
+  },
+
+  selectGitTab: (id) =>
+    set((s) => ({
+      activeGitTabId: s.gitTabs.some((t) => t.id === id) ? id : s.activeGitTabId,
+    })),
+
+  minimizeGitModal: () => set({ activeGitTabId: null }),
+
+  closeGitTab: (id) =>
+    set((s) => {
+      const nextTabs = s.gitTabs.filter((t) => t.id !== id);
+      const nextActive =
+        s.activeGitTabId === id
+          ? (nextTabs[nextTabs.length - 1]?.id ?? null)
+          : s.activeGitTabId;
+      return { gitTabs: nextTabs, activeGitTabId: nextActive };
+    }),
+
+  setGitTabPathInput: (id, value) =>
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) => (t.id === id ? { ...t, pathInput: value } : t)),
+    })),
+
+  inspectGitTab: async (id, path) => {
+    const existing = get().gitTabs.find((t) => t.id === id);
+    if (!existing) return;
+    const reqId = existing.repoReqId + 1;
+
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              targetPath: path,
+              pathInput: path,
+              summary: null,
+              selectedCommit: null,
+              diffText: "",
+              loadingRepo: true,
+              loadingDiff: false,
+              error: null,
+              repoReqId: reqId,
+              diffReqId: t.diffReqId + 1,
+            }
+          : t,
+      ),
+    }));
+
+    try {
+      const res = await ipc.gitInspect(path);
+      const latest = get().gitTabs.find((t) => t.id === id);
+      if (!latest || latest.repoReqId !== reqId) return;
+
+      const firstCommit = res.commits[0]?.hash ?? null;
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                summary: res,
+                pathInput: res.repo_root,
+                selectedCommit: firstCommit,
+                loadingRepo: false,
+                error: null,
+              }
+            : t,
+        ),
+      }));
+
+      if (firstCommit) {
+        await get().selectGitTabCommit(id, firstCommit);
+      }
+    } catch (err) {
+      const latest = get().gitTabs.find((t) => t.id === id);
+      if (!latest || latest.repoReqId !== reqId) return;
+
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) =>
+          t.id === id ? { ...t, loadingRepo: false, error: String(err) } : t,
+        ),
+      }));
+    }
+  },
+
+  selectGitTabCommit: async (id, commitHash) => {
+    const existing = get().gitTabs.find((t) => t.id === id);
+    if (!existing || !existing.summary) return;
+    const reqId = existing.diffReqId + 1;
+    const repoRoot = existing.summary.repo_root;
+
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) =>
+        t.id === id
+          ? { ...t, selectedCommit: commitHash, loadingDiff: true, diffReqId: reqId }
+          : t,
+      ),
+    }));
+
+    try {
+      const text = await ipc.gitCommitDiff(repoRoot, commitHash);
+      const latest = get().gitTabs.find((t) => t.id === id);
+      if (!latest || latest.diffReqId !== reqId) return;
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) =>
+          t.id === id ? { ...t, diffText: text, loadingDiff: false } : t,
+        ),
+      }));
+    } catch (err) {
+      const latest = get().gitTabs.find((t) => t.id === id);
+      if (!latest || latest.diffReqId !== reqId) return;
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) =>
+          t.id === id ? { ...t, diffText: String(err), loadingDiff: false } : t,
+        ),
+      }));
+    }
+  },
+
+  checkoutGitTabBranch: async (id, branch) => {
+    const existing = get().gitTabs.find((t) => t.id === id);
+    if (!existing || !existing.summary || existing.summary.branch === branch) return;
+    const repoRoot = existing.summary.repo_root;
+
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) => (t.id === id ? { ...t, switchingBranch: true } : t)),
+    }));
+
+    try {
+      await ipc.gitCheckoutBranch(repoRoot, branch);
+      get().pushToast("success", `Switched branch to ${branch}`);
+      await get().inspectGitTab(id, repoRoot);
+    } catch (err) {
+      get().pushToast("error", `Failed to switch branch: ${String(err)}`);
+    } finally {
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) => (t.id === id ? { ...t, switchingBranch: false } : t)),
+      }));
+    }
+  },
+
+  setGitTabViewMode: (id, mode) =>
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) => (t.id === id ? { ...t, viewMode: mode } : t)),
+    })),
 }));

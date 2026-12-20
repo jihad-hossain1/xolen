@@ -43,10 +43,10 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **Thumbnail Cache:** Disk-cached JPEG thumbnail generator (`~/.cache/linux-xplorar/thumbnails`).
 
 ### 5. Power Tools
-- **Disk Map:** Parallel Rust scanner (`rayon`) with interactive proportional treemap blocks, sorted size breakdown list, folder drill-down, open-in-pane, and Move to Trash.
+- **Disk Map:** Parallel Rust scanner (`rayon`) with interactive proportional treemap blocks, sorted size breakdown list, folder drill-down, open-in-pane, Move to Trash, and **Minimize to Background** (shows a live status pill in the bottom Jobs bar and notifies when the scan finishes).
 - **Encrypted Vault:** Master-password-protected container using **Argon2id** key derivation + **AES-256-GCM** authenticated encryption for both file blobs and encrypted filename index (`~/.local/share/linux-xplorar/vault/`). Encrypt selected files, decrypt back to active pane, lock/unlock, or delete.
 - **Linux Application Manager:** Unified list of `.desktop` apps (user & system), **Flatpak** apps, and portable **AppImage** binaries — filter by source, launch, reveal path in pane, or uninstall Flatpaks.
-- **Git Repository Explorer:** Inspect branches, working-tree status, commit history, and per-commit diffs for any local Git repository.
+- **Git Repository Explorer:** Inspect branches, working-tree status, commit history, and syntax-highlighted **Markdown commit diff previews** (with **Preview / Raw** toggle and Copy) for any local Git repository — includes a built-in directory picker, **multi-tab support**, and **minimize-to-bottom-bar** tabs.
 
 ### 6. Network, Cloud, SSH & LAN Web Server
 - **Network & Cloud Manager:** Saved server profiles (`~/.config/linux-xplorar/remotes.json`) supporting:

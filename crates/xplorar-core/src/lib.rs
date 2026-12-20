@@ -387,4 +387,11 @@ mod tests {
         assert_eq!(unc.scheme, "file");
         assert_eq!(unc.path, r"\\fileserver\share\docs");
     }
+
+    #[test]
+    fn git_checkout_branch_rejects_invalid_names() {
+        let tmp = TempDir::new().unwrap();
+        assert!(crate::services::git_explorer::git_checkout_branch(tmp.path(), "").is_err());
+        assert!(crate::services::git_explorer::git_checkout_branch(tmp.path(), "--help").is_err());
+    }
 }

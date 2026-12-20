@@ -197,6 +197,9 @@ export const ipc = {
   gitCommitDiff: (repoRoot: string, commitHash: string) =>
     invoke<string>("git_commit_diff_cmd", { repoRoot, commitHash }),
 
+  gitCheckoutBranch: (repoRoot: string, branch: string) =>
+    invoke<void>("git_checkout_branch_cmd", { repoRoot, branch }),
+
   // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH ---
   lanServerStatus: () => invoke<LanServerStatus>("lan_server_status"),
 

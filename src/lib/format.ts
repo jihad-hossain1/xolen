@@ -49,3 +49,12 @@ export function joinPath(base: string, name: string): string {
   }
   return `${base.replace(/\/+$/, "")}/${name}`;
 }
+
+export function pathBaseName(path: string): string {
+  if (!path || path === "/") return "/";
+  const trimmed = path.replace(/[\\/]+$/, "");
+  if (!trimmed) return "/";
+  if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}\\`;
+  const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+}

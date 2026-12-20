@@ -1,4 +1,6 @@
 use std::path::Path;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -31,9 +33,16 @@ pub struct GitRepoSummary {
 }
 
 fn run_git(dir: &Path, args: &[&str]) -> XplorarResult<String> {
-    let out = Command::new("git")
-        .current_dir(dir)
-        .args(args)
+    let mut cmd = Command::new("git");
+    cmd.current_dir(dir)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .args(args);
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd
         .output()
         .map_err(|e| XplorarError::CommandFailed(format!("Failed to run git: {e}")))?;
     if !out.status.success() {
@@ -116,4 +125,15 @@ pub fn inspect_git_repo(path: &Path) -> XplorarResult<GitRepoSummary> {
 
 pub fn git_commit_diff(repo_root: &Path, commit_hash: &str) -> XplorarResult<String> {
     run_git(repo_root, &["show", "--stat", "--patch", commit_hash])
+}
+
+pub fn git_checkout_branch(repo_root: &Path, branch: &str) -> XplorarResult<()> {
+    let trimmed = branch.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') {
+        return Err(XplorarError::InvalidArgument(format!(
+            "Invalid branch name: '{branch}'"
+        )));
+    }
+    run_git(repo_root, &["checkout", trimmed])?;
+    Ok(())
 }

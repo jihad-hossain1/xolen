@@ -19,6 +19,7 @@ import { NetworkManagerView } from "./components/tools/NetworkManagerView";
 import { SshTerminalView } from "./components/tools/SshTerminalView";
 import { WebServerPanel } from "./components/tools/WebServerPanel";
 import { applyThemeToDocument, normalizeThemeId, subscribeSystemTheme } from "./lib/themes";
+import { parentPath } from "./lib/format";
 import { useXplorarStore } from "./store/useXplorarStore";
 import type { VfsEntry } from "./types/vfs";
 
@@ -49,13 +50,15 @@ export const App: React.FC = () => {
   const copyToClipboard = useXplorarStore((s) => s.copyToClipboard);
   const pasteFromClipboard = useXplorarStore((s) => s.pasteFromClipboard);
   const pushToast = useXplorarStore((s) => s.pushToast);
+  const diskMapOpen = useXplorarStore((s) => s.diskMap.isOpen && !s.diskMap.isMinimized);
+  const openDiskMap = useXplorarStore((s) => s.openDiskMap);
+  const activeGitTabId = useXplorarStore((s) => s.activeGitTabId);
+  const openNewGitTab = useXplorarStore((s) => s.openNewGitTab);
 
   const [prompt, setPrompt] = useState<PromptState>(null);
   const [showSearch, setShowSearch] = useState(false);
-  const [diskMapPath, setDiskMapPath] = useState<string | null>(null);
   const [showVault, setShowVault] = useState(false);
   const [showApps, setShowApps] = useState(false);
-  const [showGit, setShowGit] = useState(false);
   const [showNetwork, setShowNetwork] = useState(false);
   const [showSsh, setShowSsh] = useState(false);
   const [lanSharePath, setLanSharePath] = useState<string | null>(null);
@@ -150,10 +153,28 @@ export const App: React.FC = () => {
     <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       <TopBar
         onOpenSearch={() => setShowSearch(true)}
-        onOpenDiskMap={() => setDiskMapPath(panes[activePane].rootPath)}
+        onOpenDiskMap={() => void openDiskMap(panes[activePane].rootPath)}
         onOpenVault={() => setShowVault(true)}
         onOpenApps={() => setShowApps(true)}
-        onOpenGit={() => setShowGit(true)}
+        onOpenGit={() => {
+          const pane = panes[activePane];
+          const focused = pane.focusedPath;
+          let target = pane.rootPath;
+          if (focused && focused !== pane.rootPath) {
+            for (const entries of Object.values(pane.childrenMap)) {
+              const found = entries.find((e) => e.path === focused);
+              if (found) {
+                target = found.uri.startsWith("archive://")
+                  ? pane.rootPath
+                  : found.kind === "directory"
+                    ? found.path
+                    : parentPath(found.path);
+                break;
+              }
+            }
+          }
+          openNewGitTab(target);
+        }}
         onOpenNetwork={() => setShowNetwork(true)}
         onOpenSsh={() => setShowSsh(true)}
         onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
@@ -166,7 +187,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId="left"
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onOpenDiskMap={(p) => void openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
@@ -191,7 +212,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId="right"
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onOpenDiskMap={(p) => void openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
@@ -209,7 +230,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId={activePane}
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onOpenDiskMap={(p) => void openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
@@ -306,23 +327,13 @@ export const App: React.FC = () => {
         />
       )}
 
-      {diskMapPath && (
-        <DiskMapView
-          initialPath={diskMapPath}
-          onClose={() => setDiskMapPath(null)}
-        />
-      )}
+      {diskMapOpen && <DiskMapView />}
 
       {showVault && <VaultView onClose={() => setShowVault(false)} />}
 
       {showApps && <AppManagerView onClose={() => setShowApps(false)} />}
 
-      {showGit && (
-        <GitExplorerView
-          initialPath={panes[activePane].rootPath}
-          onClose={() => setShowGit(false)}
-        />
-      )}
+      {activeGitTabId !== null && <GitExplorerView />}
 
       {showNetwork && <NetworkManagerView onClose={() => setShowNetwork(false)} />}
 

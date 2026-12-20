@@ -17,7 +17,9 @@ use xplorar_core::services::file_viewer::{
     load_subtitle_as_vtt, read_file_base64, read_hex_chunk, read_text_file, write_text_file,
     HexChunk, TextFileContent,
 };
-use xplorar_core::services::git_explorer::{git_commit_diff, inspect_git_repo, GitRepoSummary};
+use xplorar_core::services::git_explorer::{
+    git_checkout_branch, git_commit_diff, inspect_git_repo, GitRepoSummary,
+};
 use xplorar_core::services::lan_server::{LanServerManager, LanServerStatus};
 use xplorar_core::services::remote::{
     discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
@@ -474,6 +476,13 @@ async fn git_commit_diff_cmd(repo_root: String, commit_hash: String) -> XplorarR
         .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
 }
 
+#[tauri::command]
+async fn git_checkout_branch_cmd(repo_root: String, branch: String) -> XplorarResult<()> {
+    tokio::task::spawn_blocking(move || git_checkout_branch(Path::new(&repo_root), &branch))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
 // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH Shell ---
 
 #[tauri::command]
@@ -644,6 +653,7 @@ pub fn run() {
             apps_open_file_with,
             git_inspect,
             git_commit_diff_cmd,
+            git_checkout_branch_cmd,
             lan_server_status,
             lan_server_start,
             lan_server_stop,

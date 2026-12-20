@@ -1,14 +1,19 @@
-import React, { useEffect, useState } from "react";
-import { CornerLeftUp, Folder, File, FolderOpen, HardDrive, RefreshCw, Trash2, X } from "lucide-react";
+import React from "react";
+import {
+  CornerLeftUp,
+  File,
+  Folder,
+  FolderOpen,
+  HardDrive,
+  Minus,
+  RefreshCw,
+  Trash2,
+  X,
+} from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes } from "../../lib/format";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import type { DiskNode } from "../../types/vfs";
-
-interface DiskMapViewProps {
-  initialPath: string;
-  onClose: () => void;
-}
 
 const TREEMAP_COLORS = [
   "bg-amber-500/80 border-amber-300/40",
@@ -21,47 +26,30 @@ const TREEMAP_COLORS = [
   "bg-teal-500/80 border-teal-300/40",
 ];
 
-export const DiskMapView: React.FC<DiskMapViewProps> = ({ initialPath, onClose }) => {
+export const DiskMapView: React.FC = () => {
   const activePane = useXplorarStore((s) => s.activePane);
   const navigateRoot = useXplorarStore((s) => s.navigateRoot);
   const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
   const pushToast = useXplorarStore((s) => s.pushToast);
 
-  const [scanPath, setScanPath] = useState(initialPath);
-  const [rootNode, setRootNode] = useState<DiskNode | null>(null);
-  const [stack, setStack] = useState<DiskNode[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const diskMap = useXplorarStore((s) => s.diskMap);
+  const runDiskMapScan = useXplorarStore((s) => s.runDiskMapScan);
+  const setDiskMapStack = useXplorarStore((s) => s.setDiskMapStack);
+  const minimizeDiskMap = useXplorarStore((s) => s.minimizeDiskMap);
+  const closeDiskMap = useXplorarStore((s) => s.closeDiskMap);
 
-  const runScan = async (target: string) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const tree = await ipc.diskMap(target, 4);
-      setRootNode(tree);
-      setStack([tree]);
-      setScanPath(target);
-    } catch (err) {
-      setError(String(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    void runScan(initialPath);
-  }, [initialPath]);
-
+  const { scanPath, rootNode, stack, loading, error } = diskMap;
   const current = stack[stack.length - 1] ?? rootNode;
   const children = current?.children ?? [];
   const totalSize = Math.max(1, current?.size ?? 1);
+  const displayPath = current?.path ?? scanPath ?? "";
 
   const drillInto = (node: DiskNode) => {
     if (!node.is_dir) return;
     if (node.children.length > 0) {
-      setStack((prev) => [...prev, node]);
+      setDiskMapStack([...stack, node]);
     } else {
-      void runScan(node.path);
+      void runDiskMapScan(node.path);
     }
   };
 
@@ -70,7 +58,7 @@ export const DiskMapView: React.FC<DiskMapViewProps> = ({ initialPath, onClose }
       await ipc.deleteItems([`file://${node.path}`], false, false);
       pushToast("success", `Moved "${node.name}" to Trash`);
       await refreshBothPanes();
-      void runScan(current?.path ?? scanPath);
+      void runDiskMapScan(current?.path ?? scanPath ?? node.path);
     } catch (err) {
       pushToast("error", String(err));
     }
@@ -84,7 +72,7 @@ export const DiskMapView: React.FC<DiskMapViewProps> = ({ initialPath, onClose }
           <div className="flex items-center gap-2 truncate">
             <HardDrive className="h-4 w-4 text-amber-400" />
             <span className="font-semibold text-zinc-100">Disk Map</span>
-            <span className="truncate font-mono text-zinc-400">{current?.path ?? scanPath}</span>
+            <span className="truncate font-mono text-zinc-400">{displayPath}</span>
             {current && (
               <span className="rounded bg-amber-500/20 px-2 py-0.5 font-mono text-amber-300">
                 {formatBytes(current.size)} · {current.file_count.toLocaleString()} files
@@ -96,7 +84,7 @@ export const DiskMapView: React.FC<DiskMapViewProps> = ({ initialPath, onClose }
             {stack.length > 1 && (
               <button
                 type="button"
-                onClick={() => setStack((s) => s.slice(0, -1))}
+                onClick={() => setDiskMapStack(stack.slice(0, -1))}
                 className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-200 hover:bg-zinc-700"
               >
                 <CornerLeftUp className="h-3.5 w-3.5" />
@@ -105,7 +93,9 @@ export const DiskMapView: React.FC<DiskMapViewProps> = ({ initialPath, onClose }
             )}
             <button
               type="button"
-              onClick={() => void runScan(current?.path ?? scanPath)}
+              onClick={() => {
+                if (displayPath) void runDiskMapScan(displayPath);
+              }}
               className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-200 hover:bg-zinc-700"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
@@ -113,8 +103,17 @@ export const DiskMapView: React.FC<DiskMapViewProps> = ({ initialPath, onClose }
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={minimizeDiskMap}
               className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              title="Minimize to background (bottom bar)"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={closeDiskMap}
+              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              title="Close Disk Map"
             >
               <X className="h-4 w-4" />
             </button>
@@ -124,13 +123,22 @@ export const DiskMapView: React.FC<DiskMapViewProps> = ({ initialPath, onClose }
         {error && <div className="bg-rose-500/15 px-4 py-2 text-xs text-rose-300">{error}</div>}
 
         {loading ? (
-          <div className="flex flex-1 items-center justify-center text-xs text-zinc-400">
-            Scanning disk usage in parallel...
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 text-xs text-zinc-400">
+            <RefreshCw className="h-5 w-5 animate-spin text-amber-400" />
+            <span>Scanning disk usage in parallel...</span>
+            <button
+              type="button"
+              onClick={minimizeDiskMap}
+              className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-zinc-200 hover:bg-zinc-700"
+            >
+              <Minus className="h-3.5 w-3.5" />
+              Run in Background
+            </button>
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {/* Visual Proportional Treemap Blocks */}
-            <div className="flex h-56 shrink-0 flex-wrap gap-1 border-b border-zinc-800 bg-zinc-950 p-2 overflow-hidden">
+            <div className="flex h-56 shrink-0 flex-wrap gap-1 overflow-hidden border-b border-zinc-800 bg-zinc-950 p-2">
               {children.slice(0, 18).map((child, idx) => {
                 const pct = (child.size / totalSize) * 100;
                 const widthPct = Math.max(8, Math.min(100, pct * 1.4));
@@ -198,7 +206,7 @@ export const DiskMapView: React.FC<DiskMapViewProps> = ({ initialPath, onClose }
                           type="button"
                           onClick={() => {
                             void navigateRoot(activePane, child.path);
-                            onClose();
+                            closeDiskMap();
                           }}
                           className="rounded p-1 text-zinc-300 hover:bg-zinc-700"
                           title="Open in active pane"
