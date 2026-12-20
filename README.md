@@ -11,8 +11,9 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **Two-Panel On/Off Toggle:** Switch seamlessly between **Dual-Pane** and **Single-Pane** modes via **Settings**, the **Top Bar** button, or **`Ctrl+\`**. Single-pane keeps the active pane full-width, preserves the hidden pane's state in memory, and adapts the right-docked toolbar to clipboard **Copy / Cut / Paste**.
 - **Always-Available Multi-Selection:** Checkboxes on every row; toggling a folder's checkbox selects or deselects all loaded children.
 - **Root Locations Strip:** Quick access to **Favorites**, mounted disks & removable **USB drives** (`lsblk` + safe `udisksctl` unmount), and **FreeDesktop Trash** (browse, restore, permanently purge).
-- **Sorting & Filtering:** Sort folders-first by **Name**, **Size**, **Modified Date**, or **Extension** (Asc/Desc), toggle hidden files (`Ctrl+H`), and hide/unhide specific files or folders.
-- **Root Mode (`pkexec`):** Optional elevated toggle for privileged copy, move, delete, mkdir, and `chmod` operations.
+- **Windows 11-Style View & Sort Menus:** Switch between **Extra large / Large / Medium / Small icons**, **List**, **Details** (virtualized tree), **Tiles**, and **Content** views; **Group by** (`None`, `Name`, `Date modified`, `Type`, `Size`); and **Show** toggles (`Compact view`, `Item check boxes`, `File name extensions`, `Hidden items`) — all persisted in `config.json`.
+- **Sorting & Filtering:** Sort folders-first by **Name**, **Size**, **Modified Date**, or **Type** (Asc/Desc), toggle hidden files (`Ctrl+H`), and hide/unhide specific files or folders.
+- **Root Mode (Session `sudo`):** Optional elevated toggle that prompts for your password **once per app session** (held only in Rust backend memory, never written to disk, cleared when toggled off or when the app exits) for privileged copy, move, delete, mkdir, and `chmod` operations. Also auto-prompts to unlock & retry when a normal operation hits Permission Denied.
 - **Clean Error & Toast Notifications:** Auto-dismissing bottom notifications (4.5s) with manual **`×`** close button; inline pane error banner appears only when a pane root itself fails to load (with dismiss button).
 
 ### 2. Right-Click Context Menu & File Operations
@@ -28,8 +29,8 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **Recursive Search:** Search by filename (glob/regex), file content, hidden files, and **inside archives**.
 
 ### 3. Virtual Archive Support
-- **Inline Tree Browsing:** Expand **ZIP**, **APK**, **JAR**, **EPUB**, **TAR**, **TAR.GZ / TGZ**, and **7z** archives directly as virtual folders via the `archive://` VFS scheme. *(Non-browsable formats like standalone `.sql.gz` open cleanly with the system app.)*
-- **Pack & Extract:** Compress selected items to `.zip`, delete entries inside `.zip` archives, and extract entire archives or selected internal paths to the opposite pane.
+- **Inline Tree Browsing:** Expand **ZIP**, **APK**, **JAR**, **EPUB**, **TAR**, **TAR.GZ / TGZ**, **7z**, and **RAR** *(via `unrar` CLI)* archives directly as virtual folders via the `archive://` VFS scheme. *(Non-browsable formats like standalone `.sql.gz` open cleanly with the system app.)*
+- **Pack, Encrypt & Extract:** Compress selected items to **ZIP** (native **AES-256** password encryption + Store/Fast/Normal/Best compression) or **RAR** (via `rar` CLI with `-hp` header+data encryption), extract password-protected ZIP/RAR/7z archives (auto-prompts for password), delete entries inside `.zip` archives, and configure all defaults in **Settings → Archives**.
 
 ### 4. Built-in Viewers & Media Players
 - **Markdown Previewer (`.md`, `.markdown`, `.mdx`):** Defaults to rendered **Preview** with **Preview / Split / Edit** mode toggle and `Ctrl+S` save. Features **GFM** (tables, task lists, strikethrough, blockquotes, autolinks), syntax-highlighted fenced code blocks with language badges & 1-click **Copy** button, collapsible **Table of Contents (Outline)** sidebar, clickable relative `.md` links & local images, word count / reading time, **Copy MD**, **Export HTML**, and clean **Print** styling.
@@ -43,10 +44,10 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **Thumbnail Cache:** Disk-cached JPEG thumbnail generator (`~/.cache/linux-xplorar/thumbnails`).
 
 ### 5. Power Tools
-- **Disk Map:** Parallel Rust scanner (`rayon`) with interactive proportional treemap blocks, sorted size breakdown list, folder drill-down, open-in-pane, and Move to Trash.
+- **Disk Map:** Parallel Rust scanner (`rayon`) with interactive proportional treemap blocks, sorted size breakdown list, folder drill-down, open-in-pane, Move to Trash, **multi-tab & Minimize to Background** (shows a live status pill in the bottom Jobs bar and notifies when the scan finishes), plus desktop-only **Dev & Cache Cleaner** (`node_modules`, Rust `target`, Gradle/Android, Python, and browser/OS caches — Trash by default with optional permanent delete confirmation) and **Docker / Podman** image inspection, safe removal, and dangling-image pruning (Windows & Linux only; excluded on Android).
 - **Encrypted Vault:** Master-password-protected container using **Argon2id** key derivation + **AES-256-GCM** authenticated encryption for both file blobs and encrypted filename index (`~/.local/share/linux-xplorar/vault/`). Encrypt selected files, decrypt back to active pane, lock/unlock, or delete.
 - **Linux Application Manager:** Unified list of `.desktop` apps (user & system), **Flatpak** apps, and portable **AppImage** binaries — filter by source, launch, reveal path in pane, or uninstall Flatpaks.
-- **Git Repository Explorer:** Inspect branches, working-tree status, commit history, and per-commit diffs for any local Git repository.
+- **Git Repository Explorer:** Inspect branches, working-tree status, commit history, and syntax-highlighted **Markdown commit diff previews** (with **Preview / Raw** toggle and Copy) for any local Git repository — includes a built-in directory picker, **multi-tab support**, and **minimize-to-bottom-bar** tabs.
 
 ### 6. Network, Cloud, SSH & LAN Web Server
 - **Network & Cloud Manager:** Saved server profiles (`~/.config/linux-xplorar/remotes.json`) supporting:

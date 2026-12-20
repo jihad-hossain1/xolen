@@ -1,12 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
-  ArrowDownAZ,
-  ArrowUpAZ,
   Check,
   Columns2,
   Eye,
   EyeOff,
   FolderKanban,
+  FolderOpen,
   GitBranch,
   Globe,
   HardDrive,
@@ -24,7 +23,8 @@ import {
 } from "lucide-react";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { normalizeThemeId, THEME_OPTIONS } from "../../lib/themes";
-import type { SortField } from "../../types/vfs";
+import { ViewSortMenus } from "./ViewSortMenus";
+import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 
 interface TopBarProps {
   onOpenSearch: () => void;
@@ -57,12 +57,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
   const toggleRootMode = useXplorarStore((s) => s.toggleRootMode);
   const toggleDualPane = useXplorarStore((s) => s.toggleDualPane);
-  const setSort = useXplorarStore((s) => s.setSort);
   const setTheme = useXplorarStore((s) => s.setTheme);
 
   const [pathInput, setPathInput] = useState(pane.rootPath);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [showFolderPicker, setShowFolderPicker] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
   const activeTheme = normalizeThemeId(config.theme);
@@ -110,44 +110,36 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Full-width second row on mobile, inline flex-1 on desktop */}
       <form
         onSubmit={handleSubmitPath}
-        className="order-last w-full md:order-none md:w-auto md:flex-1"
+        className="order-last flex w-full items-center gap-1 md:order-none md:w-auto md:flex-1"
       >
         <input
           type="text"
           value={pathInput}
           onChange={(e) => setPathInput(e.target.value)}
           placeholder="/path/to/folder"
-          className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs text-zinc-100 outline-none focus:border-amber-500"
+          className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 font-mono text-xs text-zinc-100 outline-none focus:border-amber-500"
         />
-      </form>
-
-      <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
-        <select
-          value={config.sort_field}
-          onChange={(e) => void setSort(e.target.value as SortField, config.sort_order)}
-          className="hidden rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-xs text-zinc-200 outline-none focus:border-amber-500 md:inline-block"
-          title="Sort field"
-        >
-          <option value="name">Sort: Name</option>
-          <option value="size">Sort: Size</option>
-          <option value="modified">Sort: Modified</option>
-          <option value="extension">Sort: Type</option>
-        </select>
-
         <button
           type="button"
-          onClick={() =>
-            void setSort(config.sort_field, config.sort_order === "asc" ? "desc" : "asc")
-          }
-          className="rounded border border-zinc-700 bg-zinc-800 p-1.5 text-zinc-200 hover:bg-zinc-700 md:p-1"
-          title={`Sort order: ${config.sort_order.toUpperCase()}`}
+          onClick={() => setShowFolderPicker(true)}
+          className="shrink-0 rounded border border-zinc-700 bg-zinc-800 p-1.5 text-amber-400 hover:bg-zinc-700 md:p-1"
+          title="Select directory"
         >
-          {config.sort_order === "asc" ? (
-            <ArrowDownAZ className="h-3.5 w-3.5" />
-          ) : (
-            <ArrowUpAZ className="h-3.5 w-3.5" />
-          )}
+          <FolderOpen className="h-3.5 w-3.5" />
         </button>
+      </form>
+
+      {showFolderPicker && (
+        <FolderPickerDialog
+          title="Select Directory"
+          initialPath={pathInput.trim() || pane.rootPath}
+          onSelect={(selected) => void navigateRoot(activePane, selected)}
+          onClose={() => setShowFolderPicker(false)}
+        />
+      )}
+
+      <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
+        <ViewSortMenus />
 
         <button
           type="button"
@@ -172,7 +164,11 @@ export const TopBar: React.FC<TopBarProps> = ({
                 ? "border-red-500/70 bg-red-500/20 text-red-300"
                 : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
             }`}
-            title="Toggle pkexec Root Mode for elevated operations"
+            title={
+              config.root_mode
+                ? "Root session unlocked — click to lock and clear password from memory"
+                : "Unlock Root Mode (prompts once per app session)"
+            }
           >
             {config.root_mode ? (
               <ShieldAlert className="h-3.5 w-3.5" />
@@ -288,28 +284,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
           {showToolsMenu && (
             <div className="absolute right-0 top-8 z-50 w-48 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
-              <div className="border-b border-zinc-800 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
-                Sort By
-              </div>
-              <div className="grid grid-cols-2 gap-1 px-2 py-1.5 border-b border-zinc-800">
-                {(["name", "size", "modified", "extension"] as SortField[]).map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    onClick={() => {
-                      void setSort(f, config.sort_order);
-                      setShowToolsMenu(false);
-                    }}
-                    className={`rounded px-2 py-1 text-left text-[11px] capitalize ${
-                      config.sort_field === f
-                        ? "bg-amber-500/20 font-semibold text-amber-300"
-                        : "text-zinc-300 hover:bg-zinc-800"
-                    }`}
-                  >
-                    {f === "extension" ? "Type" : f}
-                  </button>
-                ))}
-              </div>
               <div className="px-3 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
                 Tools
               </div>

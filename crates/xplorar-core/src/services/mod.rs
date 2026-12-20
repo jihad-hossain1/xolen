@@ -1,4 +1,5 @@
 pub mod app_manager;
+pub mod dev_cleanup;
 pub mod disk_map;
 pub mod file_viewer;
 pub mod git_explorer;

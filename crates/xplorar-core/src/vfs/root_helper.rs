@@ -1,66 +1,195 @@
 use std::path::Path;
 #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
-use std::process::Command;
+use std::io::Write;
+#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 use crate::error::{XplorarError, XplorarResult};
 
-fn run_pkexec(program: &str, args: &[&str]) -> XplorarResult<String> {
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
-    {
-        let out = Command::new("pkexec")
-            .arg(program)
-            .args(args)
-            .output()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke pkexec: {e}")))?;
+/// In-memory root password session for the current application lifetime.
+/// Never persisted to disk; cleared on lock() or when the app exits.
+pub struct RootSession {
+    secret: Mutex<Option<Vec<u8>>>,
+}
 
-        if !out.status.success() {
-            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(XplorarError::PermissionDenied(if stderr.is_empty() {
-                "Elevated operation cancelled or failed".to_string()
-            } else {
-                stderr
-            }));
+impl Default for RootSession {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for RootSession {
+    fn drop(&mut self) {
+        self.lock();
+    }
+}
+
+impl RootSession {
+    pub fn new() -> Self {
+        Self {
+            secret: Mutex::new(None),
+        }
+    }
+
+    pub fn is_unlocked(&self) -> bool {
+        self.secret
+            .lock()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false)
+    }
+
+    pub fn lock(&self) {
+        if let Ok(mut guard) = self.secret.lock() {
+            if let Some(mut buf) = guard.take() {
+                buf.fill(0);
+            }
+        }
+    }
+
+    pub fn unlock(&self, password: String) -> XplorarResult<()> {
+        if password.is_empty() {
+            return Err(XplorarError::PermissionDenied(
+                "Password cannot be empty".to_string(),
+            ));
         }
 
-        Ok(String::from_utf8_lossy(&out.stdout).to_string())
+        #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+        {
+            let mut child = Command::new("sudo")
+                .args(["-S", "-k", "-p", "", "-v"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke sudo: {e}")))?;
+
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(password.as_bytes());
+                let _ = stdin.write_all(b"\n");
+            }
+
+            let out = child
+                .wait_with_output()
+                .map_err(|e| XplorarError::CommandFailed(format!("Failed waiting for sudo: {e}")))?;
+
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(XplorarError::PermissionDenied(if stderr.is_empty() {
+                    "Incorrect password or sudo access denied".to_string()
+                } else {
+                    stderr
+                }));
+            }
+
+            let mut guard = self
+                .secret
+                .lock()
+                .map_err(|_| XplorarError::CommandFailed("Root session lock poisoned".to_string()))?;
+            if let Some(mut old) = guard.take() {
+                old.fill(0);
+            }
+            *guard = Some(password.into_bytes());
+            Ok(())
+        }
+
+        #[cfg(any(target_os = "android", target_os = "windows"))]
+        {
+            let _ = password;
+            Err(XplorarError::PermissionDenied(
+                "Elevated sudo root session is only available on Linux desktop".to_string(),
+            ))
+        }
     }
-    #[cfg(any(target_os = "android", target_os = "windows"))]
-    {
-        let _ = (program, args);
-        Err(XplorarError::PermissionDenied(
-            "Elevated pkexec root operations are only available on Linux desktop".to_string(),
-        ))
+
+    fn run_elevated(&self, program: &str, args: &[&str]) -> XplorarResult<String> {
+        #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+        {
+            let pw_bytes = {
+                let guard = self.secret.lock().map_err(|_| {
+                    XplorarError::CommandFailed("Root session lock poisoned".to_string())
+                })?;
+                guard.clone().ok_or_else(|| {
+                    XplorarError::PermissionDenied(
+                        "Root session locked. Please enter your password to unlock Root Mode."
+                            .to_string(),
+                    )
+                })?
+            };
+
+            let mut child = Command::new("sudo")
+                .args(["-S", "-p", "", "--", program])
+                .args(args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke sudo: {e}")))?;
+
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(&pw_bytes);
+                let _ = stdin.write_all(b"\n");
+            }
+            drop(pw_bytes);
+
+            let out = child
+                .wait_with_output()
+                .map_err(|e| XplorarError::CommandFailed(format!("Failed waiting for sudo: {e}")))?;
+
+            if !out.status.success() {
+                let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                let lower = stderr.to_lowercase();
+                if lower.contains("incorrect password") || lower.contains("sorry, try again") {
+                    self.lock();
+                }
+                return Err(XplorarError::PermissionDenied(if stderr.is_empty() {
+                    "Elevated operation cancelled or failed".to_string()
+                } else {
+                    stderr
+                }));
+            }
+
+            Ok(String::from_utf8_lossy(&out.stdout).to_string())
+        }
+
+        #[cfg(any(target_os = "android", target_os = "windows"))]
+        {
+            let _ = (program, args);
+            Err(XplorarError::PermissionDenied(
+                "Elevated sudo root operations are only available on Linux desktop".to_string(),
+            ))
+        }
     }
 }
 
-pub fn root_copy(src: &Path, dst: &Path) -> XplorarResult<()> {
+pub fn root_copy(session: &RootSession, src: &Path, dst: &Path) -> XplorarResult<()> {
     let s = src.to_string_lossy();
     let d = dst.to_string_lossy();
-    run_pkexec("cp", &["-a", &s, &d])?;
+    session.run_elevated("cp", &["-a", &s, &d])?;
     Ok(())
 }
 
-pub fn root_move(src: &Path, dst: &Path) -> XplorarResult<()> {
+pub fn root_move(session: &RootSession, src: &Path, dst: &Path) -> XplorarResult<()> {
     let s = src.to_string_lossy();
     let d = dst.to_string_lossy();
-    run_pkexec("mv", &[&s, &d])?;
+    session.run_elevated("mv", &[&s, &d])?;
     Ok(())
 }
 
-pub fn root_delete(target: &Path) -> XplorarResult<()> {
+pub fn root_delete(session: &RootSession, target: &Path) -> XplorarResult<()> {
     let t = target.to_string_lossy();
-    run_pkexec("rm", &["-rf", &t])?;
+    session.run_elevated("rm", &["-rf", &t])?;
     Ok(())
 }
 
-pub fn root_mkdir(target: &Path) -> XplorarResult<()> {
+pub fn root_mkdir(session: &RootSession, target: &Path) -> XplorarResult<()> {
     let t = target.to_string_lossy();
-    run_pkexec("mkdir", &["-p", &t])?;
+    session.run_elevated("mkdir", &["-p", &t])?;
     Ok(())
 }
 
-pub fn root_chmod(target: &Path, octal: &str) -> XplorarResult<()> {
+pub fn root_chmod(session: &RootSession, target: &Path, octal: &str) -> XplorarResult<()> {
     let t = target.to_string_lossy();
-    run_pkexec("chmod", &[octal, &t])?;
+    session.run_elevated("chmod", &[octal, &t])?;
     Ok(())
 }

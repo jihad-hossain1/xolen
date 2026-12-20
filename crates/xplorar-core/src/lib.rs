@@ -387,4 +387,192 @@ mod tests {
         assert_eq!(unc.scheme, "file");
         assert_eq!(unc.path, r"\\fileserver\share\docs");
     }
+
+    #[test]
+    fn git_checkout_branch_rejects_invalid_names() {
+        let tmp = TempDir::new().unwrap();
+        assert!(crate::services::git_explorer::git_checkout_branch(tmp.path(), "").is_err());
+        assert!(crate::services::git_explorer::git_checkout_branch(tmp.path(), "--help").is_err());
+    }
+
+    #[test]
+    fn root_session_starts_locked_and_rejects_empty_password() {
+        let session = crate::vfs::root_helper::RootSession::new();
+        assert!(!session.is_unlocked());
+        assert!(session.unlock(String::new()).is_err());
+        assert!(!session.is_unlocked());
+        session.lock();
+        assert!(!session.is_unlocked());
+    }
+
+    #[test]
+    fn encrypted_zip_roundtrip_and_rar_detection() {
+        assert_eq!(
+            crate::vfs::archive::detect_archive_format(std::path::Path::new("demo.rar")),
+            Some(crate::vfs::archive::ArchiveFormat::Rar)
+        );
+        let dir = TempDir::new().unwrap();
+        let src = dir.path().join("secret.txt");
+        fs::write(&src, "top secret payload").unwrap();
+        let out_zip = dir.path().join("secret.zip");
+        let opts = crate::vfs::archive::ArchiveCreateOptions {
+            format: "zip".to_string(),
+            compression_level: "best".to_string(),
+            password: Some("pw1234".to_string()),
+        };
+        let count = crate::vfs::archive::create_zip_archive_with_options(
+            &[src.to_string_lossy().to_string()],
+            &out_zip,
+            &opts,
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+
+        let dest = dir.path().join("out");
+        let missing_pw =
+            crate::vfs::archive::extract_archive_with_password(&out_zip, None, &dest, None);
+        assert!(missing_pw.is_err());
+
+        let extracted = crate::vfs::archive::extract_archive_with_password(
+            &out_zip,
+            None,
+            &dest,
+            Some("pw1234"),
+        )
+        .unwrap();
+        assert_eq!(extracted, 1);
+        assert_eq!(
+            fs::read_to_string(dest.join("secret.txt")).unwrap(),
+            "top secret payload"
+        );
+
+        // Rotate password pw1234 -> newpw999
+        crate::vfs::archive::change_archive_password(&out_zip, Some("pw1234"), Some("newpw999"))
+            .unwrap();
+        let dest2 = dir.path().join("out2");
+        assert!(crate::vfs::archive::extract_archive_with_password(
+            &out_zip,
+            None,
+            &dest2,
+            Some("pw1234")
+        )
+        .is_err());
+        assert_eq!(
+            crate::vfs::archive::extract_archive_with_password(
+                &out_zip,
+                None,
+                &dest2,
+                Some("newpw999")
+            )
+            .unwrap(),
+            1
+        );
+
+        // Remove password completely
+        crate::vfs::archive::change_archive_password(&out_zip, Some("newpw999"), None).unwrap();
+        let dest3 = dir.path().join("out3");
+        assert_eq!(
+            crate::vfs::archive::extract_archive_with_password(&out_zip, None, &dest3, None)
+                .unwrap(),
+            1
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zipcrypto_cli_archive_extraction_with_password() {
+        let dir = TempDir::new().unwrap();
+        let src = dir.path().join("folder");
+        fs::create_dir_all(&src).unwrap();
+        fs::write(src.join("hello.txt"), "zipcrypto content").unwrap();
+        let zip_path = dir.path().join("legacy.zip");
+
+        let status = std::process::Command::new("zip")
+            .current_dir(dir.path())
+            .args(["-r", "-P", "abc123", "legacy.zip", "folder"])
+            .output();
+        let Ok(out) = status else {
+            return; // skip if zip CLI not installed
+        };
+        assert!(out.status.success(), "zip CLI failed");
+
+        let dest = dir.path().join("ext");
+        let no_pw = crate::vfs::archive::extract_archive_with_password(&zip_path, None, &dest, None);
+        let no_pw_err = no_pw.unwrap_err().to_string();
+        assert!(
+            no_pw_err.contains("PASSWORD_REQUIRED:"),
+            "expected PASSWORD_REQUIRED, got: {no_pw_err}"
+        );
+
+        let wrong_pw = crate::vfs::archive::extract_archive_with_password(
+            &zip_path,
+            None,
+            &dest,
+            Some("wrong"),
+        );
+        assert!(wrong_pw.is_err());
+
+        let count = crate::vfs::archive::extract_archive_with_password(
+            &zip_path,
+            None,
+            &dest,
+            Some("abc123"),
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(
+            fs::read_to_string(dest.join("folder/hello.txt")).unwrap(),
+            "zipcrypto content"
+        );
+    }
+
+    #[test]
+    fn dev_cleanup_scans_project_artifacts_safely() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+
+        // node_modules with nested node_modules (should only report outer)
+        let nm = root.join("web").join("node_modules");
+        let nested_nm = nm.join("pkg").join("node_modules");
+        fs::create_dir_all(&nested_nm).unwrap();
+        fs::write(nm.join("a.js"), vec![1u8; 64]).unwrap();
+        fs::write(nested_nm.join("b.js"), vec![1u8; 64]).unwrap();
+
+        // Rust target WITH Cargo.toml
+        let rust_proj = root.join("rust_app");
+        let rust_target = rust_proj.join("target");
+        fs::create_dir_all(&rust_target).unwrap();
+        fs::write(rust_proj.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+        fs::write(rust_target.join("artifact.bin"), vec![2u8; 128]).unwrap();
+
+        // Plain target dir WITHOUT Cargo.toml (must be ignored)
+        let plain_target = root.join("plain").join("target");
+        fs::create_dir_all(&plain_target).unwrap();
+        fs::write(plain_target.join("keep.txt"), vec![3u8; 64]).unwrap();
+
+        // Gradle build WITH build.gradle
+        let android_proj = root.join("android_app");
+        let android_build = android_proj.join("build");
+        fs::create_dir_all(&android_build).unwrap();
+        fs::write(android_proj.join("build.gradle"), "plugins {}\n").unwrap();
+        fs::write(android_build.join("out.apk"), vec![4u8; 256]).unwrap();
+
+        // Python __pycache__
+        let py_cache = root.join("py_app").join("__pycache__");
+        fs::create_dir_all(&py_cache).unwrap();
+        fs::write(py_cache.join("mod.pyc"), vec![5u8; 32]).unwrap();
+
+        let found = crate::services::dev_cleanup::scan_dev_cleanup(root).unwrap();
+        let in_temp: Vec<_> = found
+            .into_iter()
+            .filter(|i| i.path.starts_with(&root.to_string_lossy().to_string()))
+            .collect();
+
+        assert!(in_temp.iter().any(|i| i.path == nm.to_string_lossy()));
+        assert!(!in_temp.iter().any(|i| i.path == nested_nm.to_string_lossy()));
+        assert!(in_temp.iter().any(|i| i.path == rust_target.to_string_lossy()));
+        assert!(!in_temp.iter().any(|i| i.path == plain_target.to_string_lossy()));
+        assert!(in_temp.iter().any(|i| i.path == android_build.to_string_lossy()));
+        assert!(in_temp.iter().any(|i| i.path == py_cache.to_string_lossy()));
+    }
 }

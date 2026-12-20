@@ -1,11 +1,16 @@
 import { create } from "zustand";
 import { ipc, isTauriRuntime } from "../lib/ipc";
-import { joinPath, parentPath } from "../lib/format";
+import { formatBytes, joinPath, parentPath, pathBaseName } from "../lib/format";
 import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/themes";
 import { detectViewerKind, useViewerStore } from "./useViewerStore";
 import type {
   AppConfig,
+  ArchiveCreateOptions,
+  CheckboxMode,
+  DiskNode,
   DriveInfo,
+  GitRepoSummary,
+  GroupByMode,
   JobKind,
   JobProgress,
   ListOptions,
@@ -16,6 +21,7 @@ import type {
   ThemeId,
   TrashEntry,
   VfsEntry,
+  ViewModeStyle,
 } from "../types/vfs";
 
 export interface PaneState {
@@ -27,12 +33,56 @@ export interface PaneState {
   loadingPaths: string[];
   viewMode: "tree" | "trash";
   error: string | null;
+  history: string[];
+  historyIndex: number;
 }
 
 export interface ToastMessage {
   id: string;
   kind: "info" | "success" | "error";
   text: string;
+}
+
+export interface DiskMapTabState {
+  id: string;
+  scanPath: string;
+  rootNode: DiskNode | null;
+  stack: DiskNode[];
+  loading: boolean;
+  error: string | null;
+  scanId: number;
+}
+
+export interface GitTabState {
+  id: string;
+  targetPath: string;
+  pathInput: string;
+  summary: GitRepoSummary | null;
+  selectedCommit: string | null;
+  diffText: string;
+  viewMode: "preview" | "raw";
+  loadingRepo: boolean;
+  loadingDiff: boolean;
+  switchingBranch: boolean;
+  error: string | null;
+  repoReqId: number;
+  diffReqId: number;
+}
+
+export interface ArchiveQueueJob {
+  id: string;
+  archiveName: string;
+  outputPath: string;
+  sources: string[];
+  options: ArchiveCreateOptions;
+  status: "queued" | "running" | "completed" | "failed";
+  fileCount?: number;
+  error?: string;
+}
+
+export interface ArchiveViewerTab {
+  id: string;
+  archivePath: string;
 }
 
 interface XplorarStore {
@@ -47,11 +97,35 @@ interface XplorarStore {
   jobs: Record<string, JobProgress>;
   clipboard: { mode: "copy" | "cut"; paths: string[] } | null;
   toasts: ToastMessage[];
+  diskMapTabs: DiskMapTabState[];
+  activeDiskMapId: string | null;
+  gitTabs: GitTabState[];
+  activeGitTabId: string | null;
+  rootUnlocked: boolean;
+  rootPromptOpen: boolean;
+  rootPromptReason: string | null;
+  rootPromptError: string | null;
+  rootUnlocking: boolean;
+  rootPendingRetry: (() => Promise<void>) | null;
+  archivePasswordPrompt: {
+    archivePath: string;
+    internalPrefix: string | null;
+    destDir: string;
+    error: string | null;
+  } | null;
+  archivePasswordChangeTarget: string | null;
+  archiveExtractPicker: { archivePath: string; internalPrefix: string | null } | null;
+  archiveViewerTabs: ArchiveViewerTab[];
+  activeArchiveTabId: string | null;
+  archiveQueue: ArchiveQueueJob[];
+  archiveQueueRunning: boolean;
 
   init: () => Promise<void>;
   setActivePane: (pane: PaneId) => void;
   clearPaneError: (pane: PaneId) => void;
   navigateRoot: (pane: PaneId, path: string) => Promise<void>;
+  navigateBack: (pane: PaneId) => Promise<void>;
+  navigateForward: (pane: PaneId) => Promise<void>;
   loadDirectory: (pane: PaneId, path: string) => Promise<void>;
   toggleExpand: (pane: PaneId, path: string) => Promise<void>;
   refreshPane: (pane: PaneId) => Promise<void>;
@@ -81,8 +155,50 @@ interface XplorarStore {
   renamePath: (oldPath: string, newName: string) => Promise<void>;
   deleteSelected: (permanent: boolean, explicitPaths?: string[]) => Promise<void>;
   openItem: (entry: VfsEntry, siblings?: VfsEntry[]) => Promise<void>;
-  packSelectedToZip: (zipName: string, explicitSources?: string[], outputDir?: string) => Promise<void>;
-  extractArchiveToOtherPane: (archivePath: string, internalPrefix?: string | null) => Promise<void>;
+  packSelectedToZip: (
+    archiveName: string,
+    explicitSources?: string[],
+    outputDir?: string,
+    options?: ArchiveCreateOptions,
+  ) => Promise<void>;
+  extractArchiveToOtherPane: (
+    archivePath: string,
+    internalPrefix?: string | null,
+    password?: string | null,
+  ) => Promise<void>;
+  extractArchiveToDir: (
+    archivePath: string,
+    internalPrefix: string | null,
+    destDir: string,
+    password?: string | null,
+  ) => Promise<void>;
+  closeArchivePasswordPrompt: () => void;
+  openChangeArchivePassword: (archivePath: string) => void;
+  closeChangeArchivePassword: () => void;
+  openArchiveExtractPicker: (archivePath: string, internalPrefix: string | null) => void;
+  closeArchiveExtractPicker: () => void;
+  openArchiveViewer: (archivePath: string) => void;
+  selectArchiveTab: (id: string) => void;
+  minimizeArchiveViewer: () => void;
+  closeArchiveTab: (id: string) => void;
+  changeArchivePassword: (
+    archivePath: string,
+    oldPassword: string | null,
+    newPassword: string | null,
+  ) => Promise<boolean>;
+  processArchiveQueue: () => Promise<void>;
+  dismissArchiveJob: (id: string) => void;
+  updateArchiveConfig: (
+    patch: Partial<
+      Pick<
+        AppConfig,
+        | "archive_default_format"
+        | "archive_compression_level"
+        | "archive_default_encryption"
+        | "archive_extract_subfolder"
+      >
+    >,
+  ) => Promise<void>;
 
   toggleShowHidden: () => Promise<void>;
   toggleRootMode: () => Promise<void>;
@@ -90,6 +206,12 @@ interface XplorarStore {
   setDualPane: (enabled: boolean) => Promise<void>;
   setTheme: (theme: ThemeId) => Promise<void>;
   setSort: (field: SortField, order: SortOrder) => Promise<void>;
+  setViewModeStyle: (mode: ViewModeStyle) => Promise<void>;
+  setGroupBy: (groupBy: GroupByMode) => Promise<void>;
+  toggleCompactView: () => Promise<void>;
+  toggleShowCheckboxes: () => Promise<void>;
+  setCheckboxMode: (mode: CheckboxMode) => Promise<void>;
+  toggleShowExtensions: () => Promise<void>;
   addFavorite: (label: string, path: string) => Promise<void>;
   removeFavorite: (path: string) => Promise<void>;
   hideFolder: (path: string) => Promise<void>;
@@ -102,6 +224,40 @@ interface XplorarStore {
 
   pushToast: (kind: ToastMessage["kind"], text: string) => void;
   dismissToast: (id: string) => void;
+
+  openDiskMap: (path: string) => void;
+  selectDiskMapTab: (id: string) => void;
+  setDiskMapPath: (id: string, path: string) => void;
+  runDiskMapScan: (id: string, path: string) => Promise<void>;
+  minimizeDiskMap: () => void;
+  closeDiskMapTab: (id: string) => void;
+  setDiskMapStack: (id: string, stack: DiskNode[]) => void;
+
+  openNewGitTab: (initialPath: string) => void;
+  selectGitTab: (id: string) => void;
+  minimizeGitModal: () => void;
+  closeGitTab: (id: string) => void;
+  setGitTabPathInput: (id: string, value: string) => void;
+  inspectGitTab: (id: string, path: string) => Promise<void>;
+  selectGitTabCommit: (id: string, commitHash: string) => Promise<void>;
+  checkoutGitTabBranch: (id: string, branch: string) => Promise<void>;
+  setGitTabViewMode: (id: string, mode: "preview" | "raw") => void;
+
+  openRootPrompt: (reason?: string, retry?: () => Promise<void>) => void;
+  closeRootPrompt: () => void;
+  unlockRoot: (password: string) => Promise<boolean>;
+  lockRoot: () => Promise<void>;
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  const s = String(err).toLowerCase();
+  return (
+    s.includes("permission denied") ||
+    s.includes("permission_denied") ||
+    s.includes("permissiondenied") ||
+    s.includes("os error 13") ||
+    s.includes("root session locked")
+  );
 }
 
 const DEFAULT_CONFIG: AppConfig = {
@@ -125,6 +281,12 @@ const DEFAULT_CONFIG: AppConfig = {
   ],
   theme: readCachedTheme(),
   dual_pane: true,
+  view_mode: "details",
+  group_by: "none",
+  compact_view: false,
+  show_checkboxes: true,
+  show_extensions: true,
+  checkbox_mode: "on_select",
 };
 
 function makeEmptyPane(rootPath: string): PaneState {
@@ -137,6 +299,8 @@ function makeEmptyPane(rootPath: string): PaneState {
     loadingPaths: [],
     viewMode: "tree",
     error: null,
+    history: [rootPath],
+    historyIndex: 0,
   };
 }
 
@@ -161,6 +325,7 @@ const DEFAULT_PLATFORM: PlatformCapabilities = {
   supports_system_open: true,
   supports_smb: true,
   supports_rclone: true,
+  supports_dev_cleanup: true,
 };
 
 export const useXplorarStore = create<XplorarStore>((set, get) => ({
@@ -178,6 +343,23 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   jobs: {},
   clipboard: null,
   toasts: [],
+  diskMapTabs: [],
+  activeDiskMapId: null,
+  gitTabs: [],
+  activeGitTabId: null,
+  rootUnlocked: false,
+  rootPromptOpen: false,
+  rootPromptReason: null,
+  rootPromptError: null,
+  rootUnlocking: false,
+  rootPendingRetry: null,
+  archivePasswordPrompt: null,
+  archivePasswordChangeTarget: null,
+  archiveExtractPicker: null,
+  archiveViewerTabs: [],
+  activeArchiveTabId: null,
+  archiveQueue: [],
+  archiveQueueRunning: false,
 
   init: async () => {
     if (get().initialized) return;
@@ -208,6 +390,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
           ...cfg,
           theme: normalizedTheme,
           dual_pane: isNarrowMobile ? false : (cfg.dual_pane ?? true),
+          root_mode: false,
         },
         drives,
         panes: {
@@ -243,22 +426,78 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     })),
 
   navigateRoot: async (pane, path) => {
+    set((s) => {
+      const cur = s.panes[pane];
+      const baseHistory = cur.history.slice(0, cur.historyIndex + 1);
+      const nextHistory =
+        baseHistory[baseHistory.length - 1] === path ? baseHistory : [...baseHistory, path];
+      return {
+        activePane: pane,
+        panes: {
+          ...s.panes,
+          [pane]: {
+            ...cur,
+            rootPath: path,
+            expandedPaths: [path],
+            selectedPaths: [],
+            focusedPath: path,
+            viewMode: "tree",
+            error: null,
+            history: nextHistory,
+            historyIndex: nextHistory.length - 1,
+          },
+        },
+      };
+    });
+    await get().loadDirectory(pane, path);
+  },
+
+  navigateBack: async (pane) => {
+    const cur = get().panes[pane];
+    if (cur.historyIndex <= 0) return;
+    const nextIdx = cur.historyIndex - 1;
+    const targetPath = cur.history[nextIdx];
     set((s) => ({
       activePane: pane,
       panes: {
         ...s.panes,
         [pane]: {
           ...s.panes[pane],
-          rootPath: path,
-          expandedPaths: [path],
+          rootPath: targetPath,
+          expandedPaths: [targetPath],
           selectedPaths: [],
-          focusedPath: path,
+          focusedPath: targetPath,
           viewMode: "tree",
           error: null,
+          historyIndex: nextIdx,
         },
       },
     }));
-    await get().loadDirectory(pane, path);
+    await get().loadDirectory(pane, targetPath);
+  },
+
+  navigateForward: async (pane) => {
+    const cur = get().panes[pane];
+    if (cur.historyIndex >= cur.history.length - 1) return;
+    const nextIdx = cur.historyIndex + 1;
+    const targetPath = cur.history[nextIdx];
+    set((s) => ({
+      activePane: pane,
+      panes: {
+        ...s.panes,
+        [pane]: {
+          ...s.panes[pane],
+          rootPath: targetPath,
+          expandedPaths: [targetPath],
+          selectedPaths: [],
+          focusedPath: targetPath,
+          viewMode: "tree",
+          error: null,
+          historyIndex: nextIdx,
+        },
+      },
+    }));
+    await get().loadDirectory(pane, targetPath);
   },
 
   loadDirectory: async (pane, path) => {
@@ -637,6 +876,17 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       await get().refreshBothPanes();
       get().pushToast("success", `Created folder "${name}"`);
     } catch (err) {
+      if (get().platform.supports_root && isPermissionDeniedError(err)) {
+        get().openRootPrompt(
+          `Root permission is required to create "${target}". Enter your password once for this session.`,
+          async () => {
+            await ipc.createDir(`file://${target}`, true);
+            await get().refreshBothPanes();
+            get().pushToast("success", `Created folder "${name}"`);
+          },
+        );
+        return;
+      }
       get().pushToast("error", String(err));
     }
   },
@@ -668,6 +918,17 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       await get().refreshBothPanes();
       get().pushToast("success", `Renamed to "${newName}"`);
     } catch (err) {
+      if (get().platform.supports_root && isPermissionDeniedError(err)) {
+        get().openRootPrompt(
+          `Root permission is required to rename "${oldPath}". Enter your password once for this session.`,
+          async () => {
+            await ipc.rename(`file://${oldPath}`, `file://${target}`, true);
+            await get().refreshBothPanes();
+            get().pushToast("success", `Renamed to "${newName}"`);
+          },
+        );
+        return;
+      }
       get().pushToast("error", String(err));
     }
   },
@@ -701,6 +962,22 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
           : `Moved ${targets.length} item(s) to Trash`,
       );
     } catch (err) {
+      if (get().platform.supports_root && isPermissionDeniedError(err)) {
+        get().openRootPrompt(
+          `Root permission is required to delete ${targets.length} item(s). Enter your password once for this session.`,
+          async () => {
+            await ipc.deleteItems(
+              targets.map((p) => `file://${p}`),
+              permanent,
+              true,
+            );
+            get().clearSelection(paneId);
+            await get().refreshBothPanes();
+            get().pushToast("success", `Deleted ${targets.length} item(s) with root access`);
+          },
+        );
+        return;
+      }
       get().pushToast("error", String(err));
     }
   },
@@ -711,8 +988,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       return;
     }
     if (entry.kind === "archive") {
-      const archiveRootKey = `${entry.path}!`;
-      await get().toggleExpand(get().activePane, archiveRootKey);
+      get().openArchiveViewer(entry.path);
       return;
     }
     const viewerKind = detectViewerKind(entry);
@@ -731,7 +1007,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
   },
 
-  packSelectedToZip: async (zipName, explicitSources, outputDir) => {
+  packSelectedToZip: async (archiveName, explicitSources, outputDir, options) => {
     const paneId = get().activePane;
     const pane = get().panes[paneId];
     const sources =
@@ -746,28 +1022,197 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       get().pushToast("info", "Select one or more items to compress.");
       return;
     }
-    const finalName = zipName.toLowerCase().endsWith(".zip") ? zipName : `${zipName}.zip`;
-    const outZip = joinPath(outputDir ?? pane.rootPath, finalName);
+    const cfg = get().config;
+    const opts: ArchiveCreateOptions = options ?? {
+      format: cfg.archive_default_format ?? "zip",
+      compression_level: cfg.archive_compression_level ?? "normal",
+      password: null,
+    };
+    const ext = `.${opts.format}`;
+    const finalName = archiveName.toLowerCase().endsWith(ext)
+      ? archiveName
+      : `${archiveName.replace(/\.(zip|rar)$/i, "")}${ext}`;
+    const outPath = joinPath(outputDir ?? pane.rootPath, finalName);
+    const id = `arc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const job: ArchiveQueueJob = {
+      id,
+      archiveName: finalName,
+      outputPath: outPath,
+      sources,
+      options: opts,
+      status: "queued",
+    };
+    const wasRunning = get().archiveQueueRunning;
+    set((s) => ({ archiveQueue: [...s.archiveQueue, job] }));
+    get().clearSelection(paneId);
+    get().pushToast(
+      "info",
+      wasRunning
+        ? `Queued compression: ${finalName}`
+        : `Compressing ${finalName} in background...`,
+    );
+    void get().processArchiveQueue();
+  },
+
+  processArchiveQueue: async () => {
+    if (get().archiveQueueRunning) return;
+    set({ archiveQueueRunning: true });
+
     try {
-      const count = await ipc.archiveCreateZip(sources, outZip);
-      get().clearSelection(paneId);
-      await get().refreshBothPanes();
-      get().pushToast("success", `Packed ${count} file(s) into ${finalName}`);
-    } catch (err) {
-      get().pushToast("error", `ZIP creation failed: ${String(err)}`);
+      while (true) {
+        const nextJob = get().archiveQueue.find((j) => j.status === "queued");
+        if (!nextJob) break;
+
+        set((s) => ({
+          archiveQueue: s.archiveQueue.map((j) =>
+            j.id === nextJob.id ? { ...j, status: "running" } : j,
+          ),
+        }));
+
+        try {
+          const count = await ipc.archiveCreate(
+            nextJob.sources,
+            nextJob.outputPath,
+            nextJob.options,
+          );
+          set((s) => ({
+            archiveQueue: s.archiveQueue.map((j) =>
+              j.id === nextJob.id ? { ...j, status: "completed", fileCount: count } : j,
+            ),
+          }));
+          await get().refreshBothPanes();
+          const encTag = nextJob.options.password ? " (encrypted)" : "";
+          get().pushToast(
+            "success",
+            `Compression done: ${nextJob.archiveName} (${count} item(s))${encTag}`,
+          );
+        } catch (err) {
+          const msg = String(err);
+          set((s) => ({
+            archiveQueue: s.archiveQueue.map((j) =>
+              j.id === nextJob.id ? { ...j, status: "failed", error: msg } : j,
+            ),
+          }));
+          get().pushToast("error", `Compression failed (${nextJob.archiveName}): ${msg}`);
+        }
+      }
+    } finally {
+      set({ archiveQueueRunning: false });
     }
   },
 
-  extractArchiveToOtherPane: async (archivePath, internalPrefix = null) => {
+  dismissArchiveJob: (id) =>
+    set((s) => ({
+      archiveQueue: s.archiveQueue.filter((j) => j.id !== id || j.status === "running"),
+    })),
+
+  extractArchiveToOtherPane: async (archivePath, internalPrefix = null, password = null) => {
     const dstPaneId: PaneId = get().activePane === "left" ? "right" : "left";
-    const destDir = get().panes[dstPaneId].rootPath;
+    const baseDest = get().panes[dstPaneId].rootPath;
+    let destDir = baseDest;
+    if (get().config.archive_extract_subfolder) {
+      const archiveBase = pathBaseName(archivePath).replace(
+        /\.(tar\.gz|tgz|tar|zip|7z|rar|apk|jar|epub)$/i,
+        "",
+      );
+      if (archiveBase) {
+        destDir = joinPath(baseDest, archiveBase);
+      }
+    }
+    await get().extractArchiveToDir(archivePath, internalPrefix, destDir, password);
+  },
+
+  extractArchiveToDir: async (archivePath, internalPrefix, destDir, password = null) => {
     try {
-      const count = await ipc.archiveExtract(archivePath, internalPrefix, destDir);
+      const count = await ipc.archiveExtract(archivePath, internalPrefix, destDir, password);
+      set({ archivePasswordPrompt: null });
       await get().refreshBothPanes();
       get().pushToast("success", `Extracted ${count} item(s) → ${destDir}`);
     } catch (err) {
-      get().pushToast("error", `Extract failed: ${String(err)}`);
+      const msg = String(err);
+      if (msg.includes("PASSWORD_REQUIRED:")) {
+        set({
+          archivePasswordPrompt: {
+            archivePath,
+            internalPrefix,
+            destDir,
+            error: password ? "Incorrect password. Please try again." : null,
+          },
+        });
+        return;
+      }
+      set({ archivePasswordPrompt: null });
+      get().pushToast("error", `Extract failed: ${msg}`);
     }
+  },
+
+  closeArchivePasswordPrompt: () => set({ archivePasswordPrompt: null }),
+
+  openChangeArchivePassword: (archivePath) =>
+    set({ archivePasswordChangeTarget: archivePath }),
+
+  closeChangeArchivePassword: () =>
+    set({ archivePasswordChangeTarget: null }),
+
+  openArchiveExtractPicker: (archivePath, internalPrefix) =>
+    set({ archiveExtractPicker: { archivePath, internalPrefix } }),
+
+  closeArchiveExtractPicker: () => set({ archiveExtractPicker: null }),
+
+  openArchiveViewer: (archivePath) =>
+    set((s) => {
+      const existing = s.archiveViewerTabs.find((t) => t.archivePath === archivePath);
+      if (existing) {
+        return { activeArchiveTabId: existing.id };
+      }
+      const id = `arcv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      return {
+        archiveViewerTabs: [...s.archiveViewerTabs, { id, archivePath }],
+        activeArchiveTabId: id,
+      };
+    }),
+
+  selectArchiveTab: (id) =>
+    set((s) => ({
+      activeArchiveTabId: s.archiveViewerTabs.some((t) => t.id === id)
+        ? id
+        : s.activeArchiveTabId,
+    })),
+
+  minimizeArchiveViewer: () => set({ activeArchiveTabId: null }),
+
+  closeArchiveTab: (id) =>
+    set((s) => {
+      const next = s.archiveViewerTabs.filter((t) => t.id !== id);
+      const nextActive =
+        s.activeArchiveTabId === id
+          ? (next[next.length - 1]?.id ?? null)
+          : s.activeArchiveTabId;
+      return { archiveViewerTabs: next, activeArchiveTabId: nextActive };
+    }),
+
+  changeArchivePassword: async (archivePath, oldPassword, newPassword) => {
+    try {
+      const count = await ipc.archiveChangePassword(archivePath, oldPassword, newPassword);
+      set({ archivePasswordChangeTarget: null });
+      await get().refreshBothPanes();
+      get().pushToast(
+        "success",
+        newPassword
+          ? `Updated password on ${pathBaseName(archivePath)} (${count} item(s))`
+          : `Removed password from ${pathBaseName(archivePath)} (${count} item(s))`,
+      );
+      return true;
+    } catch (err) {
+      get().pushToast("error", `Password update failed: ${String(err)}`);
+      return false;
+    }
+  },
+
+  updateArchiveConfig: async (patch) => {
+    const nextCfg = { ...get().config, ...patch };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   },
 
   toggleShowHidden: async () => {
@@ -778,20 +1223,132 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   },
 
   toggleRootMode: async () => {
-    const nextCfg = { ...get().config, root_mode: !get().config.root_mode };
-    set({ config: nextCfg });
-    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
-    get().pushToast(
-      "info",
-      nextCfg.root_mode
-        ? "Root mode enabled (elevated operations will prompt via pkexec)"
-        : "Root mode disabled",
+    if (get().config.root_mode) {
+      await get().lockRoot();
+      return;
+    }
+    if (!get().platform.supports_root) {
+      get().pushToast("error", "Root mode is only available on Linux desktop.");
+      return;
+    }
+    get().openRootPrompt(
+      "Enter your sudo password once for this app session. It will be cleared when Root Mode is turned off or the app closes.",
     );
+  },
+
+  openRootPrompt: (reason, retry) =>
+    set({
+      rootPromptOpen: true,
+      rootPromptReason: reason ?? null,
+      rootPromptError: null,
+      rootPendingRetry: retry ?? null,
+    }),
+
+  closeRootPrompt: () =>
+    set({
+      rootPromptOpen: false,
+      rootPromptReason: null,
+      rootPromptError: null,
+      rootUnlocking: false,
+      rootPendingRetry: null,
+    }),
+
+  unlockRoot: async (password) => {
+    set({ rootUnlocking: true, rootPromptError: null });
+    try {
+      await ipc.rootUnlock(password);
+      const retry = get().rootPendingRetry;
+      set((s) => ({
+        rootUnlocked: true,
+        rootUnlocking: false,
+        rootPromptOpen: false,
+        rootPromptReason: null,
+        rootPromptError: null,
+        rootPendingRetry: null,
+        config: { ...s.config, root_mode: true },
+      }));
+      get().pushToast("success", "Root session unlocked for this app session");
+      if (retry) {
+        try {
+          await retry();
+        } catch (retryErr) {
+          get().pushToast("error", String(retryErr));
+        }
+      }
+      return true;
+    } catch (err) {
+      set({
+        rootUnlocking: false,
+        rootPromptError: String(err),
+      });
+      return false;
+    }
+  },
+
+  lockRoot: async () => {
+    if (isTauriRuntime()) {
+      try {
+        await ipc.rootLock();
+      } catch {
+        // ignore lock errors
+      }
+    }
+    set((s) => ({
+      rootUnlocked: false,
+      config: { ...s.config, root_mode: false },
+    }));
+    get().pushToast("info", "Root session locked");
   },
 
   setTheme: async (theme) => {
     applyThemeToDocument(theme);
     const nextCfg = { ...get().config, theme };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  setViewModeStyle: async (view_mode) => {
+    const nextCfg = { ...get().config, view_mode };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  setGroupBy: async (group_by) => {
+    const nextCfg = { ...get().config, group_by };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  toggleCompactView: async () => {
+    const nextCfg = { ...get().config, compact_view: !(get().config.compact_view ?? false) };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  toggleShowCheckboxes: async () => {
+    const curMode = get().config.checkbox_mode ?? "on_select";
+    const nextMode: CheckboxMode = curMode === "always" ? "on_select" : "always";
+    const nextCfg = {
+      ...get().config,
+      checkbox_mode: nextMode,
+      show_checkboxes: true,
+    };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  setCheckboxMode: async (checkbox_mode) => {
+    const nextCfg = {
+      ...get().config,
+      checkbox_mode,
+      show_checkboxes: checkbox_mode !== "never",
+    };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  toggleShowExtensions: async () => {
+    const nextCfg = { ...get().config, show_extensions: !(get().config.show_extensions ?? true) };
     set({ config: nextCfg });
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   },
@@ -878,7 +1435,12 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       Object.values(s.jobs).forEach((j) => {
         if (j.status === "running") active[j.id] = j;
       });
-      return { jobs: active };
+      return {
+        jobs: active,
+        archiveQueue: s.archiveQueue.filter(
+          (j) => j.status === "running" || j.status === "queued",
+        ),
+      };
     });
   },
 
@@ -890,4 +1452,276 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
 
   dismissToast: (id) =>
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  openDiskMap: (path) => {
+    const id = `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const tab: DiskMapTabState = {
+      id,
+      scanPath: path,
+      rootNode: null,
+      stack: [],
+      loading: false,
+      error: null,
+      scanId: 0,
+    };
+    set((s) => ({
+      diskMapTabs: [...s.diskMapTabs, tab],
+      activeDiskMapId: id,
+    }));
+  },
+
+  selectDiskMapTab: (id) =>
+    set((s) => ({
+      activeDiskMapId: s.diskMapTabs.some((t) => t.id === id) ? id : s.activeDiskMapId,
+    })),
+
+  setDiskMapPath: (id, path) =>
+    set((s) => ({
+      diskMapTabs: s.diskMapTabs.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              scanPath: path,
+              rootNode: null,
+              stack: [],
+              loading: false,
+              error: null,
+              scanId: t.scanId + 1,
+            }
+          : t,
+      ),
+    })),
+
+  runDiskMapScan: async (id, path) => {
+    const existing = get().diskMapTabs.find((t) => t.id === id);
+    if (!existing) return;
+    const nextScanId = existing.scanId + 1;
+    set((s) => ({
+      diskMapTabs: s.diskMapTabs.map((t) =>
+        t.id === id
+          ? { ...t, scanPath: path, loading: true, error: null, scanId: nextScanId }
+          : t,
+      ),
+    }));
+
+    try {
+      const tree = await ipc.diskMap(path, 4);
+      const latest = get().diskMapTabs.find((t) => t.id === id);
+      if (!latest || latest.scanId !== nextScanId) return;
+
+      set((s) => ({
+        diskMapTabs: s.diskMapTabs.map((t) =>
+          t.id === id
+            ? { ...t, scanPath: path, rootNode: tree, stack: [tree], loading: false, error: null }
+            : t,
+        ),
+      }));
+
+      if (get().activeDiskMapId !== id) {
+        get().pushToast(
+          "success",
+          `Disk scan done: ${pathBaseName(path)} (${formatBytes(tree.size)})`,
+        );
+      }
+    } catch (err) {
+      const latest = get().diskMapTabs.find((t) => t.id === id);
+      if (!latest || latest.scanId !== nextScanId) return;
+
+      const message = String(err);
+      set((s) => ({
+        diskMapTabs: s.diskMapTabs.map((t) =>
+          t.id === id ? { ...t, loading: false, error: message } : t,
+        ),
+      }));
+
+      if (get().activeDiskMapId !== id) {
+        get().pushToast("error", `Disk scan failed (${pathBaseName(path)}): ${message}`);
+      }
+    }
+  },
+
+  minimizeDiskMap: () => set({ activeDiskMapId: null }),
+
+  closeDiskMapTab: (id) =>
+    set((s) => {
+      const next = s.diskMapTabs.filter((t) => t.id !== id);
+      const nextActive =
+        s.activeDiskMapId === id
+          ? (next[next.length - 1]?.id ?? null)
+          : s.activeDiskMapId;
+      return { diskMapTabs: next, activeDiskMapId: nextActive };
+    }),
+
+  setDiskMapStack: (id, stack) =>
+    set((s) => ({
+      diskMapTabs: s.diskMapTabs.map((t) => (t.id === id ? { ...t, stack } : t)),
+    })),
+
+  openNewGitTab: (initialPath) => {
+    const id = `git-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const tab: GitTabState = {
+      id,
+      targetPath: initialPath,
+      pathInput: initialPath,
+      summary: null,
+      selectedCommit: null,
+      diffText: "",
+      viewMode: "preview",
+      loadingRepo: false,
+      loadingDiff: false,
+      switchingBranch: false,
+      error: null,
+      repoReqId: 0,
+      diffReqId: 0,
+    };
+    set((s) => ({
+      gitTabs: [...s.gitTabs, tab],
+      activeGitTabId: id,
+    }));
+    void get().inspectGitTab(id, initialPath);
+  },
+
+  selectGitTab: (id) =>
+    set((s) => ({
+      activeGitTabId: s.gitTabs.some((t) => t.id === id) ? id : s.activeGitTabId,
+    })),
+
+  minimizeGitModal: () => set({ activeGitTabId: null }),
+
+  closeGitTab: (id) =>
+    set((s) => {
+      const nextTabs = s.gitTabs.filter((t) => t.id !== id);
+      const nextActive =
+        s.activeGitTabId === id
+          ? (nextTabs[nextTabs.length - 1]?.id ?? null)
+          : s.activeGitTabId;
+      return { gitTabs: nextTabs, activeGitTabId: nextActive };
+    }),
+
+  setGitTabPathInput: (id, value) =>
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) => (t.id === id ? { ...t, pathInput: value } : t)),
+    })),
+
+  inspectGitTab: async (id, path) => {
+    const existing = get().gitTabs.find((t) => t.id === id);
+    if (!existing) return;
+    const reqId = existing.repoReqId + 1;
+
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              targetPath: path,
+              pathInput: path,
+              summary: null,
+              selectedCommit: null,
+              diffText: "",
+              loadingRepo: true,
+              loadingDiff: false,
+              error: null,
+              repoReqId: reqId,
+              diffReqId: t.diffReqId + 1,
+            }
+          : t,
+      ),
+    }));
+
+    try {
+      const res = await ipc.gitInspect(path);
+      const latest = get().gitTabs.find((t) => t.id === id);
+      if (!latest || latest.repoReqId !== reqId) return;
+
+      const firstCommit = res.commits[0]?.hash ?? null;
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) =>
+          t.id === id
+            ? {
+                ...t,
+                summary: res,
+                pathInput: res.repo_root,
+                selectedCommit: firstCommit,
+                loadingRepo: false,
+                error: null,
+              }
+            : t,
+        ),
+      }));
+
+      if (firstCommit) {
+        await get().selectGitTabCommit(id, firstCommit);
+      }
+    } catch (err) {
+      const latest = get().gitTabs.find((t) => t.id === id);
+      if (!latest || latest.repoReqId !== reqId) return;
+
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) =>
+          t.id === id ? { ...t, loadingRepo: false, error: String(err) } : t,
+        ),
+      }));
+    }
+  },
+
+  selectGitTabCommit: async (id, commitHash) => {
+    const existing = get().gitTabs.find((t) => t.id === id);
+    if (!existing || !existing.summary) return;
+    const reqId = existing.diffReqId + 1;
+    const repoRoot = existing.summary.repo_root;
+
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) =>
+        t.id === id
+          ? { ...t, selectedCommit: commitHash, loadingDiff: true, diffReqId: reqId }
+          : t,
+      ),
+    }));
+
+    try {
+      const text = await ipc.gitCommitDiff(repoRoot, commitHash);
+      const latest = get().gitTabs.find((t) => t.id === id);
+      if (!latest || latest.diffReqId !== reqId) return;
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) =>
+          t.id === id ? { ...t, diffText: text, loadingDiff: false } : t,
+        ),
+      }));
+    } catch (err) {
+      const latest = get().gitTabs.find((t) => t.id === id);
+      if (!latest || latest.diffReqId !== reqId) return;
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) =>
+          t.id === id ? { ...t, diffText: String(err), loadingDiff: false } : t,
+        ),
+      }));
+    }
+  },
+
+  checkoutGitTabBranch: async (id, branch) => {
+    const existing = get().gitTabs.find((t) => t.id === id);
+    if (!existing || !existing.summary || existing.summary.branch === branch) return;
+    const repoRoot = existing.summary.repo_root;
+
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) => (t.id === id ? { ...t, switchingBranch: true } : t)),
+    }));
+
+    try {
+      await ipc.gitCheckoutBranch(repoRoot, branch);
+      get().pushToast("success", `Switched branch to ${branch}`);
+      await get().inspectGitTab(id, repoRoot);
+    } catch (err) {
+      get().pushToast("error", `Failed to switch branch: ${String(err)}`);
+    } finally {
+      set((s) => ({
+        gitTabs: s.gitTabs.map((t) => (t.id === id ? { ...t, switchingBranch: false } : t)),
+      }));
+    }
+  },
+
+  setGitTabViewMode: (id, mode) =>
+    set((s) => ({
+      gitTabs: s.gitTabs.map((t) => (t.id === id ? { ...t, viewMode: mode } : t)),
+    })),
 }));

@@ -49,3 +49,44 @@ export function joinPath(base: string, name: string): string {
   }
   return `${base.replace(/\/+$/, "")}/${name}`;
 }
+
+export function pathBaseName(path: string): string {
+  if (!path || path === "/") return "/";
+  const trimmed = path.replace(/[\\/]+$/, "");
+  if (!trimmed) return "/";
+  if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}\\`;
+  const idx = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  return idx >= 0 ? trimmed.slice(idx + 1) : trimmed;
+}
+
+export interface PathBreadcrumb {
+  label: string;
+  path: string;
+}
+
+export function splitPathBreadcrumbs(path: string): PathBreadcrumb[] {
+  if (!path || path === "/") return [{ label: "/", path: "/" }];
+
+  if (isWindowsDrivePath(path)) {
+    const sep = path.includes("\\") || !path.includes("/") ? "\\" : "/";
+    const driveRoot = `${path.slice(0, 2)}${sep}`;
+    const rest = path.slice(2).replace(/^[\\/]+|[\\/]+$/g, "");
+    const crumbs: PathBreadcrumb[] = [{ label: driveRoot, path: driveRoot }];
+    if (!rest) return crumbs;
+    let acc = driveRoot;
+    for (const part of rest.split(/[\\/]+/).filter(Boolean)) {
+      acc = acc.endsWith(sep) ? `${acc}${part}` : `${acc}${sep}${part}`;
+      crumbs.push({ label: part, path: acc });
+    }
+    return crumbs;
+  }
+
+  const parts = path.split("/").filter(Boolean);
+  const crumbs: PathBreadcrumb[] = [{ label: "/", path: "/" }];
+  let acc = "";
+  for (const part of parts) {
+    acc = `${acc}/${part}`;
+    crumbs.push({ label: part, path: acc });
+  }
+  return crumbs;
+}

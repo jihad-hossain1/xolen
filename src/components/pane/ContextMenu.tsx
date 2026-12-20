@@ -25,6 +25,7 @@ import {
   MoveRight,
   Pencil,
   Play,
+  KeyRound,
   Replace,
   Scissors,
   Share2,
@@ -33,7 +34,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
-import { parentPath } from "../../lib/format";
+import { joinPath, parentPath, pathBaseName } from "../../lib/format";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import { useViewerStore } from "../../store/useViewerStore";
 import type { DesktopAppMatch, PaneId, VfsEntry } from "../../types/vfs";
@@ -96,6 +97,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const hideFolder = useXplorarStore((s) => s.hideFolder);
   const unhidePath = useXplorarStore((s) => s.unhidePath);
   const extractArchiveToOtherPane = useXplorarStore((s) => s.extractArchiveToOtherPane);
+  const extractArchiveToDir = useXplorarStore((s) => s.extractArchiveToDir);
+  const openArchiveExtractPicker = useXplorarStore((s) => s.openArchiveExtractPicker);
+  const openChangeArchivePassword = useXplorarStore((s) => s.openChangeArchivePassword);
   const loadDirectory = useXplorarStore((s) => s.loadDirectory);
   const pushToast = useXplorarStore((s) => s.pushToast);
 
@@ -558,29 +562,88 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             className={itemBtn}
           >
             <Archive className="h-3.5 w-3.5 shrink-0 text-purple-400" />
-            <span>Create ZIP</span>
+            <span>Compress</span>
           </button>
         </>
       )}
 
-      {(entry.kind === "archive" || isInArchive) && (
-        <button
-          type="button"
-          onClick={() => {
-            if (isInArchive) {
-              const [archPath, inner] = entry.path.split("!");
-              void extractArchiveToOtherPane(archPath, inner || null);
-            } else {
-              void extractArchiveToOtherPane(entry.path, null);
-            }
-            onClose();
-          }}
-          className={`${itemBtn} text-purple-300`}
-        >
-          <Archive className="h-3.5 w-3.5 shrink-0 text-purple-400" />
-          <span>Extract to Other Pane</span>
-        </button>
-      )}
+      {(entry.kind === "archive" || isInArchive) && (() => {
+        const archPath = isInArchive ? entry.path.split("!")[0] : entry.path;
+        const innerPrefix = isInArchive ? (entry.path.split("!")[1] || null) : null;
+        const baseDir = parentPath(archPath);
+        const subfolderName = pathBaseName(archPath).replace(
+          /\.(tar\.gz|tgz|tar|zip|7z|rar|apk|jar|epub)$/i,
+          "",
+        );
+        const canChangePassword = !isInArchive && /\.(zip|rar)$/i.test(archPath);
+        return (
+          <>
+            <button
+              type="button"
+              onClick={() => {
+                void extractArchiveToDir(archPath, innerPrefix, baseDir);
+                onClose();
+              }}
+              className={`${itemBtn} text-purple-300`}
+            >
+              <Archive className="h-3.5 w-3.5 shrink-0 text-purple-400" />
+              <span>Extract Here</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void extractArchiveToDir(
+                  archPath,
+                  innerPrefix,
+                  joinPath(baseDir, subfolderName || "extracted"),
+                );
+                onClose();
+              }}
+              className={`${itemBtn} text-purple-300`}
+            >
+              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-purple-400" />
+              <span>Extract to {subfolderName || "folder"}/</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                openArchiveExtractPicker(archPath, innerPrefix);
+                onClose();
+              }}
+              className={itemBtn}
+            >
+              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+              <span>Extract to...</span>
+            </button>
+            {dualPane && (
+              <button
+                type="button"
+                onClick={() => {
+                  void extractArchiveToOtherPane(archPath, innerPrefix);
+                  onClose();
+                }}
+                className={itemBtn}
+              >
+                <Archive className="h-3.5 w-3.5 shrink-0 text-purple-400" />
+                <span>Extract to Other Pane</span>
+              </button>
+            )}
+            {canChangePassword && (
+              <button
+                type="button"
+                onClick={() => {
+                  openChangeArchivePassword(archPath);
+                  onClose();
+                }}
+                className={itemBtn}
+              >
+                <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span>Change / Remove Password</span>
+              </button>
+            )}
+          </>
+        );
+      })()}
 
       {!isInArchive && (
         <>

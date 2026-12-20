@@ -124,6 +124,36 @@ export type ThemeId =
   | "dracula"
   | "solarized-light";
 
+export type ViewModeStyle =
+  | "extra_large_icons"
+  | "large_icons"
+  | "medium_icons"
+  | "small_icons"
+  | "list"
+  | "details"
+  | "tiles"
+  | "content";
+
+export type GroupByMode = "none" | "name" | "modified" | "type" | "size";
+
+export type CheckboxMode = "on_select" | "always" | "never";
+
+export type ArchiveFormatMode = "zip" | "rar";
+export type ArchiveCompressionLevel = "store" | "fast" | "normal" | "best";
+export type ArchiveEncryptionMode = "none" | "aes256";
+
+export interface ArchiveToolStatus {
+  rar_available: boolean;
+  unrar_available: boolean;
+  sevenz_available: boolean;
+}
+
+export interface ArchiveCreateOptions {
+  format: ArchiveFormatMode;
+  compression_level: ArchiveCompressionLevel;
+  password: string | null;
+}
+
 export interface AppConfig {
   favorites: FavoriteItem[];
   hidden_paths: string[];
@@ -135,6 +165,16 @@ export interface AppConfig {
   toolbar_buttons: string[];
   theme?: ThemeId;
   dual_pane?: boolean;
+  view_mode?: ViewModeStyle;
+  group_by?: GroupByMode;
+  compact_view?: boolean;
+  show_checkboxes?: boolean;
+  show_extensions?: boolean;
+  checkbox_mode?: CheckboxMode;
+  archive_default_format?: ArchiveFormatMode;
+  archive_compression_level?: ArchiveCompressionLevel;
+  archive_default_encryption?: ArchiveEncryptionMode;
+  archive_extract_subfolder?: boolean;
 }
 
 export type PaneId = "left" | "right";
@@ -288,6 +328,40 @@ export interface PlatformCapabilities {
   supports_system_open: boolean;
   supports_smb: boolean;
   supports_rclone: boolean;
+  supports_dev_cleanup: boolean;
+}
+
+export type CleanupCategory =
+  | "node"
+  | "rust"
+  | "android"
+  | "python"
+  | "other_dev"
+  | "cache";
+
+export interface CleanupItem {
+  path: string;
+  name: string;
+  category: CleanupCategory;
+  size: number;
+  safety: "safe" | "reinstallable" | string;
+  reason: string;
+}
+
+export interface ContainerImageInfo {
+  runtime: "docker" | "podman" | string;
+  id: string;
+  repository: string;
+  tag: string;
+  size_display: string;
+  size_bytes: number;
+  created_since: string;
+}
+
+export interface ContainerScanResult {
+  docker_available: boolean;
+  podman_available: boolean;
+  images: ContainerImageInfo[];
 }
 
 

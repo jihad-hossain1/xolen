@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, joinPath, parentPath } from "./format";
+import { formatBytes, joinPath, parentPath, pathBaseName, splitPathBreadcrumbs } from "./format";
 
 describe("format utilities", () => {
   it("formats byte sizes cleanly", () => {
@@ -25,5 +25,29 @@ describe("format utilities", () => {
     expect(joinPath("C:\\", "Users")).toBe("C:\\Users");
     expect(joinPath("C:\\Users\\", "notes.md")).toBe("C:\\Users\\notes.md");
     expect(joinPath("C:/Users", "notes.md")).toBe("C:/Users/notes.md");
+  });
+
+  it("extracts base names for POSIX and Windows paths", () => {
+    expect(pathBaseName("/home/user/docs")).toBe("docs");
+    expect(pathBaseName("/home/user/docs/")).toBe("docs");
+    expect(pathBaseName("/")).toBe("/");
+    expect(pathBaseName("C:\\Users\\alice")).toBe("alice");
+    expect(pathBaseName("C:\\")).toBe("C:\\");
+  });
+
+  it("splits POSIX and Windows paths into clickable breadcrumbs", () => {
+    expect(splitPathBreadcrumbs("/home/jihad/Desktop")).toEqual([
+      { label: "/", path: "/" },
+      { label: "home", path: "/home" },
+      { label: "jihad", path: "/home/jihad" },
+      { label: "Desktop", path: "/home/jihad/Desktop" },
+    ]);
+    expect(splitPathBreadcrumbs("/")).toEqual([{ label: "/", path: "/" }]);
+    expect(splitPathBreadcrumbs("C:\\Users\\alice\\Desktop")).toEqual([
+      { label: "C:\\", path: "C:\\" },
+      { label: "Users", path: "C:\\Users" },
+      { label: "alice", path: "C:\\Users\\alice" },
+      { label: "Desktop", path: "C:\\Users\\alice\\Desktop" },
+    ]);
   });
 });

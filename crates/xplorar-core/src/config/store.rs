@@ -20,6 +20,30 @@ fn default_true() -> bool {
     true
 }
 
+fn default_view_mode() -> String {
+    "details".to_string()
+}
+
+fn default_group_by() -> String {
+    "none".to_string()
+}
+
+fn default_checkbox_mode() -> String {
+    "on_select".to_string()
+}
+
+fn default_archive_format() -> String {
+    "zip".to_string()
+}
+
+fn default_archive_compression() -> String {
+    "normal".to_string()
+}
+
+fn default_archive_encryption() -> String {
+    "none".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub favorites: Vec<FavoriteItem>,
@@ -34,6 +58,26 @@ pub struct AppConfig {
     pub theme: String,
     #[serde(default = "default_true")]
     pub dual_pane: bool,
+    #[serde(default = "default_view_mode")]
+    pub view_mode: String,
+    #[serde(default = "default_group_by")]
+    pub group_by: String,
+    #[serde(default)]
+    pub compact_view: bool,
+    #[serde(default = "default_true")]
+    pub show_checkboxes: bool,
+    #[serde(default = "default_true")]
+    pub show_extensions: bool,
+    #[serde(default = "default_checkbox_mode")]
+    pub checkbox_mode: String,
+    #[serde(default = "default_archive_format")]
+    pub archive_default_format: String,
+    #[serde(default = "default_archive_compression")]
+    pub archive_compression_level: String,
+    #[serde(default = "default_archive_encryption")]
+    pub archive_default_encryption: String,
+    #[serde(default)]
+    pub archive_extract_subfolder: bool,
 }
 
 impl Default for AppConfig {
@@ -86,6 +130,16 @@ impl Default for AppConfig {
             ],
             theme: default_theme(),
             dual_pane: true,
+            view_mode: default_view_mode(),
+            group_by: default_group_by(),
+            compact_view: false,
+            show_checkboxes: true,
+            show_extensions: true,
+            checkbox_mode: default_checkbox_mode(),
+            archive_default_format: default_archive_format(),
+            archive_compression_level: default_archive_compression(),
+            archive_default_encryption: default_archive_encryption(),
+            archive_extract_subfolder: false,
         }
     }
 }

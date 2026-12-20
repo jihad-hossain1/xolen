@@ -2,9 +2,13 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppConfig,
+  ArchiveCreateOptions,
+  ArchiveToolStatus,
   BatchRenamePreviewItem,
   BatchRenameRule,
+  CleanupItem,
   ConflictStrategy,
+  ContainerScanResult,
   DesktopAppMatch,
   DiskNode,
   DlnaDevice,
@@ -39,6 +43,12 @@ export function isTauriRuntime(): boolean {
 export const ipc = {
   getPlatformCapabilities: () =>
     invoke<PlatformCapabilities>("get_platform_capabilities"),
+
+  rootStatus: () => invoke<boolean>("root_status"),
+
+  rootUnlock: (password: string) => invoke<void>("root_unlock", { password }),
+
+  rootLock: () => invoke<void>("root_lock"),
 
   getHomeDir: () => invoke<string>("get_home_dir"),
 
@@ -123,11 +133,25 @@ export const ipc = {
   assetUrl: (localPath: string) =>
     isTauriRuntime() ? convertFileSrc(localPath) : localPath,
 
-  archiveCreateZip: (sources: string[], outputZip: string) =>
-    invoke<number>("archive_create_zip", { sources, outputZip }),
+  archiveToolStatus: () => invoke<ArchiveToolStatus>("archive_tool_status"),
 
-  archiveExtract: (archivePath: string, internalPrefix: string | null, destDir: string) =>
-    invoke<number>("archive_extract", { archivePath, internalPrefix, destDir }),
+  archiveCreate: (sources: string[], outputPath: string, options: ArchiveCreateOptions) =>
+    invoke<number>("archive_create", { sources, outputPath, options }),
+
+  archiveExtract: (
+    archivePath: string,
+    internalPrefix: string | null,
+    destDir: string,
+    password: string | null = null,
+  ) =>
+    invoke<number>("archive_extract", { archivePath, internalPrefix, destDir, password }),
+
+  archiveChangePassword: (
+    archivePath: string,
+    oldPassword: string | null,
+    newPassword: string | null,
+  ) =>
+    invoke<number>("archive_change_password", { archivePath, oldPassword, newPassword }),
 
   archiveDeleteZipEntries: (archivePath: string, internalPaths: string[]) =>
     invoke<number>("archive_delete_zip_entries", { archivePath, internalPaths }),
@@ -159,6 +183,18 @@ export const ipc = {
   // --- Phase 3: Disk Map, Vault, App Manager, Git ---
   diskMap: (rootPath: string, maxDepth = 4) =>
     invoke<DiskNode>("tool_disk_map", { rootPath, maxDepth }),
+
+  cleanupScan: (rootPath: string) =>
+    invoke<CleanupItem[]>("cleanup_scan", { rootPath }),
+
+  containerListImages: () =>
+    invoke<ContainerScanResult>("container_list_images"),
+
+  containerRemoveImage: (runtime: string, imageId: string) =>
+    invoke<string>("container_remove_image", { runtime, imageId }),
+
+  containerPruneImages: (runtime: string) =>
+    invoke<string>("container_prune_images", { runtime }),
 
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
 
@@ -196,6 +232,9 @@ export const ipc = {
 
   gitCommitDiff: (repoRoot: string, commitHash: string) =>
     invoke<string>("git_commit_diff_cmd", { repoRoot, commitHash }),
+
+  gitCheckoutBranch: (repoRoot: string, branch: string) =>
+    invoke<void>("git_checkout_branch_cmd", { repoRoot, branch }),
 
   // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH ---
   lanServerStatus: () => invoke<LanServerStatus>("lan_server_status"),

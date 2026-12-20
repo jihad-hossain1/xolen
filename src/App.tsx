@@ -9,6 +9,11 @@ import { BatchRenameDialog } from "./components/dialogs/BatchRenameDialog";
 import { SearchDialog } from "./components/dialogs/SearchDialog";
 import { PropertiesDialog } from "./components/dialogs/PropertiesDialog";
 import { SettingsDialog } from "./components/dialogs/SettingsDialog";
+import { RootPasswordDialog } from "./components/dialogs/RootPasswordDialog";
+import { ArchiveCompressDialog } from "./components/dialogs/ArchiveCompressDialog";
+import { ArchivePasswordChangeDialog } from "./components/dialogs/ArchivePasswordChangeDialog";
+import { ArchiveExtractorModal } from "./components/tools/ArchiveExtractorModal";
+import { FolderPickerDialog } from "./components/dialogs/FolderPickerDialog";
 import { ViewerModal } from "./components/viewers/ViewerModal";
 import { AudioMiniPlayer } from "./components/viewers/AudioMiniPlayer";
 import { DiskMapView } from "./components/tools/DiskMapView";
@@ -19,6 +24,7 @@ import { NetworkManagerView } from "./components/tools/NetworkManagerView";
 import { SshTerminalView } from "./components/tools/SshTerminalView";
 import { WebServerPanel } from "./components/tools/WebServerPanel";
 import { applyThemeToDocument, normalizeThemeId, subscribeSystemTheme } from "./lib/themes";
+import { parentPath } from "./lib/format";
 import { useXplorarStore } from "./store/useXplorarStore";
 import type { VfsEntry } from "./types/vfs";
 
@@ -49,13 +55,21 @@ export const App: React.FC = () => {
   const copyToClipboard = useXplorarStore((s) => s.copyToClipboard);
   const pasteFromClipboard = useXplorarStore((s) => s.pasteFromClipboard);
   const pushToast = useXplorarStore((s) => s.pushToast);
+  const diskMapOpen = useXplorarStore((s) => s.activeDiskMapId !== null);
+  const openDiskMap = useXplorarStore((s) => s.openDiskMap);
+  const activeGitTabId = useXplorarStore((s) => s.activeGitTabId);
+  const openNewGitTab = useXplorarStore((s) => s.openNewGitTab);
+  const archivePasswordPrompt = useXplorarStore((s) => s.archivePasswordPrompt);
+  const extractArchiveToDir = useXplorarStore((s) => s.extractArchiveToDir);
+  const closeArchivePasswordPrompt = useXplorarStore((s) => s.closeArchivePasswordPrompt);
+  const archiveExtractPicker = useXplorarStore((s) => s.archiveExtractPicker);
+  const closeArchiveExtractPicker = useXplorarStore((s) => s.closeArchiveExtractPicker);
 
   const [prompt, setPrompt] = useState<PromptState>(null);
+  const [extractPwInput, setExtractPwInput] = useState("");
   const [showSearch, setShowSearch] = useState(false);
-  const [diskMapPath, setDiskMapPath] = useState<string | null>(null);
   const [showVault, setShowVault] = useState(false);
   const [showApps, setShowApps] = useState(false);
-  const [showGit, setShowGit] = useState(false);
   const [showNetwork, setShowNetwork] = useState(false);
   const [showSsh, setShowSsh] = useState(false);
   const [lanSharePath, setLanSharePath] = useState<string | null>(null);
@@ -150,10 +164,28 @@ export const App: React.FC = () => {
     <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       <TopBar
         onOpenSearch={() => setShowSearch(true)}
-        onOpenDiskMap={() => setDiskMapPath(panes[activePane].rootPath)}
+        onOpenDiskMap={() => openDiskMap(panes[activePane].rootPath)}
         onOpenVault={() => setShowVault(true)}
         onOpenApps={() => setShowApps(true)}
-        onOpenGit={() => setShowGit(true)}
+        onOpenGit={() => {
+          const pane = panes[activePane];
+          const focused = pane.focusedPath;
+          let target = pane.rootPath;
+          if (focused && focused !== pane.rootPath) {
+            for (const entries of Object.values(pane.childrenMap)) {
+              const found = entries.find((e) => e.path === focused);
+              if (found) {
+                target = found.uri.startsWith("archive://")
+                  ? pane.rootPath
+                  : found.kind === "directory"
+                    ? found.path
+                    : parentPath(found.path);
+                break;
+              }
+            }
+          }
+          openNewGitTab(target);
+        }}
         onOpenNetwork={() => setShowNetwork(true)}
         onOpenSsh={() => setShowSsh(true)}
         onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
@@ -166,7 +198,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId="left"
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onOpenDiskMap={(p) => openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
@@ -191,7 +223,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId="right"
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onOpenDiskMap={(p) => openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
@@ -209,7 +241,7 @@ export const App: React.FC = () => {
             <TreePane
               paneId={activePane}
               onOpenProperties={setPropertiesEntry}
-              onOpenDiskMap={(p) => setDiskMapPath(p)}
+              onOpenDiskMap={(p) => openDiskMap(p)}
               onShareLan={(p) => setLanSharePath(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
@@ -267,13 +299,9 @@ export const App: React.FC = () => {
       )}
 
       {prompt?.kind === "create_zip" && (
-        <PromptDialog
-          title="Compress to ZIP"
-          label="Archive filename"
-          initialValue="archive.zip"
-          confirmLabel="Compress"
-          onConfirm={(name) =>
-            void packSelectedToZip(name, prompt.sources, prompt.outputDir)
+        <ArchiveCompressDialog
+          onConfirm={(name, options) =>
+            void packSelectedToZip(name, prompt.sources, prompt.outputDir, options)
           }
           onClose={() => setPrompt(null)}
         />
@@ -306,23 +334,13 @@ export const App: React.FC = () => {
         />
       )}
 
-      {diskMapPath && (
-        <DiskMapView
-          initialPath={diskMapPath}
-          onClose={() => setDiskMapPath(null)}
-        />
-      )}
+      {diskMapOpen && <DiskMapView />}
 
       {showVault && <VaultView onClose={() => setShowVault(false)} />}
 
       {showApps && <AppManagerView onClose={() => setShowApps(false)} />}
 
-      {showGit && (
-        <GitExplorerView
-          initialPath={panes[activePane].rootPath}
-          onClose={() => setShowGit(false)}
-        />
-      )}
+      {activeGitTabId !== null && <GitExplorerView />}
 
       {showNetwork && <NetworkManagerView onClose={() => setShowNetwork(false)} />}
 
@@ -336,6 +354,94 @@ export const App: React.FC = () => {
       )}
 
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+
+      <RootPasswordDialog />
+      <ArchiveExtractorModal />
+      <ArchivePasswordChangeDialog />
+
+      {archiveExtractPicker && (
+        <FolderPickerDialog
+          title="Extract Archive To..."
+          initialPath={parentPath(archiveExtractPicker.archivePath)}
+          onSelect={(destDir) => {
+            void extractArchiveToDir(
+              archiveExtractPicker.archivePath,
+              archiveExtractPicker.internalPrefix,
+              destDir,
+            );
+          }}
+          onClose={closeArchiveExtractPicker}
+        />
+      )}
+
+      {archivePasswordPrompt && (
+        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!extractPwInput) return;
+              const pw = extractPwInput;
+              setExtractPwInput("");
+              void extractArchiveToDir(
+                archivePasswordPrompt.archivePath,
+                archivePasswordPrompt.internalPrefix,
+                archivePasswordPrompt.destDir,
+                pw,
+              );
+            }}
+            className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5 text-sm font-semibold text-zinc-100">
+              <span>Archive Password Required</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setExtractPwInput("");
+                  closeArchivePasswordPrompt();
+                }}
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="space-y-2.5 p-4 text-xs">
+              <p className="truncate font-mono text-zinc-400" title={archivePasswordPrompt.archivePath}>
+                {archivePasswordPrompt.archivePath}
+              </p>
+              <input
+                type="password"
+                autoFocus
+                value={extractPwInput}
+                onChange={(e) => setExtractPwInput(e.target.value)}
+                placeholder="Enter archive password"
+                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 focus:border-amber-500 focus:outline-none"
+              />
+              {archivePasswordPrompt.error && (
+                <p className="text-[11px] text-rose-300">{archivePasswordPrompt.error}</p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-zinc-800 px-4 py-2.5 text-xs">
+              <button
+                type="button"
+                onClick={() => {
+                  setExtractPwInput("");
+                  closeArchivePasswordPrompt();
+                }}
+                className="rounded border border-zinc-700 px-3 py-1.5 text-zinc-200 hover:bg-zinc-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!extractPwInput}
+                className="rounded bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                Extract
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Toasts */}
       <div className="pointer-events-none fixed bottom-9 right-4 z-50 flex max-w-md flex-col gap-1.5">

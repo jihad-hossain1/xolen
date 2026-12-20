@@ -12,12 +12,18 @@ use xplorar_core::services::app_manager::{
     launch_linux_app, list_apps_for_file, list_linux_apps, open_file_with_exec, uninstall_flatpak,
     DesktopAppMatch, LinuxAppInfo,
 };
+use xplorar_core::services::dev_cleanup::{
+    list_container_images, prune_container_images, remove_container_image, scan_dev_cleanup,
+    CleanupItem, ContainerScanResult,
+};
 use xplorar_core::services::disk_map::{scan_disk_map, DiskNode};
 use xplorar_core::services::file_viewer::{
     load_subtitle_as_vtt, read_file_base64, read_hex_chunk, read_text_file, write_text_file,
     HexChunk, TextFileContent,
 };
-use xplorar_core::services::git_explorer::{git_commit_diff, inspect_git_repo, GitRepoSummary};
+use xplorar_core::services::git_explorer::{
+    git_checkout_branch, git_commit_diff, inspect_git_repo, GitRepoSummary,
+};
 use xplorar_core::services::lan_server::{LanServerManager, LanServerStatus};
 use xplorar_core::services::remote::{
     discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
@@ -34,14 +40,19 @@ use xplorar_core::tools::batch_rename::{
     apply_batch_rename, preview_batch_rename, BatchRenamePreviewItem, BatchRenameRule,
 };
 use xplorar_core::tools::search::{search_files, SearchHit, SearchQuery};
-use xplorar_core::vfs::archive::{create_zip_archive, delete_from_zip, extract_archive};
+use xplorar_core::vfs::archive::{
+    change_archive_password, create_archive, delete_from_zip, detect_archive_tools,
+    extract_archive_with_password, ArchiveCreateOptions, ArchiveToolStatus,
+};
 use xplorar_core::vfs::drives::{list_drives, unmount_drive, DriveInfo};
 use xplorar_core::vfs::local::{
     clear_default_app_handler, home_dir_path, list_trash_entries, open_with_system_app,
     purge_trash_entries, query_default_app, restore_trash_entries, set_permissions,
     MimeHandlerInfo, TrashEntry,
 };
-use xplorar_core::vfs::root_helper::{root_chmod, root_copy, root_delete, root_mkdir, root_move};
+use xplorar_core::vfs::root_helper::{
+    root_chmod, root_copy, root_delete, root_mkdir, root_move, RootSession,
+};
 use xplorar_core::vfs::{ListOptions, VfsEntry, VfsRouter};
 
 pub struct AppState {
@@ -49,6 +60,25 @@ pub struct AppState {
     pub jobs: Arc<JobManager>,
     pub vault: Arc<VaultService>,
     pub lan_server: Arc<LanServerManager>,
+    pub root: Arc<RootSession>,
+}
+
+#[tauri::command]
+fn root_status(state: State<'_, AppState>) -> bool {
+    state.root.is_unlocked()
+}
+
+#[tauri::command]
+async fn root_unlock(state: State<'_, AppState>, password: String) -> XplorarResult<()> {
+    let root = Arc::clone(&state.root);
+    tokio::task::spawn_blocking(move || root.unlock(password))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+fn root_lock(state: State<'_, AppState>) {
+    state.root.lock();
 }
 
 #[tauri::command]
@@ -82,8 +112,11 @@ async fn vfs_create_dir(
     use_root: Option<bool>,
 ) -> XplorarResult<()> {
     if use_root.unwrap_or(false) {
-        let path = uri.strip_prefix("file://").unwrap_or(&uri);
-        return root_mkdir(Path::new(path));
+        let root = Arc::clone(&state.root);
+        let path = uri.strip_prefix("file://").unwrap_or(&uri).to_string();
+        return tokio::task::spawn_blocking(move || root_mkdir(&root, Path::new(&path)))
+            .await
+            .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
     state.vfs.create_dir(&uri).await
 }
@@ -101,9 +134,14 @@ async fn vfs_rename(
     use_root: Option<bool>,
 ) -> XplorarResult<()> {
     if use_root.unwrap_or(false) {
-        let src = from_uri.strip_prefix("file://").unwrap_or(&from_uri);
-        let dst = to_uri.strip_prefix("file://").unwrap_or(&to_uri);
-        return root_move(Path::new(src), Path::new(dst));
+        let root = Arc::clone(&state.root);
+        let src = from_uri.strip_prefix("file://").unwrap_or(&from_uri).to_string();
+        let dst = to_uri.strip_prefix("file://").unwrap_or(&to_uri).to_string();
+        return tokio::task::spawn_blocking(move || {
+            root_move(&root, Path::new(&src), Path::new(&dst))
+        })
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
     state.vfs.rename(&from_uri, &to_uri).await
 }
@@ -116,11 +154,16 @@ async fn vfs_delete(
     use_root: Option<bool>,
 ) -> XplorarResult<()> {
     if use_root.unwrap_or(false) {
-        for uri in uris {
-            let p = uri.strip_prefix("file://").unwrap_or(&uri);
-            root_delete(Path::new(p))?;
-        }
-        return Ok(());
+        let root = Arc::clone(&state.root);
+        return tokio::task::spawn_blocking(move || {
+            for uri in uris {
+                let p = uri.strip_prefix("file://").unwrap_or(&uri);
+                root_delete(&root, Path::new(p))?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
     for uri in uris {
         state.vfs.delete(&uri, permanent).await?;
@@ -130,12 +173,18 @@ async fn vfs_delete(
 
 #[tauri::command]
 async fn vfs_set_permissions(
+    state: State<'_, AppState>,
     path: String,
     octal_mode: String,
     use_root: Option<bool>,
 ) -> XplorarResult<()> {
     if use_root.unwrap_or(false) {
-        return root_chmod(Path::new(&path), &octal_mode);
+        let root = Arc::clone(&state.root);
+        return tokio::task::spawn_blocking(move || {
+            root_chmod(&root, Path::new(&path), &octal_mode)
+        })
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
     let parsed = u32::from_str_radix(octal_mode.trim_start_matches('0'), 8)
         .or_else(|_| u32::from_str_radix(&octal_mode, 8))
@@ -194,17 +243,22 @@ async fn job_start_transfer(
     use_root: Option<bool>,
 ) -> XplorarResult<String> {
     if use_root.unwrap_or(false) {
-        let dest = Path::new(&destination_dir);
-        for s in &sources {
-            let src = Path::new(s);
-            let target = dest.join(src.file_name().unwrap_or_default());
-            match kind {
-                JobKind::Copy => root_copy(src, &target)?,
-                JobKind::Move => root_move(src, &target)?,
-                JobKind::Delete => root_delete(src)?,
+        let root = Arc::clone(&state.root);
+        return tokio::task::spawn_blocking(move || {
+            let dest = Path::new(&destination_dir);
+            for s in &sources {
+                let src = Path::new(s);
+                let target = dest.join(src.file_name().unwrap_or_default());
+                match kind {
+                    JobKind::Copy => root_copy(&root, src, &target)?,
+                    JobKind::Move => root_move(&root, src, &target)?,
+                    JobKind::Delete => root_delete(&root, src)?,
+                }
             }
-        }
-        return Ok("root-op".to_string());
+            Ok("root-op".to_string())
+        })
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
     }
 
     let handle = app.clone();
@@ -269,8 +323,17 @@ async fn config_save(config: AppConfig) -> XplorarResult<()> {
 // --- Phase 2: Archives & Built-in Viewers ---
 
 #[tauri::command]
-async fn archive_create_zip(sources: Vec<String>, output_zip: String) -> XplorarResult<usize> {
-    tokio::task::spawn_blocking(move || create_zip_archive(&sources, Path::new(&output_zip)))
+fn archive_tool_status() -> ArchiveToolStatus {
+    detect_archive_tools()
+}
+
+#[tauri::command]
+async fn archive_create(
+    sources: Vec<String>,
+    output_path: String,
+    options: ArchiveCreateOptions,
+) -> XplorarResult<usize> {
+    tokio::task::spawn_blocking(move || create_archive(&sources, Path::new(&output_path), &options))
         .await
         .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
 }
@@ -280,12 +343,31 @@ async fn archive_extract(
     archive_path: String,
     internal_prefix: Option<String>,
     dest_dir: String,
+    password: Option<String>,
 ) -> XplorarResult<usize> {
     tokio::task::spawn_blocking(move || {
-        extract_archive(
+        extract_archive_with_password(
             Path::new(&archive_path),
             internal_prefix.as_deref(),
             Path::new(&dest_dir),
+            password.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn archive_change_password(
+    archive_path: String,
+    old_password: Option<String>,
+    new_password: Option<String>,
+) -> XplorarResult<usize> {
+    tokio::task::spawn_blocking(move || {
+        change_archive_password(
+            Path::new(&archive_path),
+            old_password.as_deref(),
+            new_password.as_deref(),
         )
     })
     .await
@@ -373,6 +455,34 @@ async fn viewer_get_thumbnail(path: String, max_dim: Option<u32>) -> XplorarResu
 #[tauri::command]
 async fn tool_disk_map(root_path: String, max_depth: Option<usize>) -> XplorarResult<DiskNode> {
     scan_disk_map(root_path, max_depth.unwrap_or(4)).await
+}
+
+#[tauri::command]
+async fn cleanup_scan(root_path: String) -> XplorarResult<Vec<CleanupItem>> {
+    tokio::task::spawn_blocking(move || scan_dev_cleanup(Path::new(&root_path)))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn container_list_images() -> XplorarResult<ContainerScanResult> {
+    tokio::task::spawn_blocking(list_container_images)
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn container_remove_image(runtime: String, image_id: String) -> XplorarResult<String> {
+    tokio::task::spawn_blocking(move || remove_container_image(&runtime, &image_id))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn container_prune_images(runtime: String) -> XplorarResult<String> {
+    tokio::task::spawn_blocking(move || prune_container_images(&runtime))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -470,6 +580,13 @@ async fn git_inspect(path: String) -> XplorarResult<GitRepoSummary> {
 #[tauri::command]
 async fn git_commit_diff_cmd(repo_root: String, commit_hash: String) -> XplorarResult<String> {
     tokio::task::spawn_blocking(move || git_commit_diff(Path::new(&repo_root), &commit_hash))
+        .await
+        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn git_checkout_branch_cmd(repo_root: String, branch: String) -> XplorarResult<()> {
+    tokio::task::spawn_blocking(move || git_checkout_branch(Path::new(&repo_root), &branch))
         .await
         .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
 }
@@ -587,12 +704,16 @@ pub fn run() {
                 jobs: Arc::new(JobManager::new()),
                 vault: Arc::new(VaultService::default_location()),
                 lan_server: Arc::new(LanServerManager::new()),
+                root: Arc::new(RootSession::new()),
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             get_platform_capabilities,
             get_home_dir,
+            root_status,
+            root_unlock,
+            root_lock,
             vfs_list_dir,
             vfs_stat,
             vfs_create_dir,
@@ -617,8 +738,10 @@ pub fn run() {
             tool_search,
             config_load,
             config_save,
-            archive_create_zip,
+            archive_tool_status,
+            archive_create,
             archive_extract,
+            archive_change_password,
             archive_delete_zip_entries,
             viewer_read_text,
             viewer_write_text,
@@ -629,6 +752,10 @@ pub fn run() {
             viewer_sqlite_page,
             viewer_get_thumbnail,
             tool_disk_map,
+            cleanup_scan,
+            container_list_images,
+            container_remove_image,
+            container_prune_images,
             vault_status,
             vault_init,
             vault_unlock,
@@ -644,6 +771,7 @@ pub fn run() {
             apps_open_file_with,
             git_inspect,
             git_commit_diff_cmd,
+            git_checkout_branch_cmd,
             lan_server_status,
             lan_server_start,
             lan_server_stop,

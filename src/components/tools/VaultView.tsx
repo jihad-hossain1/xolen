@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Download, Lock, LockOpen, Plus, ShieldCheck, Trash2, X } from "lucide-react";
+import { Download, Eye, EyeOff, Info, Lock, LockOpen, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes, formatDate } from "../../lib/format";
 import { useXplorarStore } from "../../store/useXplorarStore";
@@ -18,8 +18,12 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
   const [status, setStatus] = useState<VaultStatus | null>(null);
   const [entries, setEntries] = useState<VaultEntry[]>([]);
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [deleteOriginals, setDeleteOriginals] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
 
   const refreshVault = async () => {
     const st = await ipc.vaultStatus();
@@ -43,9 +47,18 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
       if (status?.initialized) {
         await ipc.vaultUnlock(password);
       } else {
+        if (!password) {
+          setError("Master password cannot be empty.");
+          return;
+        }
+        if (password !== confirmPassword) {
+          setError("Password and confirm password do not match.");
+          return;
+        }
         await ipc.vaultInit(password);
       }
       setPassword("");
+      setConfirmPassword("");
       await refreshVault();
     } catch (err) {
       setError(String(err));
@@ -70,7 +83,7 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
     }
     try {
       const added = await ipc.vaultAddFiles(paths, deleteOriginals);
-      pushToast("success", `Encrypted ${added.length} file(s) into Vault (AES-256-GCM)`);
+      pushToast("success", `Encrypted ${added.length} file(s) into Vault`);
       await refreshVault();
       if (deleteOriginals) await refreshBothPanes();
     } catch (err) {
@@ -100,17 +113,17 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
       <div className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5 text-xs">
+        <div className="relative flex items-center justify-between border-b border-zinc-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
-            <span className="font-semibold text-zinc-100">Encrypted Vault (AES-256-GCM)</span>
+            <span className="font-semibold text-zinc-100">Encrypted Vault</span>
             {status?.unlocked && (
               <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
                 UNLOCKED
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             {status?.unlocked && (
               <button
                 type="button"
@@ -121,10 +134,39 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
                 Lock Vault
               </button>
             )}
-            <button type="button" onClick={onClose} className="text-zinc-400 hover:text-zinc-100">
+            <button
+              type="button"
+              onClick={() => setShowInfo((v) => !v)}
+              className={`rounded p-1 hover:bg-zinc-800 hover:text-zinc-100 ${
+                showInfo ? "bg-zinc-800 text-amber-400" : "text-zinc-400"
+              }`}
+              title="Vault encryption info"
+            >
+              <Info className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              title="Close Vault"
+            >
               <X className="h-4 w-4" />
             </button>
           </div>
+
+          {showInfo && (
+            <div className="absolute right-3 top-full z-20 mt-1 w-72 rounded-md border border-zinc-700 bg-zinc-900 p-3 text-[11px] leading-relaxed text-zinc-300 shadow-2xl">
+              <div className="mb-1 font-semibold text-zinc-100">Encryption Details</div>
+              <p>
+                Protected with <strong>Argon2id</strong> key derivation and{" "}
+                <strong>AES-256-GCM</strong> authenticated encryption for both file contents and
+                the filename index.
+              </p>
+              <p className="mt-1.5 text-zinc-400">
+                Stored locally in your user data directory.
+              </p>
+            </div>
+          )}
         </div>
 
         {error && <div className="bg-rose-500/15 px-4 py-2 text-xs text-rose-300">{error}</div>}
@@ -138,19 +180,55 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
               </h3>
               <p className="text-zinc-400">
                 {status?.initialized
-                  ? "Enter your master password to decrypt filenames and files."
-                  : "Set a master password (Argon2id + AES-256-GCM). Stored locally in your user data directory."}
+                  ? "Enter your master password to unlock your vault."
+                  : "Set a master password to protect your private files locally."}
               </p>
             </div>
 
-            <input
-              autoFocus
-              type="password"
-              placeholder="Master password..."
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 outline-none focus:border-amber-500"
-            />
+            <div className="space-y-2.5">
+              <div className="relative">
+                <input
+                  autoFocus
+                  type={showPassword ? "text" : "password"}
+                  placeholder="Master password..."
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-2 pr-9 text-sm text-zinc-100 outline-none focus:border-amber-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200"
+                  title={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+
+              {!status?.initialized && (
+                <div className="relative">
+                  <input
+                    type={showConfirmPassword ? "text" : "password"}
+                    placeholder="Confirm master password..."
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full rounded border border-zinc-700 bg-zinc-950 px-3 py-2 pr-9 text-sm text-zinc-100 outline-none focus:border-amber-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200"
+                    title={showConfirmPassword ? "Hide password" : "Show password"}
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
 
             <button
               type="submit"
