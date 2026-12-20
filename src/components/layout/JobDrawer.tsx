@@ -7,6 +7,7 @@ import {
   ChevronUp,
   GitBranch,
   HardDrive,
+  Terminal,
   X,
   XCircle,
 } from "lucide-react";
@@ -30,6 +31,11 @@ export const JobDrawer: React.FC = () => {
   const selectGitTab = useXplorarStore((s) => s.selectGitTab);
   const closeGitTab = useXplorarStore((s) => s.closeGitTab);
 
+  const sshWorkspaces = useXplorarStore((s) => s.sshWorkspaces);
+  const activeSshWorkspaceId = useXplorarStore((s) => s.activeSshWorkspaceId);
+  const focusSshWorkspace = useXplorarStore((s) => s.focusSshWorkspace);
+  const closeSshWorkspace = useXplorarStore((s) => s.closeSshWorkspace);
+
   const archiveQueue = useXplorarStore((s) => s.archiveQueue);
   const dismissArchiveJob = useXplorarStore((s) => s.dismissArchiveJob);
 
@@ -44,6 +50,8 @@ export const JobDrawer: React.FC = () => {
   const minimizedDiskMaps = activeDiskMapId === null ? diskMapTabs : [];
   const minimizedArchiveTabs = activeArchiveTabId === null ? archiveViewerTabs : [];
   const minimizedGitTabs = activeGitTabId === null ? gitTabs : [];
+  const minimizedSshWorkspaces =
+    activeSshWorkspaceId === null ? sshWorkspaces : [];
   const activeArchiveJob = archiveQueue.find((j) => j.status === "running");
   const queuedArchiveCount = archiveQueue.filter((j) => j.status === "queued").length;
   const runningCount =
@@ -56,6 +64,7 @@ export const JobDrawer: React.FC = () => {
     minimizedDiskMaps.length +
     minimizedArchiveTabs.length +
     minimizedGitTabs.length +
+    minimizedSshWorkspaces.length +
     archiveQueue.length;
 
   return (
@@ -432,6 +441,34 @@ export const JobDrawer: React.FC = () => {
               </div>
             );
           })}
+
+          {minimizedSshWorkspaces.map((ws) => (
+            <div
+              key={ws.id}
+              className="flex shrink-0 items-center overflow-hidden rounded border border-zinc-700 bg-zinc-800/80 text-[11px]"
+            >
+              <button
+                type="button"
+                onClick={() => focusSshWorkspace(ws.id)}
+                className="flex items-center gap-1.5 px-2 py-0.5 text-zinc-200 hover:bg-zinc-700"
+                title={`Restore ${ws.title}`}
+              >
+                <Terminal className="h-3 w-3 shrink-0 text-emerald-400" />
+                <span className="max-w-[160px] truncate">
+                  {ws.title}
+                  {ws.sessionCount > 0 ? ` (${ws.sessionCount})` : ""}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => closeSshWorkspace(ws.id)}
+                className="border-l border-zinc-700 px-1 py-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-rose-400"
+                title={`Close ${ws.title}`}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
 
           {minimizedDiskMaps.map((dm) => {
             const label = pathBaseName(dm.scanPath);

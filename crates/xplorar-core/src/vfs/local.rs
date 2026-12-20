@@ -369,6 +369,107 @@ pub fn open_with_system_app(path: &Path) -> XplorarResult<()> {
     }
 }
 
+/// Opens a platform installer package (`.msi`/`.exe` on Windows, `.deb`/`.rpm` on Linux).
+/// On Android, `.apk` installation is triggered via the native `window.XplorarAndroid.installApk` bridge.
+pub fn open_installer(path: &Path) -> XplorarResult<()> {
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if ext == "msi" {
+            Command::new("msiexec")
+                .arg("/i")
+                .arg(path)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| {
+                    XplorarError::CommandFailed(format!("Failed to launch Windows Installer: {e}"))
+                })?;
+        } else {
+            Command::new("cmd")
+                .args(["/C", "start", ""])
+                .arg(path)
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| {
+                    XplorarError::CommandFailed(format!("Failed to launch installer: {e}"))
+                })?;
+        }
+        Ok(())
+    }
+    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    {
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+
+        // Check if a desktop GUI installer is associated via xdg-mime; prefer xdg-open when available
+        let has_gui_handler = query_default_app(path)
+            .map(|info| info.default_desktop_file.is_some())
+            .unwrap_or(false);
+
+        if has_gui_handler {
+            if Command::new("xdg-open").arg(path).spawn().is_ok() {
+                return Ok(());
+            }
+        }
+
+        // Fallback: launch package manager via pkexec for .deb / .rpm when no GUI handler is bound
+        match ext.as_str() {
+            "deb" => {
+                Command::new("pkexec")
+                    .args(["apt", "install", "-y"])
+                    .arg(path)
+                    .spawn()
+                    .or_else(|_| {
+                        Command::new("pkexec")
+                            .args(["dpkg", "-i"])
+                            .arg(path)
+                            .spawn()
+                    })
+                    .map_err(|e| {
+                        XplorarError::CommandFailed(format!(
+                            "No GUI installer found and pkexec fallback failed: {e}"
+                        ))
+                    })?;
+                Ok(())
+            }
+            "rpm" => {
+                Command::new("pkexec")
+                    .args(["dnf", "install", "-y"])
+                    .arg(path)
+                    .spawn()
+                    .or_else(|_| {
+                        Command::new("pkexec")
+                            .args(["rpm", "-Uvh"])
+                            .arg(path)
+                            .spawn()
+                    })
+                    .map_err(|e| {
+                        XplorarError::CommandFailed(format!(
+                            "No GUI installer found and pkexec fallback failed: {e}"
+                        ))
+                    })?;
+                Ok(())
+            }
+            _ => open_with_system_app(path),
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = path;
+        Err(XplorarError::InvalidArgument(
+            "Use the native Android package installer bridge for .apk files.".to_string(),
+        ))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MimeHandlerInfo {
     pub mime_type: String,

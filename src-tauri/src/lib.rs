@@ -25,6 +25,11 @@ use xplorar_core::services::git_explorer::{
     git_checkout_branch, git_commit_diff, inspect_git_repo, GitRepoSummary,
 };
 use xplorar_core::services::lan_server::{LanServerManager, LanServerStatus};
+use xplorar_core::services::pty_manager::PtyManager;
+use xplorar_core::services::sftp_client::{
+    sftp_delete, sftp_download, sftp_list_dir, sftp_mkdir, sftp_upload, SftpListResult,
+    SftpTransferSummary,
+};
 use xplorar_core::services::remote::{
     discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
     remote_list_dir, remote_test_connection, save_remote_profiles, DlnaDevice, RemoteEntry,
@@ -33,7 +38,11 @@ use xplorar_core::services::remote::{
 use xplorar_core::services::sqlite_reader::{
     list_tables, query_table_page, SqlitePageResult, SqliteTableInfo,
 };
-use xplorar_core::services::ssh_shell::{run_ssh_command, SshExecResult};
+use xplorar_core::services::ssh_shell::{
+    list_local_ssh_keys, load_ssh_workspace, open_external_ssh_terminal, run_local_command,
+    run_ssh_command, run_ssh_host_command, save_ssh_workspace, SshExecResult,
+    SshHostExecOptions, SshWorkspaceData,
+};
 use xplorar_core::services::thumbnails::get_image_thumbnail_data_uri;
 use xplorar_core::services::vault::{VaultEntry, VaultService, VaultStatus};
 use xplorar_core::tools::batch_rename::{
@@ -46,7 +55,8 @@ use xplorar_core::vfs::archive::{
 };
 use xplorar_core::vfs::drives::{list_drives, unmount_drive, DriveInfo};
 use xplorar_core::vfs::local::{
-    clear_default_app_handler, home_dir_path, list_trash_entries, open_with_system_app,
+    clear_default_app_handler, home_dir_path, list_trash_entries, open_installer,
+    open_with_system_app,
     purge_trash_entries, query_default_app, restore_trash_entries, set_permissions,
     MimeHandlerInfo, TrashEntry,
 };
@@ -61,6 +71,7 @@ pub struct AppState {
     pub vault: Arc<VaultService>,
     pub lan_server: Arc<LanServerManager>,
     pub root: Arc<RootSession>,
+    pub pty: Arc<PtyManager>,
 }
 
 #[tauri::command]
@@ -195,6 +206,11 @@ async fn vfs_set_permissions(
 #[tauri::command]
 async fn vfs_open_system(path: String) -> XplorarResult<()> {
     open_with_system_app(Path::new(&path))
+}
+
+#[tauri::command]
+async fn vfs_open_installer(path: String) -> XplorarResult<()> {
+    open_installer(Path::new(&path))
 }
 
 #[tauri::command]
@@ -669,6 +685,196 @@ async fn ssh_exec_command(
     run_ssh_command(host, port, username, command).await
 }
 
+#[tauri::command]
+fn ssh_workspace_load() -> SshWorkspaceData {
+    load_ssh_workspace()
+}
+
+#[tauri::command]
+fn ssh_workspace_save(data: SshWorkspaceData) -> XplorarResult<()> {
+    save_ssh_workspace(&data)
+}
+
+#[tauri::command]
+fn ssh_list_local_keys() -> Vec<String> {
+    list_local_ssh_keys()
+}
+
+#[tauri::command]
+async fn ssh_exec_host(opts: SshHostExecOptions) -> XplorarResult<SshExecResult> {
+    run_ssh_host_command(opts).await
+}
+
+#[tauri::command]
+async fn ssh_exec_local(command: String, cwd: Option<String>) -> XplorarResult<SshExecResult> {
+    run_local_command(command, cwd).await
+}
+
+#[tauri::command]
+fn ssh_open_external(opts: SshHostExecOptions) -> XplorarResult<()> {
+    open_external_ssh_terminal(&opts)
+}
+
+#[derive(serde::Serialize, Clone)]
+struct PtyOutputEvent {
+    session_id: String,
+    data: String,
+}
+
+#[derive(serde::Serialize, Clone)]
+struct PtyExitEvent {
+    session_id: String,
+    exit_code: i32,
+}
+
+#[tauri::command]
+fn pty_start_local(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+    cwd: Option<String>,
+) -> XplorarResult<()> {
+    let sid_out = session_id.clone();
+    let sid_exit = session_id.clone();
+    let app_out = app.clone();
+    let app_exit = app;
+    state.pty.start_local(
+        session_id,
+        cols,
+        rows,
+        cwd,
+        move |data| {
+            let _ = app_out.emit(
+                "pty-output",
+                PtyOutputEvent {
+                    session_id: sid_out.clone(),
+                    data,
+                },
+            );
+        },
+        move |exit_code| {
+            let _ = app_exit.emit(
+                "pty-exit",
+                PtyExitEvent {
+                    session_id: sid_exit.clone(),
+                    exit_code,
+                },
+            );
+        },
+    )
+}
+
+#[tauri::command]
+fn pty_start_ssh(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+    opts: SshHostExecOptions,
+    startup_command: Option<String>,
+) -> XplorarResult<()> {
+    let sid_out = session_id.clone();
+    let sid_exit = session_id.clone();
+    let app_out = app.clone();
+    let app_exit = app;
+    state.pty.start_ssh(
+        session_id,
+        cols,
+        rows,
+        opts,
+        startup_command,
+        move |data| {
+            let _ = app_out.emit(
+                "pty-output",
+                PtyOutputEvent {
+                    session_id: sid_out.clone(),
+                    data,
+                },
+            );
+        },
+        move |exit_code| {
+            let _ = app_exit.emit(
+                "pty-exit",
+                PtyExitEvent {
+                    session_id: sid_exit.clone(),
+                    exit_code,
+                },
+            );
+        },
+    )
+}
+
+#[tauri::command]
+fn pty_write(state: State<'_, AppState>, session_id: String, data: String) -> XplorarResult<()> {
+    state.pty.write(&session_id, &data)
+}
+
+#[tauri::command]
+fn pty_resize(
+    state: State<'_, AppState>,
+    session_id: String,
+    cols: u16,
+    rows: u16,
+) -> XplorarResult<()> {
+    state.pty.resize(&session_id, cols, rows)
+}
+
+#[tauri::command]
+fn pty_close(state: State<'_, AppState>, session_id: String) -> XplorarResult<()> {
+    state.pty.close(&session_id)
+}
+
+#[tauri::command]
+async fn sftp_host_list(
+    opts: SshHostExecOptions,
+    remote_path: String,
+) -> XplorarResult<SftpListResult> {
+    sftp_list_dir(opts, remote_path).await
+}
+
+#[tauri::command]
+async fn sftp_host_upload(
+    app: tauri::AppHandle,
+    opts: SshHostExecOptions,
+    local_paths: Vec<String>,
+    remote_dir: String,
+) -> XplorarResult<SftpTransferSummary> {
+    sftp_upload(opts, local_paths, remote_dir, move |progress| {
+        let _ = app.emit("sftp-progress", progress);
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sftp_host_download(
+    app: tauri::AppHandle,
+    opts: SshHostExecOptions,
+    remote_paths: Vec<String>,
+    local_dir: String,
+) -> XplorarResult<SftpTransferSummary> {
+    sftp_download(opts, remote_paths, local_dir, move |progress| {
+        let _ = app.emit("sftp-progress", progress);
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sftp_host_mkdir(opts: SshHostExecOptions, remote_path: String) -> XplorarResult<()> {
+    sftp_mkdir(opts, remote_path).await
+}
+
+#[tauri::command]
+async fn sftp_host_delete(
+    opts: SshHostExecOptions,
+    remote_path: String,
+    is_dir: bool,
+) -> XplorarResult<()> {
+    sftp_delete(opts, remote_path, is_dir).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -705,6 +911,7 @@ pub fn run() {
                 vault: Arc::new(VaultService::default_location()),
                 lan_server: Arc::new(LanServerManager::new()),
                 root: Arc::new(RootSession::new()),
+                pty: Arc::new(PtyManager::new()),
             });
             Ok(())
         })
@@ -722,6 +929,7 @@ pub fn run() {
             vfs_delete,
             vfs_set_permissions,
             vfs_open_system,
+            vfs_open_installer,
             vfs_query_mime,
             vfs_clear_default_app,
             list_system_drives,
@@ -783,6 +991,22 @@ pub fn run() {
             dlna_discover,
             cloud_list_rclone_remotes,
             ssh_exec_command,
+            ssh_workspace_load,
+            ssh_workspace_save,
+            ssh_list_local_keys,
+            ssh_exec_host,
+            ssh_exec_local,
+            ssh_open_external,
+            pty_start_local,
+            pty_start_ssh,
+            pty_write,
+            pty_resize,
+            pty_close,
+            sftp_host_list,
+            sftp_host_upload,
+            sftp_host_download,
+            sftp_host_mkdir,
+            sftp_host_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Linux Xplorar");

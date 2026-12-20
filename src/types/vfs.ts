@@ -317,6 +317,110 @@ export interface SshExecResult {
   exit_code: number;
 }
 
+export interface SshGroup {
+  id: string;
+  name: string;
+  parent_id?: string | null;
+  default_username?: string | null;
+  default_port?: number | null;
+  default_identity_id?: string | null;
+}
+
+export interface SshIdentity {
+  id: string;
+  label: string;
+  username: string;
+  password?: string | null;
+  key_path?: string | null;
+  agent_forwarding: boolean;
+}
+
+export interface SshSnippet {
+  id: string;
+  label: string;
+  command: string;
+  description?: string | null;
+}
+
+export interface SshHost {
+  id: string;
+  label: string;
+  address: string;
+  port: number;
+  group_id?: string | null;
+  tags: string[];
+  os_icon?: string | null;
+  username?: string | null;
+  password?: string | null;
+  identity_id?: string | null;
+  key_path?: string | null;
+  agent_forwarding: boolean;
+  startup_snippet_id?: string | null;
+  jump_host?: string | null;
+  notes?: string | null;
+  color_theme?: string | null;
+}
+
+export interface SshWorkspaceData {
+  groups: SshGroup[];
+  identities: SshIdentity[];
+  snippets: SshSnippet[];
+  hosts: SshHost[];
+  default_terminal_theme?: string | null;
+}
+
+export interface SshHostExecOptions {
+  host: string;
+  port?: number | null;
+  username?: string | null;
+  password?: string | null;
+  key_path?: string | null;
+  agent_forwarding?: boolean;
+  jump_host?: string | null;
+  command: string;
+}
+
+export interface RemoteUserInfo {
+  name: string;
+  uid: number;
+  gid: number;
+  home: string;
+  shell: string;
+  is_login: boolean;
+}
+
+export interface SftpEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  permissions: string;
+  octal_mode: string;
+  uid?: number | null;
+  gid?: number | null;
+  owner?: string | null;
+}
+
+export interface SftpListResult {
+  resolved_path: string;
+  entries: SftpEntry[];
+  users: RemoteUserInfo[];
+}
+
+export interface SftpTransferProgress {
+  current_file: string;
+  bytes_done: number;
+  bytes_total: number;
+  files_done: number;
+  files_total: number;
+}
+
+export interface SftpTransferSummary {
+  files_transferred: number;
+  bytes_transferred: number;
+  destination: string;
+}
+
 export interface PlatformCapabilities {
   platform: string;
   supports_trash: boolean;

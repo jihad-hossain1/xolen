@@ -22,6 +22,20 @@ rayon = "1.10"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 rusqlite = { version = "0.34", features = ["bundled"] }
+russh = { version = "0.66", default-features = false, features = [
+    "ring",
+    "flate2",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "key-ecdsa",
+    "key-rsa",
+    "key-encryption",
+    "hash-sha1",
+] }
+russh-sftp = "4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sevenz-rust = "0.6"
@@ -36,6 +50,7 @@ zip = { version = "2", default-features = false, features = ["deflate", "aes-cry
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 trash = "5"
+portable-pty = "0.8"
 
 [dev-dependencies]
 tempfile = "3"

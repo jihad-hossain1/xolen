@@ -11,6 +11,11 @@ import {
 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes } from "../../lib/format";
+import {
+  CLEANUP_QUICK_FILTERS,
+  matchesQuickFilter,
+  type CleanupQuickFilterId,
+} from "../../lib/cleanupFilters";
 import { useXplorarStore } from "../../store/useXplorarStore";
 import type { CleanupCategory, CleanupItem } from "../../types/vfs";
 
@@ -74,6 +79,7 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const [category, setCategory] = useState<CleanupCategory | "all">("all");
+  const [quickFilter, setQuickFilter] = useState<CleanupQuickFilterId | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [permanent, setPermanent] = useState(false);
@@ -111,10 +117,27 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
     return totals;
   }, [items]);
 
+  const quickFilterTotals = useMemo(() => {
+    const totals: Partial<Record<CleanupQuickFilterId, { count: number; bytes: number }>> = {};
+    for (const f of CLEANUP_QUICK_FILTERS) {
+      let count = 0;
+      let bytes = 0;
+      for (const item of items) {
+        if (matchesQuickFilter(item, f.id)) {
+          count += 1;
+          bytes += item.size;
+        }
+      }
+      totals[f.id] = { count, bytes };
+    }
+    return totals;
+  }, [items]);
+
   const visibleItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
       if (category !== "all" && item.category !== category) return false;
+      if (quickFilter && !matchesQuickFilter(item, quickFilter)) return false;
       if (
         q &&
         !item.path.toLowerCase().includes(q) &&
@@ -125,7 +148,7 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
       }
       return true;
     });
-  }, [items, category, query]);
+  }, [items, category, quickFilter, query]);
 
   const visibleTotalBytes = useMemo(
     () => visibleItems.reduce((sum, i) => sum + i.size, 0),
@@ -198,27 +221,90 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900/60 px-4 py-2.5 text-xs">
+      <div className="flex flex-col gap-2 border-b border-zinc-800 bg-zinc-900/60 px-4 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {FILTER_ORDER.map((cat) => {
+              const meta = CATEGORY_META[cat];
+              const stat = categoryTotals[cat];
+              const active = category === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => {
+                    setCategory(cat);
+                    setQuickFilter(null);
+                    setConfirming(false);
+                  }}
+                  className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                    active
+                      ? "border-amber-500/60 bg-amber-500/20 text-amber-300"
+                      : "border-zinc-700/80 bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+                  }`}
+                >
+                  <span>{meta.label}</span>
+                  {stat && stat.count > 0 && (
+                    <span className="font-mono text-[10px] opacity-80">
+                      {stat.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter path or name..."
+                className="w-48 rounded border border-zinc-700 bg-zinc-950/70 py-1 pr-2.5 pl-7 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleScan()}
+              disabled={loading}
+              className="flex items-center gap-1.5 rounded border border-amber-500/50 bg-amber-500/20 px-3 py-1 font-medium text-amber-300 hover:bg-amber-500/30 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              {scanned ? "Rescan" : "Scan"}
+            </button>
+          </div>
+        </div>
+
+        {/* Quick Cache Filters (npm, bun, yarn, pnpm, etc.) */}
         <div className="flex flex-wrap items-center gap-1.5">
-          {FILTER_ORDER.map((cat) => {
-            const meta = CATEGORY_META[cat];
-            const stat = categoryTotals[cat];
-            const active = category === cat;
+          <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
+            Caches:
+          </span>
+          {CLEANUP_QUICK_FILTERS.map((f) => {
+            const stat = quickFilterTotals[f.id];
+            const active = quickFilter === f.id;
             return (
               <button
-                key={cat}
+                key={f.id}
                 type="button"
                 onClick={() => {
-                  setCategory(cat);
+                  if (active) {
+                    setQuickFilter(null);
+                  } else {
+                    setCategory("all");
+                    setQuickFilter(f.id);
+                  }
                   setConfirming(false);
                 }}
-                className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                className={`flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] transition ${
                   active
-                    ? "border-amber-500/60 bg-amber-500/20 text-amber-300"
-                    : "border-zinc-700/80 bg-zinc-800/70 text-zinc-300 hover:bg-zinc-800 hover:text-zinc-100"
+                    ? "border-amber-500/60 bg-amber-500/20 font-medium text-amber-300"
+                    : "border-zinc-700/70 bg-zinc-950/40 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200"
                 }`}
               >
-                <span>{meta.label}</span>
+                <span>{f.label}</span>
                 {stat && stat.count > 0 && (
                   <span className="font-mono text-[10px] opacity-80">
                     {stat.count}
@@ -227,28 +313,6 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
               </button>
             );
           })}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter path or name..."
-              className="w-48 rounded border border-zinc-700 bg-zinc-950/70 py-1 pr-2.5 pl-7 text-xs text-zinc-100 placeholder-zinc-500 focus:border-amber-500 focus:outline-none"
-            />
-          </div>
-          <button
-            type="button"
-            onClick={() => void handleScan()}
-            disabled={loading}
-            className="flex items-center gap-1.5 rounded border border-amber-500/50 bg-amber-500/20 px-3 py-1 font-medium text-amber-300 hover:bg-amber-500/30 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-            {scanned ? "Rescan" : "Scan"}
-          </button>
         </div>
       </div>
 

@@ -15,6 +15,7 @@ PERMISSIONS = [
     '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
     '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />',
     '<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
+    '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
 ]
 
 
@@ -50,6 +51,42 @@ def patch_manifest(manifest_path: pathlib.Path) -> None:
     print(f"Patched {manifest_path}")
 
 
+def patch_file_paths(android_root: pathlib.Path) -> None:
+    fp_path = android_root / "app" / "src" / "main" / "res" / "xml" / "file_paths.xml"
+    if not fp_path.exists():
+        return
+    text = fp_path.read_text(encoding="utf-8")
+    if "<root-path" in text:
+        print(f"file_paths.xml already patched: {fp_path}")
+        return
+    text = text.replace(
+        "</paths>",
+        '  <root-path name="root_files" path="." />\n</paths>',
+        1,
+    )
+    fp_path.write_text(text, encoding="utf-8")
+    print(f"Patched {fp_path}")
+
+
+def patch_proguard(android_root: pathlib.Path) -> None:
+    pg_path = android_root / "app" / "proguard-rules.pro"
+    if not pg_path.exists():
+        return
+    rule = (
+        "\n# Keep JS bridge methods for Android APK installer\n"
+        "-keepattributes JavascriptInterface\n"
+        "-keepclassmembers class * {\n"
+        "    @android.webkit.JavascriptInterface <methods>;\n"
+        "}\n"
+    )
+    text = pg_path.read_text(encoding="utf-8")
+    if "@android.webkit.JavascriptInterface" in text:
+        print(f"proguard-rules.pro already patched: {pg_path}")
+        return
+    pg_path.write_text(text + rule, encoding="utf-8")
+    print(f"Patched {pg_path}")
+
+
 def patch_main_activity(android_root: pathlib.Path) -> None:
     candidates = list(android_root.glob("app/src/main/java/**/MainActivity.kt"))
     if not candidates:
@@ -74,11 +111,53 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.File
+
+class XplorarAndroidBridge(private val activity: MainActivity) {{
+  @JavascriptInterface
+  fun installApk(path: String): String {{
+    return try {{
+      val file = File(path)
+      if (!file.exists()) {{
+        return "File not found: $path"
+      }}
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {{
+        activity.runOnUiThread {{
+          val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {{
+            data = Uri.parse("package:${{activity.packageName}}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          }}
+          activity.startActivity(permIntent)
+        }}
+        return "permission_required"
+      }}
+      val uri = FileProvider.getUriForFile(activity, "${{activity.packageName}}.fileprovider", file)
+      activity.runOnUiThread {{
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {{
+          setDataAndType(uri, "application/vnd.android.package-archive")
+          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }}
+        activity.startActivity(installIntent)
+      }}
+      ""
+    }} catch (e: Exception) {{
+      e.message ?: "Failed to launch APK installer"
+    }}
+  }}
+}}
 
 class MainActivity : TauriActivity() {{
+  override fun onWebViewCreate(webView: WebView) {{
+    super.onWebViewCreate(webView)
+    webView.addJavascriptInterface(XplorarAndroidBridge(this), "XplorarAndroid")
+  }}
+
   override fun onCreate(savedInstanceState: Bundle?) {{
     super.onCreate(savedInstanceState)
     // Keep WebView cleanly between status bar and navigation bar (no edge-to-edge overlap)
@@ -125,6 +204,8 @@ def main() -> None:
     if not manifest.exists():
         raise SystemExit(f"AndroidManifest.xml not found at {manifest}")
     patch_manifest(manifest)
+    patch_file_paths(android_root)
+    patch_proguard(android_root)
     patch_main_activity(android_root)
 
 

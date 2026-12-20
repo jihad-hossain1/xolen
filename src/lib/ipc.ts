@@ -26,9 +26,14 @@ import type {
   RemoteProfile,
   SearchHit,
   SearchQuery,
+  SftpListResult,
+  SftpTransferProgress,
+  SftpTransferSummary,
   SqlitePageResult,
   SqliteTableInfo,
   SshExecResult,
+  SshHostExecOptions,
+  SshWorkspaceData,
   TextFileContent,
   TrashEntry,
   VaultEntry,
@@ -72,6 +77,8 @@ export const ipc = {
     invoke<void>("vfs_set_permissions", { path, octalMode, useRoot }),
 
   openSystem: (path: string) => invoke<void>("vfs_open_system", { path }),
+
+  openInstaller: (path: string) => invoke<void>("vfs_open_installer", { path }),
 
   queryMime: (path: string) => invoke<MimeHandlerInfo>("vfs_query_mime", { path }),
 
@@ -264,4 +271,64 @@ export const ipc = {
 
   sshExec: (host: string, port: number | null, username: string | null, command: string) =>
     invoke<SshExecResult>("ssh_exec_command", { host, port, username, command }),
+
+  sshWorkspaceLoad: () => invoke<SshWorkspaceData>("ssh_workspace_load"),
+
+  sshWorkspaceSave: (data: SshWorkspaceData) =>
+    invoke<void>("ssh_workspace_save", { data }),
+
+  sshListLocalKeys: () => invoke<string[]>("ssh_list_local_keys"),
+
+  sshExecHost: (opts: SshHostExecOptions) =>
+    invoke<SshExecResult>("ssh_exec_host", { opts }),
+
+  sshExecLocal: (command: string, cwd: string | null) =>
+    invoke<SshExecResult>("ssh_exec_local", { command, cwd }),
+
+  sshOpenExternal: (opts: SshHostExecOptions) =>
+    invoke<void>("ssh_open_external", { opts }),
+
+  ptyStartLocal: (sessionId: string, cols: number, rows: number, cwd: string | null) =>
+    invoke<void>("pty_start_local", { sessionId, cols, rows, cwd }),
+
+  ptyStartSsh: (
+    sessionId: string,
+    cols: number,
+    rows: number,
+    opts: SshHostExecOptions,
+    startupCommand: string | null,
+  ) =>
+    invoke<void>("pty_start_ssh", { sessionId, cols, rows, opts, startupCommand }),
+
+  ptyWrite: (sessionId: string, data: string) =>
+    invoke<void>("pty_write", { sessionId, data }),
+
+  ptyResize: (sessionId: string, cols: number, rows: number) =>
+    invoke<void>("pty_resize", { sessionId, cols, rows }),
+
+  ptyClose: (sessionId: string) => invoke<void>("pty_close", { sessionId }),
+
+  onPtyOutput: (cb: (payload: { session_id: string; data: string }) => void): Promise<UnlistenFn> =>
+    listen<{ session_id: string; data: string }>("pty-output", (ev) => cb(ev.payload)),
+
+  onPtyExit: (cb: (payload: { session_id: string; exit_code: number }) => void): Promise<UnlistenFn> =>
+    listen<{ session_id: string; exit_code: number }>("pty-exit", (ev) => cb(ev.payload)),
+
+  sftpHostList: (opts: SshHostExecOptions, remotePath: string) =>
+    invoke<SftpListResult>("sftp_host_list", { opts, remotePath }),
+
+  sftpHostUpload: (opts: SshHostExecOptions, localPaths: string[], remoteDir: string) =>
+    invoke<SftpTransferSummary>("sftp_host_upload", { opts, localPaths, remoteDir }),
+
+  sftpHostDownload: (opts: SshHostExecOptions, remotePaths: string[], localDir: string) =>
+    invoke<SftpTransferSummary>("sftp_host_download", { opts, remotePaths, localDir }),
+
+  sftpHostMkdir: (opts: SshHostExecOptions, remotePath: string) =>
+    invoke<void>("sftp_host_mkdir", { opts, remotePath }),
+
+  sftpHostDelete: (opts: SshHostExecOptions, remotePath: string, isDir: boolean) =>
+    invoke<void>("sftp_host_delete", { opts, remotePath, isDir }),
+
+  onSftpProgress: (cb: (payload: SftpTransferProgress) => void): Promise<UnlistenFn> =>
+    listen<SftpTransferProgress>("sftp-progress", (ev) => cb(ev.payload)),
 };

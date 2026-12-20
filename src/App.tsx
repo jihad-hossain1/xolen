@@ -8,6 +8,7 @@ import { PromptDialog } from "./components/dialogs/PromptDialog";
 import { BatchRenameDialog } from "./components/dialogs/BatchRenameDialog";
 import { SearchDialog } from "./components/dialogs/SearchDialog";
 import { PropertiesDialog } from "./components/dialogs/PropertiesDialog";
+import { AboutDialog } from "./components/dialogs/AboutDialog";
 import { SettingsDialog } from "./components/dialogs/SettingsDialog";
 import { RootPasswordDialog } from "./components/dialogs/RootPasswordDialog";
 import { ArchiveCompressDialog } from "./components/dialogs/ArchiveCompressDialog";
@@ -64,6 +65,11 @@ export const App: React.FC = () => {
   const closeArchivePasswordPrompt = useXplorarStore((s) => s.closeArchivePasswordPrompt);
   const archiveExtractPicker = useXplorarStore((s) => s.archiveExtractPicker);
   const closeArchiveExtractPicker = useXplorarStore((s) => s.closeArchiveExtractPicker);
+  const sshWorkspaces = useXplorarStore((s) => s.sshWorkspaces);
+  const activeSshWorkspaceId = useXplorarStore((s) => s.activeSshWorkspaceId);
+  const openNewSshWorkspace = useXplorarStore((s) => s.openNewSshWorkspace);
+  const minimizeSshWorkspace = useXplorarStore((s) => s.minimizeSshWorkspace);
+  const closeSshWorkspace = useXplorarStore((s) => s.closeSshWorkspace);
 
   const [prompt, setPrompt] = useState<PromptState>(null);
   const [extractPwInput, setExtractPwInput] = useState("");
@@ -71,9 +77,9 @@ export const App: React.FC = () => {
   const [showVault, setShowVault] = useState(false);
   const [showApps, setShowApps] = useState(false);
   const [showNetwork, setShowNetwork] = useState(false);
-  const [showSsh, setShowSsh] = useState(false);
   const [lanSharePath, setLanSharePath] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [batchRenamePaths, setBatchRenamePaths] = useState<string[] | null>(null);
   const [propertiesEntry, setPropertiesEntry] = useState<VfsEntry | null>(null);
 
@@ -187,9 +193,10 @@ export const App: React.FC = () => {
           openNewGitTab(target);
         }}
         onOpenNetwork={() => setShowNetwork(true)}
-        onOpenSsh={() => setShowSsh(true)}
+        onOpenSsh={() => openNewSshWorkspace()}
         onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
         onOpenSettings={() => setShowSettings(true)}
+        onOpenAbout={() => setShowAbout(true)}
       />
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
@@ -344,7 +351,21 @@ export const App: React.FC = () => {
 
       {showNetwork && <NetworkManagerView onClose={() => setShowNetwork(false)} />}
 
-      {showSsh && <SshTerminalView onClose={() => setShowSsh(false)} />}
+      {sshWorkspaces.map((ws) => (
+        <SshTerminalView
+          key={ws.id}
+          workspaceId={ws.id}
+          workspaceTitle={ws.title}
+          initialSession={ws.initialSession}
+          isActive={activeSshWorkspaceId === ws.id}
+          onMinimize={minimizeSshWorkspace}
+          onClose={() => closeSshWorkspace(ws.id)}
+          onOpenNetwork={() => {
+            minimizeSshWorkspace();
+            setShowNetwork(true);
+          }}
+        />
+      ))}
 
       {lanSharePath && (
         <WebServerPanel
@@ -354,6 +375,8 @@ export const App: React.FC = () => {
       )}
 
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+
+      {showAbout && <AboutDialog onClose={() => setShowAbout(false)} />}
 
       <RootPasswordDialog />
       <ArchiveExtractorModal />
