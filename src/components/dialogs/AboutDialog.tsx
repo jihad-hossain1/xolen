@@ -90,12 +90,24 @@ const FEATURE_GROUPS: FeatureGroup[] = [
     ],
   },
   {
-    title: "Developer & System Tools",
+    title: "SSH Workspace & SFTP (Termius-Style)",
     icon: Terminal,
+    items: [
+      "Real interactive PTY terminal (portable-pty + xterm.js) for local bash & SSH",
+      "Vaults with saved Hosts, Groups, Tags, Keychain Identities, Snippets & auto-login",
+      "Multiple separate minimizable SSH workspaces, split panes, rename & duplicate tabs",
+      "15 per-host terminal color themes with live split-pane preview & auto-close on exit",
+      "Dual-pane pure-Rust SFTP (russh) with recursive transfer, progress bar & Send to SSH Host",
+      "Prefetched remote Users dropdown (/etc/passwd), Unix permissions, hidden toggle & path autocomplete",
+      "Remote mkdir and permanent delete confirmation modal for safe server management",
+    ],
+  },
+  {
+    title: "Developer & System Tools",
+    icon: Wrench,
     items: [
       "App Manager (desktop apps, Flatpak & MIME Open With handler matching)",
       "Git Explorer with status, commit diffs & branch switching",
-      "Integrated SSH Shell for remote server management",
       "Root / Elevated mode (pkexec) for protected Linux directories",
     ],
   },
