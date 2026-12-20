@@ -138,6 +138,22 @@ export type GroupByMode = "none" | "name" | "modified" | "type" | "size";
 
 export type CheckboxMode = "on_select" | "always" | "never";
 
+export type ArchiveFormatMode = "zip" | "rar";
+export type ArchiveCompressionLevel = "store" | "fast" | "normal" | "best";
+export type ArchiveEncryptionMode = "none" | "aes256";
+
+export interface ArchiveToolStatus {
+  rar_available: boolean;
+  unrar_available: boolean;
+  sevenz_available: boolean;
+}
+
+export interface ArchiveCreateOptions {
+  format: ArchiveFormatMode;
+  compression_level: ArchiveCompressionLevel;
+  password: string | null;
+}
+
 export interface AppConfig {
   favorites: FavoriteItem[];
   hidden_paths: string[];
@@ -155,6 +171,10 @@ export interface AppConfig {
   show_checkboxes?: boolean;
   show_extensions?: boolean;
   checkbox_mode?: CheckboxMode;
+  archive_default_format?: ArchiveFormatMode;
+  archive_compression_level?: ArchiveCompressionLevel;
+  archive_default_encryption?: ArchiveEncryptionMode;
+  archive_extract_subfolder?: boolean;
 }
 
 export type PaneId = "left" | "right";

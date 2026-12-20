@@ -5,6 +5,7 @@ import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/
 import { detectViewerKind, useViewerStore } from "./useViewerStore";
 import type {
   AppConfig,
+  ArchiveCreateOptions,
   CheckboxMode,
   DiskNode,
   DriveInfo,
@@ -67,6 +68,17 @@ export interface GitTabState {
   diffReqId: number;
 }
 
+export interface ArchiveQueueJob {
+  id: string;
+  archiveName: string;
+  outputPath: string;
+  sources: string[];
+  options: ArchiveCreateOptions;
+  status: "queued" | "running" | "completed" | "failed";
+  fileCount?: number;
+  error?: string;
+}
+
 interface XplorarStore {
   initialized: boolean;
   platform: PlatformCapabilities;
@@ -88,6 +100,13 @@ interface XplorarStore {
   rootPromptError: string | null;
   rootUnlocking: boolean;
   rootPendingRetry: (() => Promise<void>) | null;
+  archivePasswordPrompt: {
+    archivePath: string;
+    internalPrefix: string | null;
+    error: string | null;
+  } | null;
+  archiveQueue: ArchiveQueueJob[];
+  archiveQueueRunning: boolean;
 
   init: () => Promise<void>;
   setActivePane: (pane: PaneId) => void;
@@ -122,8 +141,31 @@ interface XplorarStore {
   renamePath: (oldPath: string, newName: string) => Promise<void>;
   deleteSelected: (permanent: boolean, explicitPaths?: string[]) => Promise<void>;
   openItem: (entry: VfsEntry, siblings?: VfsEntry[]) => Promise<void>;
-  packSelectedToZip: (zipName: string, explicitSources?: string[], outputDir?: string) => Promise<void>;
-  extractArchiveToOtherPane: (archivePath: string, internalPrefix?: string | null) => Promise<void>;
+  packSelectedToZip: (
+    archiveName: string,
+    explicitSources?: string[],
+    outputDir?: string,
+    options?: ArchiveCreateOptions,
+  ) => Promise<void>;
+  extractArchiveToOtherPane: (
+    archivePath: string,
+    internalPrefix?: string | null,
+    password?: string | null,
+  ) => Promise<void>;
+  closeArchivePasswordPrompt: () => void;
+  processArchiveQueue: () => Promise<void>;
+  dismissArchiveJob: (id: string) => void;
+  updateArchiveConfig: (
+    patch: Partial<
+      Pick<
+        AppConfig,
+        | "archive_default_format"
+        | "archive_compression_level"
+        | "archive_default_encryption"
+        | "archive_extract_subfolder"
+      >
+    >,
+  ) => Promise<void>;
 
   toggleShowHidden: () => Promise<void>;
   toggleRootMode: () => Promise<void>;
@@ -284,6 +326,9 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   rootPromptError: null,
   rootUnlocking: false,
   rootPendingRetry: null,
+  archivePasswordPrompt: null,
+  archiveQueue: [],
+  archiveQueueRunning: false,
 
   init: async () => {
     if (get().initialized) return;
@@ -876,7 +921,7 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
   },
 
-  packSelectedToZip: async (zipName, explicitSources, outputDir) => {
+  packSelectedToZip: async (archiveName, explicitSources, outputDir, options) => {
     const paneId = get().activePane;
     const pane = get().panes[paneId];
     const sources =
@@ -891,28 +936,131 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       get().pushToast("info", "Select one or more items to compress.");
       return;
     }
-    const finalName = zipName.toLowerCase().endsWith(".zip") ? zipName : `${zipName}.zip`;
-    const outZip = joinPath(outputDir ?? pane.rootPath, finalName);
+    const cfg = get().config;
+    const opts: ArchiveCreateOptions = options ?? {
+      format: cfg.archive_default_format ?? "zip",
+      compression_level: cfg.archive_compression_level ?? "normal",
+      password: null,
+    };
+    const ext = `.${opts.format}`;
+    const finalName = archiveName.toLowerCase().endsWith(ext)
+      ? archiveName
+      : `${archiveName.replace(/\.(zip|rar)$/i, "")}${ext}`;
+    const outPath = joinPath(outputDir ?? pane.rootPath, finalName);
+    const id = `arc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const job: ArchiveQueueJob = {
+      id,
+      archiveName: finalName,
+      outputPath: outPath,
+      sources,
+      options: opts,
+      status: "queued",
+    };
+    const wasRunning = get().archiveQueueRunning;
+    set((s) => ({ archiveQueue: [...s.archiveQueue, job] }));
+    get().clearSelection(paneId);
+    get().pushToast(
+      "info",
+      wasRunning
+        ? `Queued compression: ${finalName}`
+        : `Compressing ${finalName} in background...`,
+    );
+    void get().processArchiveQueue();
+  },
+
+  processArchiveQueue: async () => {
+    if (get().archiveQueueRunning) return;
+    set({ archiveQueueRunning: true });
+
     try {
-      const count = await ipc.archiveCreateZip(sources, outZip);
-      get().clearSelection(paneId);
-      await get().refreshBothPanes();
-      get().pushToast("success", `Packed ${count} file(s) into ${finalName}`);
-    } catch (err) {
-      get().pushToast("error", `ZIP creation failed: ${String(err)}`);
+      while (true) {
+        const nextJob = get().archiveQueue.find((j) => j.status === "queued");
+        if (!nextJob) break;
+
+        set((s) => ({
+          archiveQueue: s.archiveQueue.map((j) =>
+            j.id === nextJob.id ? { ...j, status: "running" } : j,
+          ),
+        }));
+
+        try {
+          const count = await ipc.archiveCreate(
+            nextJob.sources,
+            nextJob.outputPath,
+            nextJob.options,
+          );
+          set((s) => ({
+            archiveQueue: s.archiveQueue.map((j) =>
+              j.id === nextJob.id ? { ...j, status: "completed", fileCount: count } : j,
+            ),
+          }));
+          await get().refreshBothPanes();
+          const encTag = nextJob.options.password ? " (encrypted)" : "";
+          get().pushToast(
+            "success",
+            `Compression done: ${nextJob.archiveName} (${count} item(s))${encTag}`,
+          );
+        } catch (err) {
+          const msg = String(err);
+          set((s) => ({
+            archiveQueue: s.archiveQueue.map((j) =>
+              j.id === nextJob.id ? { ...j, status: "failed", error: msg } : j,
+            ),
+          }));
+          get().pushToast("error", `Compression failed (${nextJob.archiveName}): ${msg}`);
+        }
+      }
+    } finally {
+      set({ archiveQueueRunning: false });
     }
   },
 
-  extractArchiveToOtherPane: async (archivePath, internalPrefix = null) => {
+  dismissArchiveJob: (id) =>
+    set((s) => ({
+      archiveQueue: s.archiveQueue.filter((j) => j.id !== id || j.status === "running"),
+    })),
+
+  extractArchiveToOtherPane: async (archivePath, internalPrefix = null, password = null) => {
     const dstPaneId: PaneId = get().activePane === "left" ? "right" : "left";
-    const destDir = get().panes[dstPaneId].rootPath;
+    const baseDest = get().panes[dstPaneId].rootPath;
+    let destDir = baseDest;
+    if (get().config.archive_extract_subfolder) {
+      const archiveBase = pathBaseName(archivePath).replace(
+        /\.(tar\.gz|tgz|tar|zip|7z|rar|apk|jar|epub)$/i,
+        "",
+      );
+      if (archiveBase) {
+        destDir = joinPath(baseDest, archiveBase);
+      }
+    }
     try {
-      const count = await ipc.archiveExtract(archivePath, internalPrefix, destDir);
+      const count = await ipc.archiveExtract(archivePath, internalPrefix, destDir, password);
+      set({ archivePasswordPrompt: null });
       await get().refreshBothPanes();
       get().pushToast("success", `Extracted ${count} item(s) → ${destDir}`);
     } catch (err) {
-      get().pushToast("error", `Extract failed: ${String(err)}`);
+      const msg = String(err);
+      if (msg.includes("PASSWORD_REQUIRED:")) {
+        set({
+          archivePasswordPrompt: {
+            archivePath,
+            internalPrefix,
+            error: password ? "Incorrect password. Please try again." : null,
+          },
+        });
+        return;
+      }
+      set({ archivePasswordPrompt: null });
+      get().pushToast("error", `Extract failed: ${msg}`);
     }
+  },
+
+  closeArchivePasswordPrompt: () => set({ archivePasswordPrompt: null }),
+
+  updateArchiveConfig: async (patch) => {
+    const nextCfg = { ...get().config, ...patch };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   },
 
   toggleShowHidden: async () => {
@@ -1135,7 +1283,12 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       Object.values(s.jobs).forEach((j) => {
         if (j.status === "running") active[j.id] = j;
       });
-      return { jobs: active };
+      return {
+        jobs: active,
+        archiveQueue: s.archiveQueue.filter(
+          (j) => j.status === "running" || j.status === "queued",
+        ),
+      };
     });
   },
 

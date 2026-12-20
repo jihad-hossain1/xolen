@@ -1,13 +1,18 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read};
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "android"))]
+use std::process::Command;
 
 use async_trait::async_trait;
 use flate2::read::GzDecoder;
+use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipArchive, ZipWriter};
+use zip::{AesMode, CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::error::{XplorarError, XplorarResult};
 use crate::vfs::local::sort_entries;
@@ -33,6 +38,63 @@ pub enum ArchiveFormat {
     Tar,
     TarGz,
     SevenZ,
+    Rar,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArchiveToolStatus {
+    pub rar_available: bool,
+    pub unrar_available: bool,
+    pub sevenz_available: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ArchiveCreateOptions {
+    pub format: String,
+    pub compression_level: String,
+    pub password: Option<String>,
+}
+
+#[cfg(not(target_os = "android"))]
+fn new_cli_command(program: &str) -> Command {
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let mut cmd = Command::new(program);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd
+    }
+    #[cfg(not(windows))]
+    {
+        Command::new(program)
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn cli_exists(program: &str) -> bool {
+    new_cli_command(program)
+        .arg("--help")
+        .output()
+        .is_ok()
+}
+
+pub fn detect_archive_tools() -> ArchiveToolStatus {
+    #[cfg(target_os = "android")]
+    {
+        ArchiveToolStatus {
+            rar_available: false,
+            unrar_available: false,
+            sevenz_available: false,
+        }
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        ArchiveToolStatus {
+            rar_available: cli_exists("rar"),
+            unrar_available: cli_exists("unrar"),
+            sevenz_available: cli_exists("7z") || cli_exists("7zz"),
+        }
+    }
 }
 
 pub fn detect_archive_format(path: &Path) -> Option<ArchiveFormat> {
@@ -43,6 +105,8 @@ pub fn detect_archive_format(path: &Path) -> Option<ArchiveFormat> {
         Some(ArchiveFormat::Tar)
     } else if lower.ends_with(".7z") {
         Some(ArchiveFormat::SevenZ)
+    } else if lower.ends_with(".rar") {
+        Some(ArchiveFormat::Rar)
     } else if lower.ends_with(".zip")
         || lower.ends_with(".apk")
         || lower.ends_with(".jar")
@@ -82,7 +146,7 @@ fn read_archive_index(archive_path: &Path) -> XplorarResult<Vec<RawArchiveItem>>
                 .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
             let mut items = Vec::with_capacity(archive.len());
             for i in 0..archive.len() {
-                if let Ok(entry) = archive.by_index(i) {
+                if let Ok(entry) = archive.by_index_raw(i) {
                     let clean = entry.name().trim_matches('/').to_string();
                     if clean.is_empty() {
                         continue;
@@ -130,6 +194,40 @@ fn read_archive_index(archive_path: &Path) -> XplorarResult<Vec<RawArchiveItem>>
                 })
                 .collect();
             Ok(items)
+        }
+        ArchiveFormat::Rar => {
+            #[cfg(target_os = "android")]
+            {
+                let _ = archive_path;
+                Err(XplorarError::InvalidArgument(
+                    "RAR browsing requires unrar/7z CLI (unavailable on Android)".to_string(),
+                ))
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                let out = new_cli_command("unrar")
+                    .args(["vb", "-p-"])
+                    .arg(archive_path)
+                    .output();
+                if let Ok(res) = out {
+                    if res.status.success() {
+                        let items = String::from_utf8_lossy(&res.stdout)
+                            .lines()
+                            .map(|l| l.trim().replace('\\', "/").trim_matches('/').to_string())
+                            .filter(|l| !l.is_empty())
+                            .map(|full_path| RawArchiveItem {
+                                is_dir: false,
+                                size: 0,
+                                full_path,
+                            })
+                            .collect();
+                        return Ok(items);
+                    }
+                }
+                Err(XplorarError::CommandFailed(
+                    "Cannot list RAR archive. Install 'unrar' to browse RAR files.".to_string(),
+                ))
+            }
         }
     }
 }
@@ -284,6 +382,9 @@ pub fn read_archive_entry_bytes(archive_path: &Path, inner_path: &str) -> Xplora
             .map_err(|e| XplorarError::CommandFailed(format!("7z read failed: {e}")))?;
             found.ok_or_else(|| XplorarError::NotFound(inner_path.to_string()))
         }
+        ArchiveFormat::Rar => Err(XplorarError::InvalidArgument(
+            "Direct preview inside RAR is not supported. Extract the archive first.".to_string(),
+        )),
     }
 }
 
@@ -301,12 +402,54 @@ fn read_tar_entry<R: Read>(archive: &mut tar::Archive<R>, target: &str) -> Xplor
 }
 
 pub fn create_zip_archive(sources: &[String], output_zip: &Path) -> XplorarResult<usize> {
+    create_zip_archive_with_options(
+        sources,
+        output_zip,
+        &ArchiveCreateOptions {
+            format: "zip".to_string(),
+            compression_level: "normal".to_string(),
+            password: None,
+        },
+    )
+}
+
+pub fn create_archive(
+    sources: &[String],
+    output_path: &Path,
+    opts: &ArchiveCreateOptions,
+) -> XplorarResult<usize> {
+    if opts.format.eq_ignore_ascii_case("rar") {
+        create_rar_archive(sources, output_path, opts)
+    } else {
+        create_zip_archive_with_options(sources, output_path, opts)
+    }
+}
+
+pub fn create_zip_archive_with_options(
+    sources: &[String],
+    output_zip: &Path,
+    opts: &ArchiveCreateOptions,
+) -> XplorarResult<usize> {
     if let Some(parent) = output_zip.parent() {
         fs::create_dir_all(parent)?;
     }
     let out_file = File::create(output_zip)?;
     let mut writer = ZipWriter::new(out_file);
-    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    let mut options = match opts.compression_level.to_lowercase().as_str() {
+        "store" => SimpleFileOptions::default().compression_method(CompressionMethod::Stored),
+        "fast" => SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(1)),
+        "best" => SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(9)),
+        _ => SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .compression_level(Some(6)),
+    };
+    if let Some(pw) = opts.password.as_deref().filter(|p| !p.is_empty()) {
+        options = options.with_aes_encryption(AesMode::Aes256, pw);
+    }
     let mut count = 0usize;
 
     for raw in sources {
@@ -357,10 +500,68 @@ pub fn create_zip_archive(sources: &[String], output_zip: &Path) -> XplorarResul
     Ok(count)
 }
 
+pub fn create_rar_archive(
+    sources: &[String],
+    output_rar: &Path,
+    opts: &ArchiveCreateOptions,
+) -> XplorarResult<usize> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = (sources, output_rar, opts);
+        Err(XplorarError::InvalidArgument(
+            "Creating RAR archives requires the 'rar' CLI (not available on Android).".to_string(),
+        ))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Some(parent) = output_rar.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let level_flag = match opts.compression_level.to_lowercase().as_str() {
+            "store" => "-m0",
+            "fast" => "-m1",
+            "best" => "-m5",
+            _ => "-m3",
+        };
+        let mut cmd = new_cli_command("rar");
+        cmd.arg("a").arg("-r").arg("-ep1").arg(level_flag);
+        if let Some(pw) = opts.password.as_deref().filter(|p| !p.is_empty()) {
+            cmd.arg(format!("-hp{pw}"));
+        }
+        cmd.arg(output_rar);
+        for s in sources {
+            cmd.arg(s);
+        }
+        let out = cmd.output().map_err(|e| {
+            XplorarError::CommandFailed(format!(
+                "Failed to launch 'rar' CLI ({e}). Install RAR or switch format to ZIP."
+            ))
+        })?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(XplorarError::CommandFailed(if stderr.is_empty() {
+                "rar command failed".to_string()
+            } else {
+                stderr
+            }));
+        }
+        Ok(sources.len())
+    }
+}
+
 pub fn extract_archive(
     archive_path: &Path,
     internal_prefix: Option<&str>,
     dest_dir: &Path,
+) -> XplorarResult<usize> {
+    extract_archive_with_password(archive_path, internal_prefix, dest_dir, None)
+}
+
+pub fn extract_archive_with_password(
+    archive_path: &Path,
+    internal_prefix: Option<&str>,
+    dest_dir: &Path,
+    password: Option<&str>,
 ) -> XplorarResult<usize> {
     fs::create_dir_all(dest_dir)?;
     let fmt = detect_archive_format(archive_path)
@@ -375,11 +576,32 @@ pub fn extract_archive(
             let file = File::open(archive_path)?;
             let mut archive = ZipArchive::new(file)
                 .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+            let pw = password.filter(|p| !p.is_empty());
             let mut extracted = 0usize;
             for i in 0..archive.len() {
-                let mut entry = archive
-                    .by_index(i)
-                    .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                let mut entry = if let Some(secret) = pw {
+                    archive
+                        .by_index_decrypt(i, secret.as_bytes())
+                        .map_err(|e| {
+                            let msg = e.to_string();
+                            if msg.to_lowercase().contains("password") {
+                                XplorarError::CommandFailed(format!("PASSWORD_REQUIRED: {msg}"))
+                            } else {
+                                XplorarError::CommandFailed(msg)
+                            }
+                        })?
+                } else {
+                    archive.by_index(i).map_err(|e| {
+                        let msg = e.to_string();
+                        if msg.to_lowercase().contains("password") {
+                            XplorarError::CommandFailed(format!(
+                                "PASSWORD_REQUIRED: This archive is password protected ({msg})"
+                            ))
+                        } else {
+                            XplorarError::CommandFailed(msg)
+                        }
+                    })?
+                };
                 let Some(enclosed) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
                     continue;
                 };
@@ -424,9 +646,85 @@ pub fn extract_archive(
             Ok(1)
         }
         ArchiveFormat::SevenZ => {
+            if password.filter(|p| !p.is_empty()).is_some() {
+                return Err(XplorarError::CommandFailed(
+                    "Password-protected 7z extraction requires the '7z' CLI or enabling sevenz-rust aes256 feature."
+                        .to_string(),
+                ));
+            }
             sevenz_rust::decompress_file(archive_path, dest_dir)
                 .map_err(|e| XplorarError::CommandFailed(format!("7z extract failed: {e}")))?;
             Ok(1)
+        }
+        ArchiveFormat::Rar => {
+            #[cfg(target_os = "android")]
+            {
+                let _ = password;
+                Err(XplorarError::InvalidArgument(
+                    "RAR extraction requires 'unrar' or '7z' CLI (not available on Android)."
+                        .to_string(),
+                ))
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                let pw_arg = match password.filter(|p| !p.is_empty()) {
+                    Some(pw) => format!("-p{pw}"),
+                    None => "-p-".to_string(),
+                };
+                let unrar_out = new_cli_command("unrar")
+                    .arg("x")
+                    .arg("-y")
+                    .arg(&pw_arg)
+                    .arg(archive_path)
+                    .arg(dest_dir)
+                    .output();
+
+                if let Ok(res) = unrar_out {
+                    if res.status.success() {
+                        return Ok(1);
+                    }
+                    let stderr = String::from_utf8_lossy(&res.stderr).trim().to_string();
+                    let lower = stderr.to_lowercase();
+                    if lower.contains("password") || lower.contains("encrypted") {
+                        return Err(XplorarError::CommandFailed(format!(
+                            "PASSWORD_REQUIRED: {stderr}"
+                        )));
+                    }
+                    return Err(XplorarError::CommandFailed(if stderr.is_empty() {
+                        "unrar extraction failed".to_string()
+                    } else {
+                        stderr
+                    }));
+                }
+
+                // Fallback to 7z/7zz
+                let sevenz_bin = if cli_exists("7z") { "7z" } else { "7zz" };
+                let mut cmd = new_cli_command(sevenz_bin);
+                cmd.arg("x").arg("-y");
+                if let Some(pw) = password.filter(|p| !p.is_empty()) {
+                    cmd.arg(format!("-p{pw}"));
+                } else {
+                    cmd.arg("-p");
+                }
+                cmd.arg(archive_path)
+                    .arg(format!("-o{}", dest_dir.to_string_lossy()));
+                let res = cmd.output().map_err(|_| {
+                    XplorarError::CommandFailed(
+                        "Cannot extract RAR. Install 'unrar' or '7z' CLI.".to_string(),
+                    )
+                })?;
+                if !res.status.success() {
+                    let stderr = String::from_utf8_lossy(&res.stderr).trim().to_string();
+                    let lower = stderr.to_lowercase();
+                    if lower.contains("password") || lower.contains("wrong") {
+                        return Err(XplorarError::CommandFailed(format!(
+                            "PASSWORD_REQUIRED: {stderr}"
+                        )));
+                    }
+                    return Err(XplorarError::CommandFailed(stderr));
+                }
+                Ok(1)
+            }
         }
     }
 }

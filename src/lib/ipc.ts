@@ -2,6 +2,8 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppConfig,
+  ArchiveCreateOptions,
+  ArchiveToolStatus,
   BatchRenamePreviewItem,
   BatchRenameRule,
   ConflictStrategy,
@@ -129,11 +131,18 @@ export const ipc = {
   assetUrl: (localPath: string) =>
     isTauriRuntime() ? convertFileSrc(localPath) : localPath,
 
-  archiveCreateZip: (sources: string[], outputZip: string) =>
-    invoke<number>("archive_create_zip", { sources, outputZip }),
+  archiveToolStatus: () => invoke<ArchiveToolStatus>("archive_tool_status"),
 
-  archiveExtract: (archivePath: string, internalPrefix: string | null, destDir: string) =>
-    invoke<number>("archive_extract", { archivePath, internalPrefix, destDir }),
+  archiveCreate: (sources: string[], outputPath: string, options: ArchiveCreateOptions) =>
+    invoke<number>("archive_create", { sources, outputPath, options }),
+
+  archiveExtract: (
+    archivePath: string,
+    internalPrefix: string | null,
+    destDir: string,
+    password: string | null = null,
+  ) =>
+    invoke<number>("archive_extract", { archivePath, internalPrefix, destDir, password }),
 
   archiveDeleteZipEntries: (archivePath: string, internalPaths: string[]) =>
     invoke<number>("archive_delete_zip_entries", { archivePath, internalPaths }),

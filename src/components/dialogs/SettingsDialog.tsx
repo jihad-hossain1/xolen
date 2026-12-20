@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
+  Archive,
   Check,
   Columns2,
   Eye,
@@ -20,13 +21,21 @@ import {
   normalizeViewMode,
   VIEW_MODE_OPTIONS,
 } from "../../lib/viewModes";
-import type { CheckboxMode, GroupByMode, ViewModeStyle } from "../../types/vfs";
+import type {
+  ArchiveCompressionLevel,
+  ArchiveEncryptionMode,
+  ArchiveFormatMode,
+  ArchiveToolStatus,
+  CheckboxMode,
+  GroupByMode,
+  ViewModeStyle,
+} from "../../types/vfs";
 
 interface SettingsDialogProps {
   onClose: () => void;
 }
 
-type SettingsTab = "appearance" | "view" | "toolbar" | "favorites";
+type SettingsTab = "appearance" | "view" | "archives" | "toolbar" | "favorites";
 
 const ALL_TOOLBAR_BUTTONS = [
   { id: "copy", label: "Copy →" },
@@ -63,6 +72,7 @@ const CHECKBOX_MODE_OPTIONS: { id: CheckboxMode; label: string; description: str
 const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette className="h-3.5 w-3.5" /> },
   { id: "view", label: "View & Layout", icon: <LayoutGrid className="h-3.5 w-3.5" /> },
+  { id: "archives", label: "Archives", icon: <Archive className="h-3.5 w-3.5" /> },
   { id: "toolbar", label: "Toolbar", icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
   { id: "favorites", label: "Favorites & Hidden", icon: <Star className="h-3.5 w-3.5" /> },
 ];
@@ -77,10 +87,20 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   const toggleCompactView = useXplorarStore((s) => s.toggleCompactView);
   const toggleShowExtensions = useXplorarStore((s) => s.toggleShowExtensions);
   const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
+  const updateArchiveConfig = useXplorarStore((s) => s.updateArchiveConfig);
   const removeFavorite = useXplorarStore((s) => s.removeFavorite);
   const unhideAllFolders = useXplorarStore((s) => s.unhideAllFolders);
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
+  const [archiveTools, setArchiveTools] = useState<ArchiveToolStatus | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== "archives" || !isTauriRuntime()) return;
+    ipc
+      .archiveToolStatus()
+      .then(setArchiveTools)
+      .catch(() => setArchiveTools(null));
+  }, [activeTab]);
 
   const activeTheme = normalizeThemeId(config.theme);
   const resolvedTheme = resolveTheme(activeTheme);
@@ -306,6 +326,112 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
                       className="h-4 w-4 accent-amber-500"
                     />
                   </label>
+                </div>
+              </div>
+            )}
+
+            {/* Archives Tab */}
+            {activeTab === "archives" && (
+              <div className="space-y-5">
+                <div>
+                  <h3 className="mb-2 flex items-center gap-1.5 font-semibold text-zinc-200">
+                    <Archive className="h-3.5 w-3.5 text-amber-400" />
+                    <span>Archive &amp; Compression Defaults</span>
+                  </h3>
+                  <p className="mb-3 text-[11px] text-zinc-400">
+                    Passwords are never stored in config.json; you will be prompted when compressing
+                    or extracting encrypted archives.
+                  </p>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="space-y-1">
+                      <span className="font-semibold text-zinc-200">Default Format</span>
+                      <select
+                        value={config.archive_default_format ?? "zip"}
+                        onChange={(e) =>
+                          void updateArchiveConfig({
+                            archive_default_format: e.target.value as ArchiveFormatMode,
+                          })
+                        }
+                        className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-amber-500"
+                      >
+                        <option value="zip">ZIP (native AES-256)</option>
+                        <option value="rar">RAR (requires rar CLI)</option>
+                      </select>
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="font-semibold text-zinc-200">Compression Level</span>
+                      <select
+                        value={config.archive_compression_level ?? "normal"}
+                        onChange={(e) =>
+                          void updateArchiveConfig({
+                            archive_compression_level: e.target.value as ArchiveCompressionLevel,
+                          })
+                        }
+                        className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-amber-500"
+                      >
+                        <option value="store">Store (No compression)</option>
+                        <option value="fast">Fast</option>
+                        <option value="normal">Normal (Balanced)</option>
+                        <option value="best">Best (Smallest)</option>
+                      </select>
+                    </label>
+
+                    <label className="space-y-1">
+                      <span className="font-semibold text-zinc-200">Default Encryption</span>
+                      <select
+                        value={config.archive_default_encryption ?? "none"}
+                        onChange={(e) =>
+                          void updateArchiveConfig({
+                            archive_default_encryption: e.target.value as ArchiveEncryptionMode,
+                          })
+                        }
+                        className="w-full rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1.5 text-zinc-100 outline-none focus:border-amber-500"
+                      >
+                        <option value="none">None</option>
+                        <option value="aes256">Password protected (AES-256 / RAR -hp)</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md border border-zinc-800 bg-zinc-950 px-3 py-2.5">
+                  <div>
+                    <div className="font-semibold text-zinc-100">Extract into subfolder</div>
+                    <div className="text-[11px] text-zinc-400">
+                      Create a folder named after the archive when extracting to the opposite pane.
+                    </div>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={config.archive_extract_subfolder ?? false}
+                    onChange={(e) =>
+                      void updateArchiveConfig({ archive_extract_subfolder: e.target.checked })
+                    }
+                    className="h-4 w-4 cursor-pointer accent-amber-500"
+                  />
+                </label>
+
+                <div>
+                  <h4 className="mb-2 font-semibold text-zinc-200">System CLI Tool Status</h4>
+                  <div className="grid grid-cols-3 gap-2 text-[11px]">
+                    {[
+                      { label: "rar (create)", ok: archiveTools?.rar_available ?? false },
+                      { label: "unrar (extract)", ok: archiveTools?.unrar_available ?? false },
+                      { label: "7z (fallback)", ok: archiveTools?.sevenz_available ?? false },
+                    ].map((tool) => (
+                      <div
+                        key={tool.label}
+                        className="flex flex-col gap-1 rounded border border-zinc-800 bg-zinc-950 px-2.5 py-2"
+                      >
+                        <span className="font-medium text-zinc-200">{tool.label}</span>
+                        <span className={tool.ok ? "text-emerald-400" : "text-zinc-500"}>
+                          {tool.ok ? "Installed" : "Not detected"}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}

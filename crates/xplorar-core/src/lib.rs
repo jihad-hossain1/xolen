@@ -404,4 +404,46 @@ mod tests {
         session.lock();
         assert!(!session.is_unlocked());
     }
+
+    #[test]
+    fn encrypted_zip_roundtrip_and_rar_detection() {
+        assert_eq!(
+            crate::vfs::archive::detect_archive_format(std::path::Path::new("demo.rar")),
+            Some(crate::vfs::archive::ArchiveFormat::Rar)
+        );
+        let dir = TempDir::new().unwrap();
+        let src = dir.path().join("secret.txt");
+        fs::write(&src, "top secret payload").unwrap();
+        let out_zip = dir.path().join("secret.zip");
+        let opts = crate::vfs::archive::ArchiveCreateOptions {
+            format: "zip".to_string(),
+            compression_level: "best".to_string(),
+            password: Some("pw1234".to_string()),
+        };
+        let count = crate::vfs::archive::create_zip_archive_with_options(
+            &[src.to_string_lossy().to_string()],
+            &out_zip,
+            &opts,
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+
+        let dest = dir.path().join("out");
+        let missing_pw =
+            crate::vfs::archive::extract_archive_with_password(&out_zip, None, &dest, None);
+        assert!(missing_pw.is_err());
+
+        let extracted = crate::vfs::archive::extract_archive_with_password(
+            &out_zip,
+            None,
+            &dest,
+            Some("pw1234"),
+        )
+        .unwrap();
+        assert_eq!(extracted, 1);
+        assert_eq!(
+            fs::read_to_string(dest.join("secret.txt")).unwrap(),
+            "top secret payload"
+        );
+    }
 }

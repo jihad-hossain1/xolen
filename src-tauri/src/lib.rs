@@ -36,7 +36,10 @@ use xplorar_core::tools::batch_rename::{
     apply_batch_rename, preview_batch_rename, BatchRenamePreviewItem, BatchRenameRule,
 };
 use xplorar_core::tools::search::{search_files, SearchHit, SearchQuery};
-use xplorar_core::vfs::archive::{create_zip_archive, delete_from_zip, extract_archive};
+use xplorar_core::vfs::archive::{
+    create_archive, delete_from_zip, detect_archive_tools, extract_archive_with_password,
+    ArchiveCreateOptions, ArchiveToolStatus,
+};
 use xplorar_core::vfs::drives::{list_drives, unmount_drive, DriveInfo};
 use xplorar_core::vfs::local::{
     clear_default_app_handler, home_dir_path, list_trash_entries, open_with_system_app,
@@ -316,8 +319,17 @@ async fn config_save(config: AppConfig) -> XplorarResult<()> {
 // --- Phase 2: Archives & Built-in Viewers ---
 
 #[tauri::command]
-async fn archive_create_zip(sources: Vec<String>, output_zip: String) -> XplorarResult<usize> {
-    tokio::task::spawn_blocking(move || create_zip_archive(&sources, Path::new(&output_zip)))
+fn archive_tool_status() -> ArchiveToolStatus {
+    detect_archive_tools()
+}
+
+#[tauri::command]
+async fn archive_create(
+    sources: Vec<String>,
+    output_path: String,
+    options: ArchiveCreateOptions,
+) -> XplorarResult<usize> {
+    tokio::task::spawn_blocking(move || create_archive(&sources, Path::new(&output_path), &options))
         .await
         .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
 }
@@ -327,12 +339,14 @@ async fn archive_extract(
     archive_path: String,
     internal_prefix: Option<String>,
     dest_dir: String,
+    password: Option<String>,
 ) -> XplorarResult<usize> {
     tokio::task::spawn_blocking(move || {
-        extract_archive(
+        extract_archive_with_password(
             Path::new(&archive_path),
             internal_prefix.as_deref(),
             Path::new(&dest_dir),
+            password.as_deref(),
         )
     })
     .await
@@ -675,7 +689,8 @@ pub fn run() {
             tool_search,
             config_load,
             config_save,
-            archive_create_zip,
+            archive_tool_status,
+            archive_create,
             archive_extract,
             archive_delete_zip_entries,
             viewer_read_text,

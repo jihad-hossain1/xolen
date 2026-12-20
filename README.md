@@ -29,8 +29,8 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **Recursive Search:** Search by filename (glob/regex), file content, hidden files, and **inside archives**.
 
 ### 3. Virtual Archive Support
-- **Inline Tree Browsing:** Expand **ZIP**, **APK**, **JAR**, **EPUB**, **TAR**, **TAR.GZ / TGZ**, and **7z** archives directly as virtual folders via the `archive://` VFS scheme. *(Non-browsable formats like standalone `.sql.gz` open cleanly with the system app.)*
-- **Pack & Extract:** Compress selected items to `.zip`, delete entries inside `.zip` archives, and extract entire archives or selected internal paths to the opposite pane.
+- **Inline Tree Browsing:** Expand **ZIP**, **APK**, **JAR**, **EPUB**, **TAR**, **TAR.GZ / TGZ**, **7z**, and **RAR** *(via `unrar` CLI)* archives directly as virtual folders via the `archive://` VFS scheme. *(Non-browsable formats like standalone `.sql.gz` open cleanly with the system app.)*
+- **Pack, Encrypt & Extract:** Compress selected items to **ZIP** (native **AES-256** password encryption + Store/Fast/Normal/Best compression) or **RAR** (via `rar` CLI with `-hp` header+data encryption), extract password-protected ZIP/RAR/7z archives (auto-prompts for password), delete entries inside `.zip` archives, and configure all defaults in **Settings → Archives**.
 
 ### 4. Built-in Viewers & Media Players
 - **Markdown Previewer (`.md`, `.markdown`, `.mdx`):** Defaults to rendered **Preview** with **Preview / Split / Edit** mode toggle and `Ctrl+S` save. Features **GFM** (tables, task lists, strikethrough, blockquotes, autolinks), syntax-highlighted fenced code blocks with language badges & 1-click **Copy** button, collapsible **Table of Contents (Outline)** sidebar, clickable relative `.md` links & local images, word count / reading time, **Copy MD**, **Export HTML**, and clean **Print** styling.

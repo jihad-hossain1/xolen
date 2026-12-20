@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Activity,
+  Archive,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -28,16 +29,23 @@ export const JobDrawer: React.FC = () => {
   const selectGitTab = useXplorarStore((s) => s.selectGitTab);
   const closeGitTab = useXplorarStore((s) => s.closeGitTab);
 
+  const archiveQueue = useXplorarStore((s) => s.archiveQueue);
+  const dismissArchiveJob = useXplorarStore((s) => s.dismissArchiveJob);
+
   const [expanded, setExpanded] = useState(false);
 
   const jobs = Object.values(jobsMap);
   const hasMinimizedDiskMap = diskMap.isOpen && diskMap.isMinimized;
   const minimizedGitTabs = activeGitTabId === null ? gitTabs : [];
+  const activeArchiveJob = archiveQueue.find((j) => j.status === "running");
+  const queuedArchiveCount = archiveQueue.filter((j) => j.status === "queued").length;
   const runningCount =
     jobs.filter((j) => j.status === "running").length +
     (hasMinimizedDiskMap && diskMap.loading ? 1 : 0) +
-    minimizedGitTabs.filter((t) => t.loadingRepo).length;
-  const totalJobsCount = jobs.length + (hasMinimizedDiskMap ? 1 : 0) + minimizedGitTabs.length;
+    minimizedGitTabs.filter((t) => t.loadingRepo).length +
+    (activeArchiveJob ? 1 : 0);
+  const totalJobsCount =
+    jobs.length + (hasMinimizedDiskMap ? 1 : 0) + minimizedGitTabs.length + archiveQueue.length;
   const diskMapLabel = diskMap.scanPath ? pathBaseName(diskMap.scanPath) : "Disk";
 
   return (
@@ -151,6 +159,71 @@ export const JobDrawer: React.FC = () => {
               );
             })}
 
+            {archiveQueue.map((aj) => (
+              <div
+                key={aj.id}
+                className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 truncate">
+                    {aj.status === "running" && (
+                      <Activity className="h-3.5 w-3.5 animate-pulse text-amber-400" />
+                    )}
+                    {aj.status === "queued" && (
+                      <Archive className="h-3.5 w-3.5 text-zinc-400" />
+                    )}
+                    {aj.status === "completed" && (
+                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                    )}
+                    {aj.status === "failed" && (
+                      <XCircle className="h-3.5 w-3.5 text-rose-400" />
+                    )}
+                    <span className="font-medium uppercase text-zinc-200">
+                      {aj.options.format}
+                    </span>
+                    <span className="truncate text-zinc-300" title={aj.outputPath}>
+                      {aj.archiveName}
+                    </span>
+                    <span className="rounded bg-zinc-800 px-1 py-0.5 text-[10px] text-zinc-400">
+                      {aj.options.compression_level}
+                    </span>
+                    {aj.options.password && (
+                      <span className="rounded bg-amber-500/15 px-1 py-0.5 text-[10px] text-amber-300">
+                        Encrypted
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2 text-[11px] text-zinc-400">
+                    <span>
+                      {aj.status === "queued"
+                        ? "Queued"
+                        : aj.status === "running"
+                          ? "Compressing..."
+                          : aj.status === "completed"
+                            ? `Done (${aj.fileCount ?? aj.sources.length} items)`
+                            : "Failed"}
+                    </span>
+                    {aj.status !== "running" && (
+                      <button
+                        type="button"
+                        onClick={() => dismissArchiveJob(aj.id)}
+                        className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
+                        title={aj.status === "queued" ? "Remove from queue" : "Dismiss"}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {aj.status === "running" && (
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-zinc-800">
+                    <div className="h-full w-2/3 animate-pulse bg-amber-400" />
+                  </div>
+                )}
+                {aj.error && <p className="mt-1 text-[11px] text-rose-400">{aj.error}</p>}
+              </div>
+            ))}
+
             {jobs.map((job) => {
               const pct =
                 job.bytes_total > 0
@@ -225,6 +298,25 @@ export const JobDrawer: React.FC = () => {
         </div>
 
         <div className="flex shrink-0 items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {(activeArchiveJob || queuedArchiveCount > 0) && (
+            <button
+              type="button"
+              onClick={() => setExpanded(true)}
+              className="flex shrink-0 items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-200 hover:bg-amber-500/20"
+              title="Open background compression queue"
+            >
+              <Archive className="h-3 w-3 animate-pulse text-amber-400" />
+              <span className="max-w-[200px] truncate">
+                {activeArchiveJob
+                  ? `Compressing ${activeArchiveJob.archiveName}...`
+                  : `${queuedArchiveCount} queued`}
+                {activeArchiveJob && queuedArchiveCount > 0
+                  ? ` (+${queuedArchiveCount} queued)`
+                  : ""}
+              </span>
+            </button>
+          )}
+
           {minimizedGitTabs.map((t) => {
             const repoName = pathBaseName(t.summary?.repo_root ?? t.targetPath);
             return (
