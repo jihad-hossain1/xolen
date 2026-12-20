@@ -33,6 +33,8 @@ export interface PaneState {
   loadingPaths: string[];
   viewMode: "tree" | "trash";
   error: string | null;
+  history: string[];
+  historyIndex: number;
 }
 
 export interface ToastMessage {
@@ -122,6 +124,8 @@ interface XplorarStore {
   setActivePane: (pane: PaneId) => void;
   clearPaneError: (pane: PaneId) => void;
   navigateRoot: (pane: PaneId, path: string) => Promise<void>;
+  navigateBack: (pane: PaneId) => Promise<void>;
+  navigateForward: (pane: PaneId) => Promise<void>;
   loadDirectory: (pane: PaneId, path: string) => Promise<void>;
   toggleExpand: (pane: PaneId, path: string) => Promise<void>;
   refreshPane: (pane: PaneId) => Promise<void>;
@@ -294,6 +298,8 @@ function makeEmptyPane(rootPath: string): PaneState {
     loadingPaths: [],
     viewMode: "tree",
     error: null,
+    history: [rootPath],
+    historyIndex: 0,
   };
 }
 
@@ -428,22 +434,78 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     })),
 
   navigateRoot: async (pane, path) => {
+    set((s) => {
+      const cur = s.panes[pane];
+      const baseHistory = cur.history.slice(0, cur.historyIndex + 1);
+      const nextHistory =
+        baseHistory[baseHistory.length - 1] === path ? baseHistory : [...baseHistory, path];
+      return {
+        activePane: pane,
+        panes: {
+          ...s.panes,
+          [pane]: {
+            ...cur,
+            rootPath: path,
+            expandedPaths: [path],
+            selectedPaths: [],
+            focusedPath: path,
+            viewMode: "tree",
+            error: null,
+            history: nextHistory,
+            historyIndex: nextHistory.length - 1,
+          },
+        },
+      };
+    });
+    await get().loadDirectory(pane, path);
+  },
+
+  navigateBack: async (pane) => {
+    const cur = get().panes[pane];
+    if (cur.historyIndex <= 0) return;
+    const nextIdx = cur.historyIndex - 1;
+    const targetPath = cur.history[nextIdx];
     set((s) => ({
       activePane: pane,
       panes: {
         ...s.panes,
         [pane]: {
           ...s.panes[pane],
-          rootPath: path,
-          expandedPaths: [path],
+          rootPath: targetPath,
+          expandedPaths: [targetPath],
           selectedPaths: [],
-          focusedPath: path,
+          focusedPath: targetPath,
           viewMode: "tree",
           error: null,
+          historyIndex: nextIdx,
         },
       },
     }));
-    await get().loadDirectory(pane, path);
+    await get().loadDirectory(pane, targetPath);
+  },
+
+  navigateForward: async (pane) => {
+    const cur = get().panes[pane];
+    if (cur.historyIndex >= cur.history.length - 1) return;
+    const nextIdx = cur.historyIndex + 1;
+    const targetPath = cur.history[nextIdx];
+    set((s) => ({
+      activePane: pane,
+      panes: {
+        ...s.panes,
+        [pane]: {
+          ...s.panes[pane],
+          rootPath: targetPath,
+          expandedPaths: [targetPath],
+          selectedPaths: [],
+          focusedPath: targetPath,
+          viewMode: "tree",
+          error: null,
+          historyIndex: nextIdx,
+        },
+      },
+    }));
+    await get().loadDirectory(pane, targetPath);
   },
 
   loadDirectory: async (pane, path) => {

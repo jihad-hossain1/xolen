@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   Archive,
+  ArrowLeft,
+  ArrowRight,
   ChevronDown,
   ChevronRight,
   CornerLeftUp,
@@ -100,6 +102,8 @@ export const TreePane: React.FC<TreePaneProps> = ({
   const setActivePane = useXplorarStore((s) => s.setActivePane);
   const clearPaneError = useXplorarStore((s) => s.clearPaneError);
   const navigateRoot = useXplorarStore((s) => s.navigateRoot);
+  const navigateBack = useXplorarStore((s) => s.navigateBack);
+  const navigateForward = useXplorarStore((s) => s.navigateForward);
   const toggleExpand = useXplorarStore((s) => s.toggleExpand);
   const setFocused = useXplorarStore((s) => s.setFocused);
   const toggleSelect = useXplorarStore((s) => s.toggleSelect);
@@ -219,11 +223,29 @@ export const TreePane: React.FC<TreePaneProps> = ({
             : "border-zinc-800 bg-zinc-900/60 text-zinc-400"
         }`}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
+          <button
+            type="button"
+            onClick={() => void navigateBack(paneId)}
+            disabled={pane.historyIndex <= 0}
+            className="shrink-0 rounded p-0.5 hover:bg-zinc-800 disabled:opacity-35 disabled:hover:bg-transparent"
+            title="Back"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void navigateForward(paneId)}
+            disabled={pane.historyIndex >= pane.history.length - 1}
+            className="shrink-0 rounded p-0.5 hover:bg-zinc-800 disabled:opacity-35 disabled:hover:bg-transparent"
+            title="Forward"
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
           <button
             type="button"
             onClick={() => void navigateRoot(paneId, parentPath(pane.rootPath))}
-            className="rounded p-0.5 hover:bg-zinc-800"
+            className="shrink-0 rounded p-0.5 hover:bg-zinc-800"
             title="Go up one level"
           >
             <CornerLeftUp className="h-3.5 w-3.5" />
