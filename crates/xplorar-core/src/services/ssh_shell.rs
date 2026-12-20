@@ -83,6 +83,8 @@ pub struct SshHost {
     pub jump_host: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
+    #[serde(default)]
+    pub color_theme: Option<String>,
 }
 
 fn default_ssh_port() -> u16 {
@@ -99,6 +101,8 @@ pub struct SshWorkspaceData {
     pub snippets: Vec<SshSnippet>,
     #[serde(default)]
     pub hosts: Vec<SshHost>,
+    #[serde(default)]
+    pub default_terminal_theme: Option<String>,
 }
 
 fn workspace_file_path() -> PathBuf {
@@ -172,6 +176,8 @@ pub struct SshHostExecOptions {
     #[serde(default)]
     pub username: Option<String>,
     #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
     pub key_path: Option<String>,
     #[serde(default)]
     pub agent_forwarding: bool,
@@ -190,6 +196,7 @@ pub async fn run_ssh_command(
         host,
         port,
         username,
+        password: None,
         key_path: None,
         agent_forwarding: false,
         jump_host: None,

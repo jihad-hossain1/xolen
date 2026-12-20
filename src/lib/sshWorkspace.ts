@@ -2,6 +2,7 @@ import type { SshGroup, SshHost, SshIdentity } from "../types/vfs";
 
 export interface EffectiveHostConfig {
   username: string | null;
+  password: string | null;
   port: number;
   keyPath: string | null;
   agentForwarding: boolean;
@@ -31,12 +32,13 @@ export function resolveEffectiveHostConfig(
     group?.default_username?.trim() ||
     null;
 
+  const password = host.password || identity?.password || null;
   const port = host.port || group?.default_port || 22;
   const keyPath = host.key_path?.trim() || identity?.key_path?.trim() || null;
   const agentForwarding = Boolean(host.agent_forwarding || identity?.agent_forwarding);
   const jumpHost = host.jump_host?.trim() || null;
 
-  return { username, port, keyPath, agentForwarding, jumpHost };
+  return { username, password, port, keyPath, agentForwarding, jumpHost };
 }
 
 export function buildSshCommandString(

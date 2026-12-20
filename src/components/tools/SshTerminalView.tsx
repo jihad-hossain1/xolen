@@ -14,6 +14,7 @@ import {
   KeyRound,
   Minus,
   MoreVertical,
+  Palette,
   Plus,
   Rows2,
   Search,
@@ -34,11 +35,10 @@ import {
   makeId,
   resolveEffectiveHostConfig,
 } from "../../lib/sshWorkspace";
-import {
-  useXplorarStore,
-  type SshWorkspaceInitialSession,
-} from "../../store/useXplorarStore";
+import { useXplorarStore, type SshWorkspaceInitialSession } from "../../store/useXplorarStore";
+import { getTerminalTheme } from "../../lib/terminalThemes";
 import { PtyTerminalPane } from "./PtyTerminalPane";
+import { TerminalThemePickerModal } from "./TerminalThemePickerModal";
 import type {
   SshGroup,
   SshHost,
@@ -70,6 +70,7 @@ interface SessionTab {
   host?: SshHost;
   sshOpts?: SshHostExecOptions;
   startupCommand?: string | null;
+  colorTheme?: string | null;
   splitLayout: "single" | "horizontal" | "vertical";
   panes: SplitPane[];
   activePaneId: string;
@@ -142,6 +143,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   const [formJumpHost, setFormJumpHost] = useState("");
   const [formStartupSnippetId, setFormStartupSnippetId] = useState("");
   const [formNotes, setFormNotes] = useState("");
+  const [formColorTheme, setFormColorTheme] = useState("");
+  const [showDrawerThemes, setShowDrawerThemes] = useState(false);
 
   // Host context menu
   const [contextMenu, setContextMenu] = useState<{
@@ -162,8 +165,10 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   const [snipCmd, setSnipCmd] = useState("");
   const [snipDesc, setSnipDesc] = useState("");
 
-  // Active terminal snippet picker & tab context menu / inline rename
+  // Active terminal snippet picker, theme picker & tab context menu / inline rename
   const [showSnippetPicker, setShowSnippetPicker] = useState(false);
+  const [themePickerTabId, setThemePickerTabId] = useState<string | null>(null);
+  const [previewThemeMap, setPreviewThemeMap] = useState<Record<string, string | null>>({});
   const [tabContextMenu, setTabContextMenu] = useState<{
     x: number;
     y: number;
@@ -258,6 +263,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     setFormJumpHost(host?.jump_host ?? "");
     setFormStartupSnippetId(host?.startup_snippet_id ?? "");
     setFormNotes(host?.notes ?? "");
+    setFormColorTheme(host?.color_theme ?? "");
+    setShowDrawerThemes(false);
     setHostDrawerOpen(true);
   };
 
@@ -289,6 +296,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       jump_host: formJumpHost.trim() || null,
       startup_snippet_id: formStartupSnippetId || null,
       notes: formNotes.trim() || null,
+      color_theme: formColorTheme || null,
     };
   };
 
@@ -382,6 +390,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       id,
       kind: "local",
       title: "Local Terminal",
+      colorTheme: workspace.default_terminal_theme ?? null,
       splitLayout: "single",
       panes: [{ id }],
       activePaneId: id,
@@ -410,12 +419,14 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
         host: host.address,
         port: eff.port,
         username: eff.username,
+        password: eff.password,
         key_path: eff.keyPath,
         agent_forwarding: eff.agentForwarding,
         jump_host: eff.jumpHost,
         command: "",
       },
       startupCommand: startupSnippet?.command ?? null,
+      colorTheme: host.color_theme ?? workspace.default_terminal_theme ?? null,
       splitLayout: "single",
       panes: [{ id }],
       activePaneId: id,
@@ -433,6 +444,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       host: tab.host,
       sshOpts: tab.sshOpts,
       startupCommand: tab.startupCommand,
+      colorTheme: tab.colorTheme ?? null,
       splitLayout: "single",
       panes: [{ id }],
       activePaneId: id,
@@ -469,8 +481,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
 
   const closeSplitPane = (tabId: string, paneId: string) => {
     void ipc.ptyClose(paneId);
-    setSessions((prev) =>
-      prev
+    setSessions((prev) => {
+      const next = prev
         .map((t) => {
           if (t.id !== tabId) return t;
           const remaining = t.panes.filter((p) => p.id !== paneId);
@@ -483,8 +495,14 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
               t.activePaneId === paneId ? remaining[remaining.length - 1].id : t.activePaneId,
           };
         })
-        .filter((x): x is SessionTab => x !== null),
-    );
+        .filter((x): x is SessionTab => x !== null);
+      if (!next.some((t) => t.id === tabId)) {
+        setActiveTab((cur) =>
+          cur === tabId ? (next[next.length - 1]?.id ?? "vaults") : cur,
+        );
+      }
+      return next;
+    });
   };
 
   const startRenameTab = (tab: SessionTab) => {
@@ -526,6 +544,29 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       }
     }
     onClose();
+  };
+
+  const applySessionTheme = async (session: SessionTab, themeId: string) => {
+    setSessions((prev) =>
+      prev.map((s) => (s.id === session.id ? { ...s, colorTheme: themeId } : s)),
+    );
+    setThemePickerTabId(null);
+    if (session.kind === "ssh" && session.host) {
+      const hostId = session.host.id;
+      const hosts = workspace.hosts.map((h) =>
+        h.id === hostId ? { ...h, color_theme: themeId } : h,
+      );
+      await persistWorkspace({ ...workspace, hosts });
+      setSessions((prev) =>
+        prev.map((s) =>
+          s.host?.id === hostId
+            ? { ...s, colorTheme: themeId, host: { ...s.host, color_theme: themeId } }
+            : s,
+        ),
+      );
+    } else {
+      await persistWorkspace({ ...workspace, default_terminal_theme: themeId });
+    }
   };
 
   const openExternal = async (host: SshHost) => {
@@ -906,8 +947,17 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                                   {badge.label}
                                 </div>
                                 <div className="min-w-0 flex-1">
-                                  <div className="truncate font-semibold text-zinc-100">
-                                    {host.label}
+                                  <div className="flex items-center gap-1.5 truncate font-semibold text-zinc-100">
+                                    <span className="truncate">{host.label}</span>
+                                    {host.color_theme && (
+                                      <span
+                                        style={{
+                                          backgroundColor: getTerminalTheme(host.color_theme).preview.accent,
+                                        }}
+                                        className="h-2 w-2 shrink-0 rounded-full border border-zinc-600"
+                                        title={`Theme: ${getTerminalTheme(host.color_theme).name}`}
+                                      />
+                                    )}
                                   </div>
                                   <div className="truncate font-mono text-[11px] text-zinc-400">
                                     ssh, {eff.username ? `${eff.username}@` : ""}
@@ -1278,6 +1328,17 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setThemePickerTabId(session.id)}
+                      className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-[11px] text-zinc-200 hover:bg-zinc-700"
+                      title="Select Color Theme with live preview (saved per host)"
+                    >
+                      <Palette className="h-3 w-3 text-amber-400" />
+                      <span className="hidden sm:inline">Theme</span>
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => splitTab(session.id, "horizontal")}
@@ -1405,22 +1466,31 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                         sessionId={pane.id}
                         kind={session.kind}
                         isVisible={isActive && isTabActive}
+                        themeId={
+                          previewThemeMap[session.id] ??
+                          session.colorTheme ??
+                          workspace.default_terminal_theme
+                        }
                         sshOpts={session.sshOpts}
                         startupCommand={session.startupCommand}
-                        onExit={() =>
-                          setSessions((prev) =>
-                            prev.map((s) =>
-                              s.id === session.id
-                                ? {
-                                    ...s,
-                                    panes: s.panes.map((p) =>
-                                      p.id === pane.id ? { ...p, exited: true } : p,
-                                    ),
-                                  }
-                                : s,
-                            ),
-                          )
-                        }
+                        onExit={(exitCode) => {
+                          if (exitCode === 0) {
+                            closeSplitPane(session.id, pane.id);
+                          } else {
+                            setSessions((prev) =>
+                              prev.map((s) =>
+                                s.id === session.id
+                                  ? {
+                                      ...s,
+                                      panes: s.panes.map((p) =>
+                                        p.id === pane.id ? { ...p, exited: true } : p,
+                                      ),
+                                    }
+                                  : s,
+                              ),
+                            );
+                          }
+                        }}
                         onError={(msg) => pushToast("error", msg)}
                       />
                     </div>
@@ -1526,7 +1596,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                 <div className="relative">
                   <input
                     type={showPassword ? "text" : "password"}
-                    placeholder="Password (optional, reference only)"
+                    placeholder="Password (optional, auto-fills on connect)"
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
                     className="w-full rounded border border-zinc-700 bg-zinc-900 py-1.5 pr-8 pl-2.5 text-zinc-100"
@@ -1603,6 +1673,32 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                     </option>
                   ))}
                 </select>
+
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowDrawerThemes(true)}
+                    className="flex w-full items-center justify-between rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Palette className="h-3.5 w-3.5 text-amber-400" />
+                      Color Theme
+                    </span>
+                    <span className="flex items-center gap-1.5 text-[11px] text-zinc-400">
+                      <span
+                        style={{
+                          backgroundColor: getTerminalTheme(
+                            formColorTheme || workspace.default_terminal_theme,
+                          ).preview.accent,
+                        }}
+                        className="h-2.5 w-2.5 rounded-full border border-zinc-600"
+                      />
+                      {formColorTheme
+                        ? getTerminalTheme(formColorTheme).name
+                        : "Default"}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1623,6 +1719,56 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
               </button>
             </div>
           </div>
+        )}
+
+        {/* Live Color Theme Picker Modal (for active session tab) */}
+        {themePickerTabId && (() => {
+          const targetSession = sessions.find((s) => s.id === themePickerTabId);
+          if (!targetSession) return null;
+          return (
+            <TerminalThemePickerModal
+              title={
+                targetSession.kind === "ssh"
+                  ? `Saved per host for "${targetSession.title}"`
+                  : "Saved as default theme for Local Terminal"
+              }
+              initialThemeId={
+                targetSession.colorTheme ?? workspace.default_terminal_theme
+              }
+              onPreview={(tid) =>
+                setPreviewThemeMap((prev) => ({ ...prev, [targetSession.id]: tid }))
+              }
+              onApply={(tid) => {
+                setPreviewThemeMap((prev) => {
+                  const next = { ...prev };
+                  delete next[targetSession.id];
+                  return next;
+                });
+                void applySessionTheme(targetSession, tid);
+              }}
+              onClose={() => {
+                setPreviewThemeMap((prev) => {
+                  const next = { ...prev };
+                  delete next[targetSession.id];
+                  return next;
+                });
+                setThemePickerTabId(null);
+              }}
+            />
+          );
+        })()}
+
+        {/* Live Color Theme Picker Modal (for Host Drawer) */}
+        {showDrawerThemes && (
+          <TerminalThemePickerModal
+            title={`Host theme for "${formLabel.trim() || formAddress.trim() || "New Host"}"`}
+            initialThemeId={formColorTheme || workspace.default_terminal_theme}
+            onApply={(tid) => {
+              setFormColorTheme(tid);
+              setShowDrawerThemes(false);
+            }}
+            onClose={() => setShowDrawerThemes(false)}
+          />
         )}
 
         {/* Session Tab Right-Click Context Menu (Termius style) */}

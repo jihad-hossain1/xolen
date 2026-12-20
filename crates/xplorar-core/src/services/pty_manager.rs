@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(not(target_os = "android"))]
 struct PtySession {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Box<dyn Child + Send + Sync>,
 }
 
@@ -60,7 +60,7 @@ impl PtyManager {
                 cmd.cwd(crate::platform::app_home_dir());
             }
             cmd.env("TERM", "xterm-256color");
-            self.spawn_pty(session_id, cols, rows, cmd, None, on_data, on_exit)
+            self.spawn_pty(session_id, cols, rows, cmd, None, None, on_data, on_exit)
         }
     }
 
@@ -112,17 +112,31 @@ impl PtyManager {
             };
             cmd.arg(target);
             cmd.env("TERM", "xterm-256color");
-            self.spawn_pty(session_id, cols, rows, cmd, startup_command, on_data, on_exit)
+            let saved_password = opts
+                .password
+                .filter(|pw| !pw.is_empty());
+            self.spawn_pty(
+                session_id,
+                cols,
+                rows,
+                cmd,
+                saved_password,
+                startup_command,
+                on_data,
+                on_exit,
+            )
         }
     }
 
     #[cfg(not(target_os = "android"))]
+    #[allow(clippy::too_many_arguments)]
     fn spawn_pty<F, E>(
         &self,
         session_id: String,
         cols: u16,
         rows: u16,
         cmd: CommandBuilder,
+        saved_password: Option<String>,
         startup_command: Option<String>,
         on_data: F,
         on_exit: E,
@@ -154,16 +168,22 @@ impl PtyManager {
             .master
             .try_clone_reader()
             .map_err(|e| XplorarError::CommandFailed(format!("Failed to clone PTY reader: {e}")))?;
-        let mut writer = pair
-            .master
-            .take_writer()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to take PTY writer: {e}")))?;
+        let writer = Arc::new(Mutex::new(
+            pair.master
+                .take_writer()
+                .map_err(|e| XplorarError::CommandFailed(format!("Failed to take PTY writer: {e}")))?,
+        ));
 
-        if let Some(startup) = startup_command {
-            let trimmed = startup.trim();
-            if !trimmed.is_empty() {
-                let _ = writer.write_all(format!("{trimmed}\n").as_bytes());
-                let _ = writer.flush();
+        // Only run startup command immediately when we are NOT waiting to auto-send a password
+        let mut pending_startup = startup_command
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        if saved_password.is_none() {
+            if let Some(startup) = pending_startup.take() {
+                if let Ok(mut w) = writer.lock() {
+                    let _ = w.write_all(format!("{startup}\n").as_bytes());
+                    let _ = w.flush();
+                }
             }
         }
 
@@ -176,7 +196,7 @@ impl PtyManager {
                 session_id.clone(),
                 PtySession {
                     master: pair.master,
-                    writer,
+                    writer: Arc::clone(&writer),
                     child,
                 },
             );
@@ -185,12 +205,60 @@ impl PtyManager {
         let sessions_ref = Arc::clone(&self.sessions);
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
+            let mut password_to_send = saved_password;
+            let mut password_sent = false;
+            let mut startup_after_auth = pending_startup;
+            let mut tail_buf = String::new();
+
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
                         let chunk = String::from_utf8_lossy(&buf[..n]).to_string();
-                        on_data(chunk);
+                        on_data(chunk.clone());
+
+                        // Auto-send saved password once when OpenSSH prompts for it
+                        if !password_sent {
+                            if let Some(ref pw) = password_to_send {
+                                tail_buf.push_str(&chunk.to_lowercase());
+                                if tail_buf.len() > 512 {
+                                    let drain = tail_buf.len() - 512;
+                                    tail_buf.drain(..drain);
+                                }
+                                if tail_buf.contains("password:") {
+                                    password_sent = true;
+                                    if let Ok(mut w) = writer.lock() {
+                                        let _ = w.write_all(format!("{pw}\n").as_bytes());
+                                        let _ = w.flush();
+                                    }
+                                    password_to_send = None;
+                                    tail_buf.clear();
+                                    continue;
+                                }
+                            }
+                        } else if let Some(startup) = startup_after_auth.take() {
+                            // Wait until the remote shell prompt appears after authentication
+                            tail_buf.push_str(&chunk);
+                            if tail_buf.len() > 512 {
+                                let drain = tail_buf.len() - 512;
+                                tail_buf.drain(..drain);
+                            }
+                            let lower = tail_buf.to_lowercase();
+                            if !lower.contains("password:")
+                                && !lower.contains("permission denied")
+                                && (tail_buf.contains('$')
+                                    || tail_buf.contains('#')
+                                    || tail_buf.contains('>'))
+                            {
+                                if let Ok(mut w) = writer.lock() {
+                                    let _ = w.write_all(format!("{startup}\n").as_bytes());
+                                    let _ = w.flush();
+                                }
+                            } else {
+                                // Not ready yet; put back until next chunk
+                                startup_after_auth = Some(startup);
+                            }
+                        }
                     }
                     Err(_) => break,
                 }
@@ -225,15 +293,20 @@ impl PtyManager {
         }
         #[cfg(not(target_os = "android"))]
         {
-            let mut map = self
-                .sessions
-                .lock()
-                .map_err(|_| XplorarError::CommandFailed("PTY session lock poisoned".to_string()))?;
-            if let Some(sess) = map.get_mut(session_id) {
-                sess.writer
-                    .write_all(data.as_bytes())
+            let writer_arc = {
+                let map = self
+                    .sessions
+                    .lock()
+                    .map_err(|_| XplorarError::CommandFailed("PTY session lock poisoned".to_string()))?;
+                map.get(session_id).map(|s| Arc::clone(&s.writer))
+            };
+            if let Some(w_arc) = writer_arc {
+                let mut w = w_arc
+                    .lock()
+                    .map_err(|_| XplorarError::CommandFailed("PTY writer lock poisoned".to_string()))?;
+                w.write_all(data.as_bytes())
                     .map_err(|e| XplorarError::CommandFailed(format!("PTY write failed: {e}")))?;
-                let _ = sess.writer.flush();
+                let _ = w.flush();
             }
             Ok(())
         }

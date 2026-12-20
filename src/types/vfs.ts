@@ -358,6 +358,7 @@ export interface SshHost {
   startup_snippet_id?: string | null;
   jump_host?: string | null;
   notes?: string | null;
+  color_theme?: string | null;
 }
 
 export interface SshWorkspaceData {
@@ -365,12 +366,14 @@ export interface SshWorkspaceData {
   identities: SshIdentity[];
   snippets: SshSnippet[];
   hosts: SshHost[];
+  default_terminal_theme?: string | null;
 }
 
 export interface SshHostExecOptions {
   host: string;
   port?: number | null;
   username?: string | null;
+  password?: string | null;
   key_path?: string | null;
   agent_forwarding?: boolean;
   jump_host?: string | null;

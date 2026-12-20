@@ -3,12 +3,14 @@ import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { ipc } from "../../lib/ipc";
+import { getTerminalTheme } from "../../lib/terminalThemes";
 import type { SshHostExecOptions } from "../../types/vfs";
 
 interface PtyTerminalPaneProps {
   sessionId: string;
   kind: "local" | "ssh";
   isVisible: boolean;
+  themeId?: string | null;
   cwd?: string | null;
   sshOpts?: SshHostExecOptions;
   startupCommand?: string | null;
@@ -20,6 +22,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   sessionId,
   kind,
   isVisible,
+  themeId,
   cwd,
   sshOpts,
   startupCommand,
@@ -30,6 +33,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const startedRef = useRef(false);
+  const themeDef = getTerminalTheme(themeId);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -40,28 +44,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       fontSize: 13,
       fontFamily:
         '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
-      theme: {
-        background: "#09090b",
-        foreground: "#f4f4f5",
-        cursor: "#f59e0b",
-        selectionBackground: "rgba(245, 158, 11, 0.28)",
-        black: "#18181b",
-        red: "#f87171",
-        green: "#4ade80",
-        yellow: "#fbbf24",
-        blue: "#60a5fa",
-        magenta: "#e879f9",
-        cyan: "#22d3ee",
-        white: "#e4e4e7",
-        brightBlack: "#52525b",
-        brightRed: "#fca5a5",
-        brightGreen: "#86efac",
-        brightYellow: "#fde68a",
-        brightBlue: "#93c5fd",
-        brightMagenta: "#f0abfc",
-        brightCyan: "#67e8f9",
-        brightWhite: "#fafafa",
-      },
+      theme: themeDef.theme,
       scrollback: 5000,
     });
 
@@ -150,6 +133,12 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   }, [sessionId]);
 
   useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.theme = themeDef.theme;
+  }, [themeDef]);
+
+  useEffect(() => {
     if (!isVisible) return;
     const id = window.setTimeout(() => {
       try {
@@ -169,7 +158,8 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   return (
     <div
       ref={containerRef}
-      className="h-full w-full overflow-hidden bg-[#09090b] p-1.5"
+      style={{ backgroundColor: themeDef.theme.background }}
+      className="h-full w-full overflow-hidden p-1.5"
     />
   );
 };
