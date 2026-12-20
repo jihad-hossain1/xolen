@@ -3,8 +3,9 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
+use std::path::Path;
 #[cfg(not(target_os = "android"))]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(not(target_os = "android"))]
 use std::process::Command;
 
