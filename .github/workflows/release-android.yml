@@ -19,6 +19,8 @@ jobs:
   build-android:
     name: Build & Attach Android Release APK (arm64)
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -178,9 +180,24 @@ jobs:
           ls -lh "$OUT_APK"
 
       - name: Attach APK to GitHub Release
-        uses: softprops/action-gh-release@v2
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: ${{ steps.meta.outputs.tag }}
-          files: linux-xplorar-v*.apk
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=(linux-xplorar-v*.apk)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "Error: no built APK matching linux-xplorar-v*.apk found" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Uploading Android APK to existing release $TAG..."
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            echo "Release $TAG does not exist yet; creating it with Android APK..."
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "Linux Xplorar $TAG" \
+              --notes "Manual Android arm64 release APK." \
+              --target "${GITHUB_SHA}"
+          fi
