@@ -174,7 +174,7 @@ Windows x64 (`x86_64-pc-windows-msvc`) builds are available both via a **manual-
 1. **GitHub Actions (Manual):**
    - Open **Actions → Release Windows App (Manual) → Run workflow**.
    - Optionally enter a release tag (defaults to the latest `v*` tag, or `v<package.json version>` if none exists).
-   - Runs tests, builds via `setups/windows/build.ps1` on `windows-latest`, and attaches both `linux-xplorar-v<version>-windows-x64-setup.exe` (NSIS installer) and `linux-xplorar-v<version>-windows-x64-portable.zip` to that GitHub Release.
+   - Runs tests, builds via `setups/windows/build.ps1` on `windows-latest`, and attaches both `linux-xplorar-v<version>-windows-x64.msi` (offline MSI installer with bundled WebView2) and `linux-xplorar-v<version>-windows-x64-portable.zip` (slim portable ZIP) to that GitHub Release.
 2. **Local Build on Windows (PowerShell):**
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/setup.ps1

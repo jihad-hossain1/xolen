@@ -2,6 +2,16 @@ export type FeedbackType = "bug" | "issue" | "feature" | "other";
 
 export const FEEDBACK_TITLE_MAX = 250;
 export const FEEDBACK_DESC_MAX = 1000;
+export const FEEDBACK_APP_BASE_NAME = "linux_xplorar";
+
+export function buildFeedbackApplicationName(platform: string): string {
+  const normalized = platform
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return normalized ? `${FEEDBACK_APP_BASE_NAME}_${normalized}` : FEEDBACK_APP_BASE_NAME;
+}
 
 export interface FeedbackPayload {
   type: FeedbackType;
@@ -10,6 +20,7 @@ export interface FeedbackPayload {
   screenshotUrl: string | null;
   appVersion: string;
   platform: string;
+  applicationName: string;
 }
 
 export function validateFeedbackInput(
@@ -84,9 +95,21 @@ export async function uploadFeedbackScreenshot(
   return uploadedUrl;
 }
 
+export function buildFeedbackHeaders(apiKey?: string): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  const key = apiKey?.trim();
+  if (key) {
+    headers["x-api-key"] = key;
+  }
+  return headers;
+}
+
 export async function submitFeedback(
   payload: FeedbackPayload,
   apiUrl = import.meta.env.VITE_FEEDBACK_API_URL as string | undefined,
+  apiKey = import.meta.env.VITE_FEEDBACK_API_KEY as string | undefined,
 ): Promise<void> {
   const url = apiUrl?.trim();
   if (!url) {
@@ -94,7 +117,7 @@ export async function submitFeedback(
   }
   const res = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: buildFeedbackHeaders(apiKey),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {

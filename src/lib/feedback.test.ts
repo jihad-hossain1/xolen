@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildFeedbackApplicationName,
+  buildFeedbackHeaders,
   extractUploadedUrl,
   FEEDBACK_DESC_MAX,
   FEEDBACK_TITLE_MAX,
@@ -41,5 +43,26 @@ describe("feedback helpers", () => {
       "https://cdn.example/c.png",
     );
     expect(extractUploadedUrl({})).toBeNull();
+  });
+
+  it("builds dynamic platform-specific applicationName values", () => {
+    expect(buildFeedbackApplicationName("windows")).toBe("linux_xplorar_windows");
+    expect(buildFeedbackApplicationName("linux")).toBe("linux_xplorar_linux");
+    expect(buildFeedbackApplicationName("android")).toBe("linux_xplorar_android");
+    expect(buildFeedbackApplicationName("macOS")).toBe("linux_xplorar_macos");
+    expect(buildFeedbackApplicationName("   ")).toBe("linux_xplorar");
+  });
+
+  it("includes x-api-key header when configured", () => {
+    expect(buildFeedbackHeaders(undefined)).toEqual({
+      "Content-Type": "application/json",
+    });
+    expect(buildFeedbackHeaders("   ")).toEqual({
+      "Content-Type": "application/json",
+    });
+    expect(buildFeedbackHeaders("  secret-key-123  ")).toEqual({
+      "Content-Type": "application/json",
+      "x-api-key": "secret-key-123",
+    });
   });
 });

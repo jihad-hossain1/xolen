@@ -4,5 +4,6 @@
   "description": "...",
   "screenshotUrl": "https://res.cloudinary.com/.../image.jpg" | null,
   "appVersion": "0.1.0",
-  "platform": "linux" | "windows" | "android"
+  "platform": "linux" | "windows" | "android",
+  "applicationName": "linux_xplorar"
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ImagePlus, MessageSquarePlus, Send, Trash2, X } from "lucide-react";
 import pkg from "../../../package.json";
 import {
+  buildFeedbackApplicationName,
   FEEDBACK_DESC_MAX,
   FEEDBACK_TITLE_MAX,
   submitFeedback,
@@ -76,6 +77,7 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({ onClose }) => {
         screenshotUrl,
         appVersion: pkg.version,
         platform: platform.platform,
+        applicationName: buildFeedbackApplicationName(platform.platform),
       });
       pushToast("success", "Feedback submitted. Thank you!");
       onClose();
@@ -191,7 +193,8 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({ onClose }) => {
           {/* Screenshot (optional) */}
           <div className="space-y-1.5">
             <label className="font-semibold text-zinc-300">
-              Screenshot <span className="font-normal text-zinc-500">(optional)</span>
+              Screenshot{" "}
+              <span className="font-normal text-zinc-500">(optional)</span>
             </label>
             {previewUrl ? (
               <div className="relative overflow-hidden rounded-lg border border-zinc-700 bg-zinc-950 p-2">
@@ -224,8 +227,11 @@ export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({ onClose }) => {
           </div>
 
           <div className="text-[10px] text-zinc-500">
-            Includes app version <span className="font-mono text-zinc-400">v{pkg.version}</span>{" "}
-            and platform <span className="font-mono text-zinc-400">{platform.platform}</span>.
+            Includes app version{" "}
+            <span className="font-mono text-zinc-400">v{pkg.version}</span> and
+            platform{" "}
+            <span className="font-mono text-zinc-400">{platform.platform}</span>
+            .
           </div>
         </div>
 
