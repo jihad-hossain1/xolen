@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$OutDir = "dist-windows",
     [switch]$SkipTests,
@@ -67,8 +67,8 @@ try {
         Write-Host "==> Building optimized portable Windows executable"
         Invoke-Checked "npx" @("tauri", "build", "--target", "x86_64-pc-windows-msvc", "--no-bundle")
     } else {
-        Write-Host "==> Building optimized Windows executable and offline MSI installer (with bundled WebView2)"
-        Invoke-Checked "npx" @("tauri", "build", "--target", "x86_64-pc-windows-msvc", "--bundles", "msi", "--config", $WindowsConf)
+        Write-Host "==> Building optimized Windows executable and offline MSI + NSIS installers (with bundled WebView2)"
+        Invoke-Checked "npx" @("tauri", "build", "--target", "x86_64-pc-windows-msvc", "--bundles", "msi,nsis", "--config", $WindowsConf)
     }
 
     $CargoTargetDir = if (-not [string]::IsNullOrWhiteSpace($env:CARGO_TARGET_DIR)) {
@@ -131,6 +131,15 @@ Data & settings:
         $OutMsi = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-windows-x64.msi"
         Copy-Item -Force -Path $MsiFile.FullName -Destination $OutMsi
         Write-Host "==> Created offline MSI installer: $OutMsi"
+
+        $NsisDir = Join-Path $TargetReleaseDir "bundle\nsis"
+        $SetupExe = Get-ChildItem -Path $NsisDir -Filter "*-setup.exe" -File | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (-not $SetupExe) {
+            throw "NSIS installer (*-setup.exe) not found under $NsisDir"
+        }
+        $OutSetupExe = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-windows-x64-setup.exe"
+        Copy-Item -Force -Path $SetupExe.FullName -Destination $OutSetupExe
+        Write-Host "==> Created offline NSIS installer: $OutSetupExe"
     }
 
     Write-Host "==> Windows build complete."

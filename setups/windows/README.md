@@ -8,7 +8,7 @@ Develop, run, and package **Linux Xplorar** for Windows 10/11 (`x86_64-pc-window
 | :--- | :--- | :--- |
 | [`setup.ps1`](./setup.ps1) | Windows 10/11 | Installs Node.js LTS, Rustup (`x86_64-pc-windows-msvc`), VS 2022 C++ Build Tools, WebView2, NSIS via `winget`, and runs `npm ci`. |
 | [`dev.ps1`](./dev.ps1) | Windows 10/11 | Launches `npx tauri dev` locally on Windows. |
-| [`build.ps1`](./build.ps1) | Windows 10/11 | Runs checks and produces `*-windows-x64.msi` (offline MSI with bundled WebView2) + `*-windows-x64-portable.zip` (slim portable archive) in `dist-windows/`. |
+| [`build.ps1`](./build.ps1) | Windows 10/11 | Runs checks and produces `*-windows-x64.msi` (offline MSI), `*-windows-x64-setup.exe` (offline NSIS), and `*-windows-x64-portable.zip` (slim portable archive) in `dist-windows/`. |
 | [`setup-linux-cross.sh`](./setup-linux-cross.sh) | Linux | Installs `lld`, `llvm`, `clang`, `nsis`, `zip`, Rust `x86_64-pc-windows-msvc`, and `cargo-xwin`. |
 | [`build-from-linux.sh`](./build-from-linux.sh) | Linux | Cross-compiles Windows x64 NSIS installer & portable zip from Linux into `dist-windows/`. |
 
@@ -34,14 +34,15 @@ Develop, run, and package **Linux Xplorar** for Windows 10/11 (`x86_64-pc-window
    powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/dev.ps1
    ```
 
-3. **Build Release Offline MSI & Portable Zip:**
+3. **Build Release Offline MSI, NSIS EXE & Portable Zip:**
    ```powershell
    npm run build:windows
    # Or skip tests / build portable zip only:
    powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/build.ps1 -SkipTests
    powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/build.ps1 -PortableOnly
    ```
-   - `linux-xplorar-v<ver>-windows-x64.msi`: Bundles the **WebView2 Offline Installer** (`offlineInstaller`, silent) so installation requires zero internet access.
+   - `linux-xplorar-v<ver>-windows-x64.msi`: Offline MSI installer with bundled **WebView2 Offline Installer** (`offlineInstaller`, silent).
+   - `linux-xplorar-v<ver>-windows-x64-setup.exe`: Offline NSIS `.exe` installer with bundled **WebView2 Offline Installer** (`offlineInstaller`, silent).
    - `linux-xplorar-v<ver>-windows-x64-portable.zip`: Slim, optimally compressed portable archive (`linux-xplorar.exe` + `README.txt`) that uses the system WebView2 runtime on Windows 10/11.
 
 ---
