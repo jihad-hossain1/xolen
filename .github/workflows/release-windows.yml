@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   build-windows:
-    name: Build & Attach Windows x64 Release (Offline MSI + Portable ZIP)
+    name: Build & Attach Windows x64 Release (Offline MSI + NSIS EXE + Portable ZIP)
     runs-on: windows-latest
     permissions:
       contents: write
@@ -99,7 +99,7 @@ jobs:
           npm test
           cargo test -p xplorar-core
 
-      - name: Build & package Windows x64 offline MSI installer and portable zip
+      - name: Build & package Windows x64 offline MSI, NSIS setup.exe, and portable zip
         shell: pwsh
         run: |
           .\setups\windows\build.ps1 -OutDir dist-release -SkipTests
@@ -114,6 +114,7 @@ jobs:
           set -euo pipefail
           FILES=(
             "dist-release/linux-xplorar-v${VERSION}-windows-x64.msi"
+            "dist-release/linux-xplorar-v${VERSION}-windows-x64-setup.exe"
             "dist-release/linux-xplorar-v${VERSION}-windows-x64-portable.zip"
           )
           for f in "${FILES[@]}"; do
@@ -129,6 +130,6 @@ jobs:
             echo "Release $TAG does not exist yet; creating it with Windows artifacts..."
             gh release create "$TAG" "${FILES[@]}" \
               --title "Linux Xplorar $TAG" \
-              --notes "Manual Windows x64 release (offline MSI installer with bundled WebView2 + slim portable ZIP)." \
+              --notes "Manual Windows x64 release (offline MSI + offline NSIS setup.exe with bundled WebView2 + slim portable ZIP)." \
               --target "${GITHUB_SHA}"
           fi
