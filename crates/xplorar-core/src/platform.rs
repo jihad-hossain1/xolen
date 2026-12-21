@@ -84,7 +84,7 @@ impl PlatformCapabilities {
                 supports_drives: true,
                 supports_app_manager: false,
                 supports_git: false,
-                supports_ssh: false,
+                supports_ssh: true,
                 supports_system_open: false,
                 supports_smb: false,
                 supports_rclone: false,

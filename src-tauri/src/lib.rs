@@ -767,7 +767,7 @@ fn pty_start_local(
 }
 
 #[tauri::command]
-fn pty_start_ssh(
+async fn pty_start_ssh(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     session_id: String,

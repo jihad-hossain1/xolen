@@ -108,6 +108,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   onOpenNetwork,
 }) => {
   const pushToast = useXplorarStore((s) => s.pushToast);
+  const platform = useXplorarStore((s) => s.platform);
+  const isAndroid = platform.platform === "android";
   const openNewSshWorkspace = useXplorarStore((s) => s.openNewSshWorkspace);
   const setSshWorkspaceSessionCount = useXplorarStore(
     (s) => s.setSshWorkspaceSessionCount,
@@ -607,7 +609,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       }
     >
       <div className="relative flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl">
-        {/* Top Termius-style Tab Bar */}
+        {/* Top Workspace Tab Bar */}
         <div className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/80 px-2 py-1.5 text-xs">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <span className="hidden shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 sm:inline">
@@ -698,14 +700,16 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
               </div>
             ))}
 
-            <button
-              type="button"
-              onClick={openLocalTerminal}
-              className="ml-0.5 flex shrink-0 items-center justify-center rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300"
-              title="New Local Terminal Tab"
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
+            {!isAndroid && (
+              <button
+                type="button"
+                onClick={openLocalTerminal}
+                className="ml-0.5 flex shrink-0 items-center justify-center rounded-md p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300"
+                title="New Local Terminal Tab"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
           <div className="flex shrink-0 items-center gap-0.5">
@@ -742,14 +746,16 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                   <Plus className="h-3.5 w-3.5" />
                   New host
                 </button>
-                <button
-                  type="button"
-                  onClick={openLocalTerminal}
-                  className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 font-medium text-zinc-200 hover:bg-zinc-700"
-                >
-                  <Terminal className="h-3.5 w-3.5 text-amber-400" />
-                  Terminal
-                </button>
+                {!isAndroid && (
+                  <button
+                    type="button"
+                    onClick={openLocalTerminal}
+                    className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 font-medium text-zinc-200 hover:bg-zinc-700"
+                  >
+                    <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                    Terminal
+                  </button>
+                )}
 
                 <div className="ml-1 flex items-center rounded-md border border-zinc-800 bg-zinc-950/60 p-0.5">
                   {(
@@ -1340,7 +1346,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                       )}
                     </div>
                   )}
-                  {session.kind === "ssh" && session.host && (
+                  {!isAndroid && session.kind === "ssh" && session.host && (
                     <button
                       type="button"
                       onClick={() => void openExternal(session.host!)}
@@ -1449,7 +1455,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
           );
         })}
 
-        {/* New / Edit Host Slide-over Drawer (Termius style) */}
+        {/* New / Edit Host Slide-over Drawer */}
         {hostDrawerOpen && (
           <div className="absolute inset-y-0 right-0 z-40 flex w-full max-w-sm flex-col border-l border-zinc-700 bg-zinc-900 shadow-2xl">
             <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
@@ -1719,7 +1725,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
           />
         )}
 
-        {/* Session Tab Right-Click Context Menu (Termius style) */}
+        {/* Session Tab Right-Click Context Menu */}
         {tabContextMenu && (
           <div
             style={{ left: tabContextMenu.x, top: tabContextMenu.y }}
@@ -1796,7 +1802,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
           </div>
         )}
 
-        {/* Host Context Menu (Termius style) */}
+        {/* Host Context Menu */}
         {contextMenu && (
           <div
             style={{ left: contextMenu.x, top: contextMenu.y }}
@@ -1814,17 +1820,19 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
               <Terminal className="h-3.5 w-3.5 text-emerald-400" />
               Quick Connect
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                void openExternal(contextMenu.host);
-                setContextMenu(null);
-              }}
-              className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-zinc-800"
-            >
-              <ExternalLink className="h-3.5 w-3.5 text-sky-400" />
-              Open in External Terminal
-            </button>
+            {!isAndroid && (
+              <button
+                type="button"
+                onClick={() => {
+                  void openExternal(contextMenu.host);
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-zinc-800"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-sky-400" />
+                Open in External Terminal
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {

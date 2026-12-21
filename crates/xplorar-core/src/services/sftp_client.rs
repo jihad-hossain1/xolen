@@ -144,7 +144,7 @@ pub fn parent_remote_path(path: &str) -> String {
     }
 }
 
-struct ClientHandler;
+pub struct ClientHandler;
 
 impl Handler for ClientHandler {
     type Error = russh::Error;
@@ -158,7 +158,7 @@ impl Handler for ClientHandler {
     }
 }
 
-async fn connect_sftp(opts: &SshHostExecOptions) -> XplorarResult<(Handle<ClientHandler>, SftpSession)> {
+pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XplorarResult<Handle<ClientHandler>> {
     let host = opts.host.trim();
     if host.is_empty() {
         return Err(XplorarError::InvalidArgument("SSH host address is required.".to_string()));
@@ -265,6 +265,11 @@ async fn connect_sftp(opts: &SshHostExecOptions) -> XplorarResult<(Handle<Client
         )));
     }
 
+    Ok(session)
+}
+
+async fn connect_sftp(opts: &SshHostExecOptions) -> XplorarResult<(Handle<ClientHandler>, SftpSession)> {
+    let session = connect_ssh_session(opts).await?;
     let channel = session
         .channel_open_session()
         .await
