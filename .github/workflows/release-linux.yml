@@ -102,6 +102,12 @@ jobs:
     name: Build & Publish Linux Release
     needs: determine-version
     runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      VITE_MEDIA_UPLOAD_URL: ${{ secrets.VITE_MEDIA_UPLOAD_URL || vars.VITE_MEDIA_UPLOAD_URL }}
+      VITE_FEEDBACK_API_URL: ${{ secrets.VITE_FEEDBACK_API_URL || vars.VITE_FEEDBACK_API_URL }}
+      VITE_FEEDBACK_API_KEY: ${{ secrets.VITE_FEEDBACK_API_KEY }}
     steps:
       - uses: actions/checkout@v7
 
