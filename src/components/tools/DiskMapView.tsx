@@ -18,13 +18,11 @@ import {
 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes, pathBaseName, splitPathBreadcrumbs } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXplorarStore, type DiskMapMode } from "../../store/useXplorarStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 import { DevCleanupPanel } from "./DevCleanupPanel";
 import { ContainerCleanupPanel } from "./ContainerCleanupPanel";
 import type { DiskNode } from "../../types/vfs";
-
-type DiskMapMode = "treemap" | "dev_cleanup" | "containers";
 
 const TREEMAP_COLORS = [
   "bg-amber-500/80 border-amber-300/40",
@@ -52,16 +50,22 @@ export const DiskMapView: React.FC = () => {
   const setDiskMapPath = useXplorarStore((s) => s.setDiskMapPath);
   const runDiskMapScan = useXplorarStore((s) => s.runDiskMapScan);
   const setDiskMapStack = useXplorarStore((s) => s.setDiskMapStack);
+  const setDiskMapMode = useXplorarStore((s) => s.setDiskMapMode);
   const minimizeDiskMap = useXplorarStore((s) => s.minimizeDiskMap);
   const closeDiskMapTab = useXplorarStore((s) => s.closeDiskMapTab);
 
   const [copiedPath, setCopiedPath] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
-  const [mode, setMode] = useState<DiskMapMode>("treemap");
-  const activeMode: DiskMapMode = platform.supports_dev_cleanup ? mode : "treemap";
+  const [cleanupLoadingMap, setCleanupLoadingMap] = useState<Record<string, boolean>>({});
 
+  const isVisible = activeDiskMapId !== null;
   const tab = diskMapTabs.find((t) => t.id === activeDiskMapId) ?? diskMapTabs[0];
   if (!tab) return null;
+
+  const activeMode: DiskMapMode = platform.supports_dev_cleanup
+    ? (tab.mode ?? "treemap")
+    : "treemap";
+  const setMode = (nextMode: DiskMapMode) => setDiskMapMode(tab.id, nextMode);
 
   const { scanPath, rootNode, stack, loading, error } = tab;
   const current = stack[stack.length - 1] ?? rootNode;
@@ -110,7 +114,13 @@ export const DiskMapView: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+    <div
+      className={
+        isVisible
+          ? "fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+          : "hidden"
+      }
+    >
       <div className="flex h-[88vh] w-[92vw] max-w-6xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
         {/* Multi-Disk-Map tab strip */}
         {diskMapTabs.length > 1 && (
@@ -288,7 +298,9 @@ export const DiskMapView: React.FC = () => {
                   : "border-transparent text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
               }`}
             >
-              <HardDrive className="h-3.5 w-3.5" />
+              <HardDrive
+                className={`h-3.5 w-3.5 ${tab.loading ? "animate-pulse text-amber-400" : ""}`}
+              />
               Treemap
             </button>
             <button
@@ -300,7 +312,11 @@ export const DiskMapView: React.FC = () => {
                   : "border-transparent text-zinc-400 hover:bg-zinc-800/60 hover:text-zinc-200"
               }`}
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles
+                className={`h-3.5 w-3.5 ${
+                  cleanupLoadingMap[tab.id] ? "animate-spin text-amber-400" : ""
+                }`}
+              />
               Dev &amp; Cache
             </button>
             <button
@@ -318,18 +334,47 @@ export const DiskMapView: React.FC = () => {
           </div>
         )}
 
-        {activeMode === "dev_cleanup" ? (
-          <DevCleanupPanel
-            rootPath={displayPath}
-            onOpenFolder={(folderPath) => {
-              void navigateRoot(activePane, folderPath);
-              minimizeDiskMap();
-            }}
-          />
-        ) : activeMode === "containers" ? (
-          <ContainerCleanupPanel />
-        ) : (
-        <>
+        {platform.supports_dev_cleanup && (
+          <>
+            {diskMapTabs.map((t) => (
+              <div
+                key={`cleanup-${t.id}`}
+                className={
+                  t.id === tab.id && activeMode === "dev_cleanup"
+                    ? "flex min-h-0 flex-1 flex-col"
+                    : "hidden"
+                }
+              >
+                <DevCleanupPanel
+                  rootPath={t.scanPath || displayPath}
+                  onOpenFolder={(folderPath) => {
+                    void navigateRoot(activePane, folderPath);
+                    minimizeDiskMap();
+                  }}
+                  onLoadingChange={(isLoading) =>
+                    setCleanupLoadingMap((prev) =>
+                      prev[t.id] === isLoading ? prev : { ...prev, [t.id]: isLoading },
+                    )
+                  }
+                />
+              </div>
+            ))}
+
+            <div
+              className={
+                activeMode === "containers" ? "flex min-h-0 flex-1 flex-col" : "hidden"
+              }
+            >
+              <ContainerCleanupPanel />
+            </div>
+          </>
+        )}
+
+        <div
+          className={
+            activeMode === "treemap" ? "flex min-h-0 flex-1 flex-col" : "hidden"
+          }
+        >
         {error && <div className="bg-rose-500/15 px-4 py-2 text-xs text-rose-300">{error}</div>}
 
         {loading ? (
@@ -468,8 +513,7 @@ export const DiskMapView: React.FC = () => {
             </div>
           </div>
         )}
-        </>
-        )}
+        </div>
       </div>
 
       {showPicker && (

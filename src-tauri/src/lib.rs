@@ -61,7 +61,8 @@ use xplorar_core::vfs::local::{
     MimeHandlerInfo, TrashEntry,
 };
 use xplorar_core::vfs::root_helper::{
-    root_chmod, root_copy, root_delete, root_mkdir, root_move, RootSession,
+    is_windows_admin, relaunch_as_admin, root_chmod, root_copy, root_delete, root_mkdir, root_move,
+    RootSession,
 };
 use xplorar_core::vfs::{ListOptions, VfsEntry, VfsRouter};
 
@@ -90,6 +91,22 @@ async fn root_unlock(state: State<'_, AppState>, password: String) -> XplorarRes
 #[tauri::command]
 fn root_lock(state: State<'_, AppState>) {
     state.root.lock();
+}
+
+#[tauri::command]
+fn is_app_elevated(state: State<'_, AppState>) -> bool {
+    if cfg!(target_os = "windows") {
+        is_windows_admin()
+    } else {
+        state.root.is_unlocked()
+    }
+}
+
+#[tauri::command]
+fn relaunch_elevated(app: tauri::AppHandle) -> XplorarResult<()> {
+    relaunch_as_admin()?;
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]
@@ -767,7 +784,7 @@ fn pty_start_local(
 }
 
 #[tauri::command]
-fn pty_start_ssh(
+async fn pty_start_ssh(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     session_id: String,
@@ -921,6 +938,8 @@ pub fn run() {
             root_status,
             root_unlock,
             root_lock,
+            is_app_elevated,
+            relaunch_elevated,
             vfs_list_dir,
             vfs_stat,
             vfs_create_dir,

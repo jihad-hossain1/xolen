@@ -53,8 +53,8 @@ export const TERMINAL_THEMES: TerminalThemeDef[] = [
     },
   },
   {
-    id: "termius-dark",
-    name: "Termius Dark",
+    id: "emerald-dark",
+    name: "Emerald Dark",
     theme: {
       background: "#06181c",
       foreground: "#e2f1ef",
@@ -87,8 +87,8 @@ export const TERMINAL_THEMES: TerminalThemeDef[] = [
     },
   },
   {
-    id: "termius-light",
-    name: "Termius Light",
+    id: "slate-light",
+    name: "Slate Light",
     isLight: true,
     theme: {
       background: "#e5e9ed",

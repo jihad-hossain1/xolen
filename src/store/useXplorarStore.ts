@@ -54,6 +54,8 @@ export interface ToastMessage {
   text: string;
 }
 
+export type DiskMapMode = "treemap" | "dev_cleanup" | "containers";
+
 export interface DiskMapTabState {
   id: string;
   scanPath: string;
@@ -62,6 +64,7 @@ export interface DiskMapTabState {
   loading: boolean;
   error: string | null;
   scanId: number;
+  mode?: DiskMapMode;
 }
 
 export interface GitTabState {
@@ -250,6 +253,7 @@ interface XplorarStore {
   minimizeDiskMap: () => void;
   closeDiskMapTab: (id: string) => void;
   setDiskMapStack: (id: string, stack: DiskNode[]) => void;
+  setDiskMapMode: (id: string, mode: DiskMapMode) => void;
 
   openNewGitTab: (initialPath: string) => void;
   selectGitTab: (id: string) => void;
@@ -1610,6 +1614,11 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
   setDiskMapStack: (id, stack) =>
     set((s) => ({
       diskMapTabs: s.diskMapTabs.map((t) => (t.id === id ? { ...t, stack } : t)),
+    })),
+
+  setDiskMapMode: (id, mode) =>
+    set((s) => ({
+      diskMapTabs: s.diskMapTabs.map((t) => (t.id === id ? { ...t, mode } : t)),
     })),
 
   openNewGitTab: (initialPath) => {

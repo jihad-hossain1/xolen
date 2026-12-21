@@ -6,11 +6,10 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-authors = ["Linux Xplorar Contributors"]
 
 [profile.release]
 opt-level = "z"
-lto = "thin"
+lto = true
 codegen-units = 1
 strip = true
 panic = "abort"

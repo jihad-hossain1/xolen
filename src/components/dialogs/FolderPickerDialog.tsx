@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { CornerLeftUp, Folder, HardDrive, Home, X } from "lucide-react";
+import { CornerLeftUp, Folder, HardDrive, Home, ShieldAlert, X } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { parentPath, splitPathBreadcrumbs } from "../../lib/format";
 import { useXplorarStore } from "../../store/useXplorarStore";
@@ -21,12 +21,37 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
   const homeDir = useXplorarStore((s) => s.homeDir);
   const drives = useXplorarStore((s) => s.drives);
   const panes = useXplorarStore((s) => s.panes);
+  const platform = useXplorarStore((s) => s.platform);
   const showHidden = useXplorarStore((s) => s.config.show_hidden);
+  const openRootPrompt = useXplorarStore((s) => s.openRootPrompt);
+  const pushToast = useXplorarStore((s) => s.pushToast);
 
   const [currentPath, setCurrentPath] = useState(initialPath || homeDir);
   const [folders, setFolders] = useState<VfsEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isElevated, setIsElevated] = useState(false);
+  const [elevating, setElevating] = useState(false);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void ipc
+      .isAppElevated()
+      .then(setIsElevated)
+      .catch(() => setIsElevated(false));
+  }, []);
+
+  const isPermissionError = Boolean(error && /permission denied|access is denied/i.test(error));
+
+  const handleWindowsElevate = async () => {
+    setElevating(true);
+    try {
+      await ipc.relaunchElevated();
+    } catch (err) {
+      pushToast("error", String(err));
+      setElevating(false);
+    }
+  };
 
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -161,7 +186,51 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
         {/* Directory list */}
         <div className="flex-1 overflow-y-auto bg-zinc-950 p-2 text-xs">
           {error ? (
-            <div className="p-3 text-rose-300">{error}</div>
+            <div className="space-y-3 p-3">
+              <div className="flex items-start gap-2 rounded border border-rose-500/40 bg-rose-500/10 p-3 text-rose-300">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="space-y-2">
+                  <div className="break-all font-medium">{error}</div>
+                  {isPermissionError && platform.platform === "windows" && !isElevated && (
+                    <div className="space-y-2 text-[11px] text-zinc-300">
+                      <p>
+                        This folder requires Administrator privileges. Restarting as Administrator
+                        opens the Windows UAC prompt and keeps elevated access for this session.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={elevating}
+                        onClick={() => void handleWindowsElevate()}
+                        className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
+                      >
+                        <ShieldAlert className="h-3.5 w-3.5" />
+                        {elevating
+                          ? "Opening UAC prompt..."
+                          : "Restart as Administrator (UAC)"}
+                      </button>
+                    </div>
+                  )}
+                  {isPermissionError && platform.supports_root && !isElevated && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openRootPrompt(`Elevated access needed for ${currentPath}`)
+                      }
+                      className="inline-flex items-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 text-[11px] font-semibold text-zinc-950 hover:bg-amber-400"
+                    >
+                      <ShieldAlert className="h-3.5 w-3.5" />
+                      Unlock Root Access
+                    </button>
+                  )}
+                  {isPermissionError && isElevated && (
+                    <p className="text-[11px] text-zinc-400">
+                      Already running elevated — this protected OS folder cannot be listed directly.
+                      You can still go up or click <strong>Select Folder</strong> on its parent.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
           ) : loading ? (
             <div className="p-3 text-zinc-500">Loading folders...</div>
           ) : folders.length === 0 ? (

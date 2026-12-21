@@ -18,10 +18,21 @@ struct PtySession {
     child: Box<dyn Child + Send + Sync>,
 }
 
+#[cfg(target_os = "android")]
+enum RusshPtyCmd {
+    Data(Vec<u8>),
+    Resize(u16, u16),
+    Close,
+}
+
 #[derive(Default)]
 pub struct PtyManager {
     #[cfg(not(target_os = "android"))]
     sessions: Arc<Mutex<HashMap<String, PtySession>>>,
+    #[cfg(target_os = "android")]
+    android_sessions: std::sync::Arc<
+        std::sync::Mutex<std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<RusshPtyCmd>>>,
+    >,
 }
 
 impl PtyManager {
@@ -80,10 +91,107 @@ impl PtyManager {
     {
         #[cfg(target_os = "android")]
         {
-            let _ = (session_id, cols, rows, opts, startup_command, on_data, on_exit);
-            Err(crate::error::XplorarError::InvalidArgument(
-                "Interactive SSH PTY terminal is not available on Android".to_string(),
-            ))
+            use russh::ChannelMsg;
+            use std::sync::Arc;
+            let _ = self.close(&session_id);
+
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<RusshPtyCmd>();
+            {
+                let mut map = self.android_sessions.lock().map_err(|_| {
+                    crate::error::XplorarError::CommandFailed("PTY session lock poisoned".to_string())
+                })?;
+                map.insert(session_id.clone(), tx);
+            }
+
+            let sessions_ref = Arc::clone(&self.android_sessions);
+            let sid = session_id.clone();
+
+            tokio::spawn(async move {
+                let mut exit_code: i32 = 0;
+                match crate::services::sftp_client::connect_ssh_session(&opts).await {
+                    Ok(handle) => match handle.channel_open_session().await {
+                        Ok(mut channel) => {
+                            let c = cols.max(20) as u32;
+                            let r = rows.max(5) as u32;
+                            if let Err(e) = channel
+                                .request_pty(true, "xterm-256color", c, r, 0, 0, &[])
+                                .await
+                            {
+                                on_data(format!("\r\n\x1b[31mPTY request failed: {e}\x1b[0m\r\n"));
+                                exit_code = -1;
+                            } else if let Err(e) = channel.request_shell(true).await {
+                                on_data(format!("\r\n\x1b[31mShell request failed: {e}\x1b[0m\r\n"));
+                                exit_code = -1;
+                            } else {
+                                if let Some(startup) = startup_command {
+                                    let trimmed = startup.trim();
+                                    if !trimmed.is_empty() {
+                                        let _ = channel.data(format!("{trimmed}\n").as_bytes()).await;
+                                    }
+                                }
+                                loop {
+                                    tokio::select! {
+                                        msg = channel.wait() => {
+                                            match msg {
+                                                Some(ChannelMsg::Data { data }) => {
+                                                    on_data(String::from_utf8_lossy(&data).to_string());
+                                                }
+                                                Some(ChannelMsg::ExtendedData { data, .. }) => {
+                                                    on_data(String::from_utf8_lossy(&data).to_string());
+                                                }
+                                                Some(ChannelMsg::ExitStatus { exit_status }) => {
+                                                    exit_code = exit_status as i32;
+                                                }
+                                                Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) | None => {
+                                                    break;
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        cmd = rx.recv() => {
+                                            match cmd {
+                                                Some(RusshPtyCmd::Data(bytes)) => {
+                                                    if channel.data(&bytes[..]).await.is_err() {
+                                                        break;
+                                                    }
+                                                }
+                                                Some(RusshPtyCmd::Resize(nc, nr)) => {
+                                                    let _ = channel.window_change(
+                                                        nc.max(20) as u32,
+                                                        nr.max(5) as u32,
+                                                        0,
+                                                        0,
+                                                    ).await;
+                                                }
+                                                Some(RusshPtyCmd::Close) | None => {
+                                                    let _ = channel.eof().await;
+                                                    let _ = channel.close().await;
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            on_data(format!("\r\n\x1b[31mFailed to open channel: {e}\x1b[0m\r\n"));
+                            exit_code = -1;
+                        }
+                    },
+                    Err(e) => {
+                        on_data(format!("\r\n\x1b[31mSSH connect failed: {e}\x1b[0m\r\n"));
+                        exit_code = -1;
+                    }
+                }
+
+                if let Ok(mut map) = sessions_ref.lock() {
+                    map.remove(&sid);
+                }
+                on_exit(exit_code);
+            });
+
+            Ok(())
         }
         #[cfg(not(target_os = "android"))]
         {
@@ -288,7 +396,11 @@ impl PtyManager {
     pub fn write(&self, session_id: &str, data: &str) -> XplorarResult<()> {
         #[cfg(target_os = "android")]
         {
-            let _ = (session_id, data);
+            if let Ok(map) = self.android_sessions.lock() {
+                if let Some(tx) = map.get(session_id) {
+                    let _ = tx.send(RusshPtyCmd::Data(data.as_bytes().to_vec()));
+                }
+            }
             Ok(())
         }
         #[cfg(not(target_os = "android"))]
@@ -315,7 +427,11 @@ impl PtyManager {
     pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> XplorarResult<()> {
         #[cfg(target_os = "android")]
         {
-            let _ = (session_id, cols, rows);
+            if let Ok(map) = self.android_sessions.lock() {
+                if let Some(tx) = map.get(session_id) {
+                    let _ = tx.send(RusshPtyCmd::Resize(cols, rows));
+                }
+            }
             Ok(())
         }
         #[cfg(not(target_os = "android"))]
@@ -339,7 +455,11 @@ impl PtyManager {
     pub fn close(&self, session_id: &str) -> XplorarResult<()> {
         #[cfg(target_os = "android")]
         {
-            let _ = session_id;
+            if let Ok(mut map) = self.android_sessions.lock() {
+                if let Some(tx) = map.remove(session_id) {
+                    let _ = tx.send(RusshPtyCmd::Close);
+                }
+            }
             Ok(())
         }
         #[cfg(not(target_os = "android"))]

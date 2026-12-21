@@ -4,6 +4,7 @@ import {
   Check,
   Columns2,
   Eye,
+  Info,
   LayoutGrid,
   Palette,
   Settings,
@@ -13,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { useXplorarStore } from "../../store/useXplorarStore";
+import { AboutTab } from "./AboutTab";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { normalizeThemeId, resolveTheme, THEME_OPTIONS } from "../../lib/themes";
 import {
@@ -35,7 +37,7 @@ interface SettingsDialogProps {
   onClose: () => void;
 }
 
-type SettingsTab = "appearance" | "view" | "archives" | "toolbar" | "favorites";
+type SettingsTab = "appearance" | "view" | "archives" | "toolbar" | "favorites" | "about";
 
 const ALL_TOOLBAR_BUTTONS = [
   { id: "copy", label: "Copy →" },
@@ -75,6 +77,7 @@ const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
   { id: "archives", label: "Archives", icon: <Archive className="h-3.5 w-3.5" /> },
   { id: "toolbar", label: "Toolbar", icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
   { id: "favorites", label: "Favorites & Hidden", icon: <Star className="h-3.5 w-3.5" /> },
+  { id: "about", label: "About", icon: <Info className="h-3.5 w-3.5" /> },
 ];
 
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
@@ -531,6 +534,8 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
                 </div>
               </div>
             )}
+
+            {activeTab === "about" && <AboutTab />}
           </div>
         </div>
 
