@@ -1,0 +1,8 @@
+{
+  "type": "bug" | "issue" | "feature" | "other",
+  "title": "...",
+  "description": "...",
+  "screenshotUrl": "https://res.cloudinary.com/.../image.jpg" | null,
+  "appVersion": "0.1.0",
+  "platform": "linux" | "windows" | "android"
+}

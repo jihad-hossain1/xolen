@@ -6,6 +6,7 @@ import {
   Copy,
   FilePlus,
   FolderPlus,
+  MessageSquarePlus,
   MoveRight,
   MoveLeft,
   Pencil,
@@ -24,6 +25,7 @@ interface CenterToolbarProps {
   onBatchRename: () => void;
   onCreateZip: () => void;
   onSearch: () => void;
+  onFeedback: () => void;
 }
 
 export const CenterToolbar: React.FC<CenterToolbarProps> = ({
@@ -33,6 +35,7 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
   onBatchRename,
   onCreateZip,
   onSearch,
+  onFeedback,
 }) => {
   const activePane = useXplorarStore((s) => s.activePane);
   const platform = useXplorarStore((s) => s.platform);
@@ -213,6 +216,18 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
           <span>Refresh</span>
         </button>
       )}
+
+      <div className="mx-0.5 h-6 border-l border-zinc-800 md:mx-0 md:my-1 md:h-auto md:border-l-0 md:border-t" />
+
+      <button
+        type="button"
+        onClick={onFeedback}
+        className={btnClass}
+        title="Send Feedback (bug, issue, feature request)"
+      >
+        <MessageSquarePlus className="h-4 w-4 text-amber-400" />
+        <span>Feedback</span>
+      </button>
     </aside>
   );
 };

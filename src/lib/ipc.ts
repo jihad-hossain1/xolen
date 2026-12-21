@@ -55,6 +55,10 @@ export const ipc = {
 
   rootLock: () => invoke<void>("root_lock"),
 
+  isAppElevated: () => invoke<boolean>("is_app_elevated"),
+
+  relaunchElevated: () => invoke<void>("relaunch_elevated"),
+
   getHomeDir: () => invoke<string>("get_home_dir"),
 
   listDir: (uri: string, options: ListOptions) =>

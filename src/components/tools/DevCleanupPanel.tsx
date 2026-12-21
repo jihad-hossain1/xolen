@@ -22,6 +22,7 @@ import type { CleanupCategory, CleanupItem } from "../../types/vfs";
 interface DevCleanupPanelProps {
   rootPath: string;
   onOpenFolder: (path: string) => void;
+  onLoadingChange?: (loading: boolean) => void;
 }
 
 const CATEGORY_META: Record<
@@ -68,6 +69,7 @@ const FILTER_ORDER: Array<CleanupCategory | "all"> = [
 export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
   rootPath,
   onOpenFolder,
+  onLoadingChange,
 }) => {
   const pushToast = useXplorarStore((s) => s.pushToast);
   const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
@@ -87,6 +89,7 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
 
   const handleScan = async () => {
     setLoading(true);
+    onLoadingChange?.(true);
     setError(null);
     setConfirming(false);
     try {
@@ -99,6 +102,7 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
       pushToast("error", String(err));
     } finally {
       setLoading(false);
+      onLoadingChange?.(false);
     }
   };
 

@@ -8,6 +8,7 @@ import { PromptDialog } from "./components/dialogs/PromptDialog";
 import { BatchRenameDialog } from "./components/dialogs/BatchRenameDialog";
 import { SearchDialog } from "./components/dialogs/SearchDialog";
 import { PropertiesDialog } from "./components/dialogs/PropertiesDialog";
+import { FeedbackDialog } from "./components/dialogs/FeedbackDialog";
 import { SettingsDialog } from "./components/dialogs/SettingsDialog";
 import { RootPasswordDialog } from "./components/dialogs/RootPasswordDialog";
 import { ArchiveCompressDialog } from "./components/dialogs/ArchiveCompressDialog";
@@ -55,7 +56,7 @@ export const App: React.FC = () => {
   const copyToClipboard = useXplorarStore((s) => s.copyToClipboard);
   const pasteFromClipboard = useXplorarStore((s) => s.pasteFromClipboard);
   const pushToast = useXplorarStore((s) => s.pushToast);
-  const diskMapOpen = useXplorarStore((s) => s.activeDiskMapId !== null);
+  const hasDiskMapTabs = useXplorarStore((s) => s.diskMapTabs.length > 0);
   const openDiskMap = useXplorarStore((s) => s.openDiskMap);
   const activeGitTabId = useXplorarStore((s) => s.activeGitTabId);
   const openNewGitTab = useXplorarStore((s) => s.openNewGitTab);
@@ -78,6 +79,7 @@ export const App: React.FC = () => {
   const [showNetwork, setShowNetwork] = useState(false);
   const [lanSharePath, setLanSharePath] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showFeedback, setShowFeedback] = useState(false);
   const [batchRenamePaths, setBatchRenamePaths] = useState<string[] | null>(null);
   const [propertiesEntry, setPropertiesEntry] = useState<VfsEntry | null>(null);
 
@@ -222,6 +224,7 @@ export const App: React.FC = () => {
               onBatchRename={openBatchRenameForActive}
               onCreateZip={() => setPrompt({ kind: "create_zip" })}
               onSearch={() => setShowSearch(true)}
+              onFeedback={() => setShowFeedback(true)}
             />
 
             <TreePane
@@ -265,6 +268,7 @@ export const App: React.FC = () => {
               onBatchRename={openBatchRenameForActive}
               onCreateZip={() => setPrompt({ kind: "create_zip" })}
               onSearch={() => setShowSearch(true)}
+              onFeedback={() => setShowFeedback(true)}
             />
           </>
         )}
@@ -338,7 +342,7 @@ export const App: React.FC = () => {
         />
       )}
 
-      {diskMapOpen && <DiskMapView />}
+      {hasDiskMapTabs && <DiskMapView />}
 
       {showVault && <VaultView onClose={() => setShowVault(false)} />}
 
@@ -372,6 +376,8 @@ export const App: React.FC = () => {
       )}
 
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
+
+      {showFeedback && <FeedbackDialog onClose={() => setShowFeedback(false)} />}
 
       <RootPasswordDialog />
       <ArchiveExtractorModal />

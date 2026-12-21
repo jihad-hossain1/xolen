@@ -1457,22 +1457,36 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
 
         {/* New / Edit Host Slide-over Drawer */}
         {hostDrawerOpen && (
-          <div className="absolute inset-y-0 right-0 z-40 flex w-full max-w-sm flex-col border-l border-zinc-700 bg-zinc-900 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-3">
-              <div>
-                <h3 className="text-sm font-semibold text-zinc-100">
-                  {editingHostId ? "Edit Host" : "New Host"}
-                </h3>
-                <p className="text-[11px] text-zinc-400">Personal vault</p>
+          <div
+            className="absolute inset-x-0 bottom-0 top-[42px] z-40 flex justify-end bg-black/35"
+            onMouseDown={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget) setHostDrawerOpen(false);
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="flex h-full w-full max-w-sm flex-col border-l border-t border-zinc-700 bg-zinc-900 shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-2">
+                <div>
+                  <h3 className="text-sm font-semibold text-zinc-100">
+                    {editingHostId ? "Edit Host" : "New Host"}
+                  </h3>
+                  <p className="text-[11px] text-zinc-400">Personal vault</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setHostDrawerOpen(false);
+                  }}
+                  className="rounded border border-zinc-700 bg-zinc-800 p-1 text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100"
+                  title="Close host drawer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setHostDrawerOpen(false)}
-                className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
             <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-xs">
               {/* Address */}
@@ -1671,6 +1685,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
               >
                 Connect
               </button>
+            </div>
             </div>
           </div>
         )}

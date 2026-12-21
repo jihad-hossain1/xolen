@@ -193,3 +193,53 @@ pub fn root_chmod(session: &RootSession, target: &Path, octal: &str) -> XplorarR
     session.run_elevated("chmod", &[octal, &t])?;
     Ok(())
 }
+
+/// Returns `true` when the current process is already running with Windows Administrator privileges.
+pub fn is_windows_admin() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        std::process::Command::new("net")
+            .arg("session")
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+/// Triggers the native Windows UAC prompt to relaunch the current executable as Administrator.
+/// Once elevated, Windows persists Administrator privileges for the entire session.
+pub fn relaunch_as_admin() -> XplorarResult<()> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let exe = std::env::current_exe()
+            .map_err(|e| XplorarError::CommandFailed(format!("Failed to locate executable: {e}")))?;
+        let escaped = exe.to_string_lossy().replace('\'', "''");
+        let ps_cmd = format!("Start-Process -FilePath '{escaped}' -Verb RunAs");
+        let status = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_cmd])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| XplorarError::CommandFailed(format!("Failed to launch UAC prompt: {e}")))?;
+        if !status.success() {
+            return Err(XplorarError::PermissionDenied(
+                "Administrator elevation was cancelled or denied.".to_string(),
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err(XplorarError::InvalidArgument(
+            "UAC Administrator relaunch is only available on Windows.".to_string(),
+        ))
+    }
+}
