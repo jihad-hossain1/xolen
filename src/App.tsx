@@ -23,6 +23,7 @@ import { AppManagerView } from "./components/tools/AppManagerView";
 import { GitExplorerView } from "./components/tools/GitExplorerView";
 import { NetworkManagerView } from "./components/tools/NetworkManagerView";
 import { SshTerminalView } from "./components/tools/SshTerminalView";
+import { SshQuickLaunchDialog } from "./components/dialogs/SshQuickLaunchDialog";
 import { WebServerPanel } from "./components/tools/WebServerPanel";
 import { applyThemeToDocument, normalizeThemeId, subscribeSystemTheme } from "./lib/themes";
 import { parentPath } from "./lib/format";
@@ -67,7 +68,7 @@ export const App: React.FC = () => {
   const closeArchiveExtractPicker = useXplorarStore((s) => s.closeArchiveExtractPicker);
   const sshWorkspaces = useXplorarStore((s) => s.sshWorkspaces);
   const activeSshWorkspaceId = useXplorarStore((s) => s.activeSshWorkspaceId);
-  const openNewSshWorkspace = useXplorarStore((s) => s.openNewSshWorkspace);
+  const consumeSshWorkspaceRequest = useXplorarStore((s) => s.consumeSshWorkspaceRequest);
   const minimizeSshWorkspace = useXplorarStore((s) => s.minimizeSshWorkspace);
   const closeSshWorkspace = useXplorarStore((s) => s.closeSshWorkspace);
 
@@ -77,6 +78,7 @@ export const App: React.FC = () => {
   const [showVault, setShowVault] = useState(false);
   const [showApps, setShowApps] = useState(false);
   const [showNetwork, setShowNetwork] = useState(false);
+  const [showSshQuickLaunch, setShowSshQuickLaunch] = useState(false);
   const [lanSharePath, setLanSharePath] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
@@ -193,7 +195,7 @@ export const App: React.FC = () => {
           openNewGitTab(target);
         }}
         onOpenNetwork={() => setShowNetwork(true)}
-        onOpenSsh={() => openNewSshWorkspace()}
+        onOpenSsh={() => setShowSshQuickLaunch(true)}
         onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
         onOpenSettings={() => setShowSettings(true)}
       />
@@ -358,6 +360,8 @@ export const App: React.FC = () => {
           workspaceId={ws.id}
           workspaceTitle={ws.title}
           initialSession={ws.initialSession}
+          pendingRequest={ws.pendingRequest}
+          onConsumePendingRequest={(reqId) => consumeSshWorkspaceRequest(ws.id, reqId)}
           isActive={activeSshWorkspaceId === ws.id}
           onMinimize={minimizeSshWorkspace}
           onClose={() => closeSshWorkspace(ws.id)}
@@ -367,6 +371,10 @@ export const App: React.FC = () => {
           }}
         />
       ))}
+
+      {showSshQuickLaunch && (
+        <SshQuickLaunchDialog onClose={() => setShowSshQuickLaunch(false)} />
+      )}
 
       {lanSharePath && (
         <WebServerPanel
