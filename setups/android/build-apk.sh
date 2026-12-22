@@ -42,6 +42,13 @@ if [[ -f "$HOME/.cargo/env" ]] && ! command -v cargo >/dev/null 2>&1; then
   source "$HOME/.cargo/env"
 fi
 
+# shellcheck disable=SC1091
+source "$ROOT_DIR/setups/android/_java.sh"
+ensure_android_java17 || {
+  echo "Error: Java 17+ (JDK) is required for Android builds. Run 'bash setups/android/setup.sh' first." >&2
+  exit 1
+}
+
 SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 if [[ ! -d "$SDK_ROOT" ]]; then
   echo "Error: Android SDK not found at '$SDK_ROOT'. Run 'bash setups/android/setup.sh' first." >&2
