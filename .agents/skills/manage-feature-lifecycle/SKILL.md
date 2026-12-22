@@ -32,7 +32,8 @@ Follow these checklists strictly so every feature addition or removal stays cons
    - Use theme tokens (`zinc-*`, `amber-*`) — never hardcode dark-only backgrounds/text.
    - Wire entry points consistently where applicable (`TopBar.tsx`, `CenterToolbar.tsx`, `ContextMenu.tsx`, `SettingsDialog.tsx`, `App.tsx`).
    - Add pure helper unit tests in `src/lib/<helper>.test.ts` if creating utility functions.
-6. **Sync docs & verify**:
+6. **Sync env vars, docs & verify**:
+   - If the feature adds or changes any `VITE_*` environment variable in `src/`, add/update it in `.env.example` and all `.github/workflows/release-*.yml` workflows.
    - Update `README.md` (Feature List, Keyboard Shortcuts, Architecture if new files/folders).
    - Run `bash .agents/skills/verify-and-release/scripts/verify.sh`.
 
@@ -56,6 +57,7 @@ Remove cleanly from **UI down to backend** to leave zero dead code:
    - Note: `serde` ignores unknown JSON fields by default, so removing a field from `AppConfig` stays backward-compatible.
 5. **Audit orphaned references**:
    - Search the repo for the removed command/component/type names to ensure zero lingering references.
-6. **Sync docs & verify**:
+6. **Sync env vars, docs & verify**:
+   - Remove any obsolete `VITE_*` environment variables from `.env.example` and all `.github/workflows/release-*.yml` workflows.
    - Remove the feature from `README.md`.
    - Run `bash .agents/skills/verify-and-release/scripts/verify.sh`.
