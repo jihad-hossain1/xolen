@@ -129,3 +129,106 @@ export function detectOsBadge(host: SshHost): { label: string; colorClass: strin
   }
   return { label: "SH", colorClass: "bg-amber-500/15 text-amber-300 border-amber-500/40" };
 }
+
+export interface QuickConnectTarget {
+  host: string;
+  port: number;
+  username: string | null;
+  label: string;
+}
+
+/**
+ * Parses a single-line SSH quick-connect string such as:
+ * - "ubuntu@192.168.1.10"
+ * - "ubuntu@192.168.1.10:2222"
+ * - "myserver.local"
+ * - "myserver.local:2200"
+ * - "[2001:db8::1]:2222"
+ * - "ssh -p 2222 user@example.com"
+ */
+export function parseQuickConnectTarget(raw: string): QuickConnectTarget | null {
+  let text = raw.trim();
+  if (!text) return null;
+
+  // Strip optional leading "ssh " command prefix
+  if (/^ssh\s+/i.test(text)) {
+    text = text.replace(/^ssh\s+/i, "").trim();
+  }
+
+  let port = 22;
+  let portExplicit = false;
+
+  // Extract optional "-p <port>" or "-p<port>"
+  const tokens = text.split(/\s+/).filter(Boolean);
+  const remaining: string[] = [];
+  for (let i = 0; i < tokens.length; i += 1) {
+    const tok = tokens[i];
+    if (tok === "-p" && i + 1 < tokens.length) {
+      const parsed = Number(tokens[i + 1]);
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) return null;
+      port = parsed;
+      portExplicit = true;
+      i += 1;
+      continue;
+    }
+    if (/^-p\d+$/.test(tok)) {
+      const parsed = Number(tok.slice(2));
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) return null;
+      port = parsed;
+      portExplicit = true;
+      continue;
+    }
+    remaining.push(tok);
+  }
+
+  if (remaining.length !== 1) return null;
+  const target = remaining[0];
+
+  let username: string | null = null;
+  let hostPart = target;
+  const atIdx = target.lastIndexOf("@");
+  if (atIdx !== -1) {
+    const u = target.slice(0, atIdx).trim();
+    if (!u) return null;
+    username = u;
+    hostPart = target.slice(atIdx + 1);
+  }
+
+  if (!hostPart) return null;
+
+  let host = hostPart;
+  if (hostPart.startsWith("[")) {
+    const closeIdx = hostPart.indexOf("]");
+    if (closeIdx === -1) return null;
+    host = hostPart.slice(1, closeIdx);
+    const rest = hostPart.slice(closeIdx + 1);
+    if (rest) {
+      if (!rest.startsWith(":")) return null;
+      const parsed = Number(rest.slice(1));
+      if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) return null;
+      if (!portExplicit) port = parsed;
+    }
+  } else {
+    const firstColon = hostPart.indexOf(":");
+    const lastColon = hostPart.lastIndexOf(":");
+    // Single colon means host:port (multiple colons = bare IPv6 address)
+    if (firstColon !== -1 && firstColon === lastColon) {
+      host = hostPart.slice(0, firstColon);
+      const portStr = hostPart.slice(firstColon + 1);
+      const parsed = Number(portStr);
+      if (!portStr || !Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+        return null;
+      }
+      if (!portExplicit) port = parsed;
+    }
+  }
+
+  host = host.trim();
+  if (!host) return null;
+
+  const base = username ? `${username}@${host}` : host;
+  const label = port !== 22 ? `${base}:${port}` : base;
+
+  return { host, port, username, label };
+}
+

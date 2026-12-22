@@ -39,7 +39,11 @@ import {
   makeId,
   resolveEffectiveHostConfig,
 } from "../../lib/sshWorkspace";
-import { useXplorarStore, type SshWorkspaceInitialSession } from "../../store/useXplorarStore";
+import {
+  useXplorarStore,
+  type SshWorkspaceInitialSession,
+  type SshWorkspaceLaunchRequest,
+} from "../../store/useXplorarStore";
 import { getTerminalTheme } from "../../lib/terminalThemes";
 import {
   applyStickyModifiers,
@@ -86,6 +90,8 @@ interface SshTerminalViewProps {
   workspaceId: string;
   workspaceTitle: string;
   initialSession?: SshWorkspaceInitialSession;
+  pendingRequest?: SshWorkspaceLaunchRequest | null;
+  onConsumePendingRequest?: (requestId: string) => void;
   isActive: boolean;
   onMinimize: () => void;
   onClose: () => void;
@@ -135,6 +141,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   workspaceId,
   workspaceTitle,
   initialSession,
+  pendingRequest,
+  onConsumePendingRequest,
   isActive,
   onMinimize,
   onClose,
@@ -483,6 +491,38 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     // Run only once on mount for duplicated-in-new-window workspaces
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const lastProcessedRequestIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!pendingRequest) return;
+    if (lastProcessedRequestIdRef.current === pendingRequest.id) return;
+    lastProcessedRequestIdRef.current = pendingRequest.id;
+
+    if (pendingRequest.kind === "session") {
+      const s = pendingRequest.session;
+      const paneId = makeId(s.kind);
+      const tab: SessionTab = {
+        id: paneId,
+        kind: s.kind,
+        title: s.title,
+        host: s.host,
+        sshOpts: s.sshOpts,
+        startupCommand: s.startupCommand ?? null,
+        colorTheme: s.colorTheme ?? null,
+        splitLayout: "single",
+        panes: [{ id: paneId }],
+        activePaneId: paneId,
+      };
+      setSessions((prev) => [...prev, tab]);
+      setActiveTab(paneId);
+    } else if (pendingRequest.kind === "sftp") {
+      setSftpHostId(pendingRequest.hostId);
+      setActiveTab("sftp");
+    } else if (pendingRequest.kind === "vaults") {
+      setActiveTab("vaults");
+    }
+    onConsumePendingRequest?.(pendingRequest.id);
+  }, [pendingRequest, onConsumePendingRequest]);
 
   useEffect(() => {
     setSshWorkspaceSessionCount(workspaceId, sessions.length);

@@ -4,6 +4,7 @@ import {
   collectAllTags,
   duplicateSshHost,
   filterSshHosts,
+  parseQuickConnectTarget,
   resolveEffectiveHostConfig,
 } from "./sshWorkspace";
 import type { SshGroup, SshHost, SshIdentity } from "../types/vfs";
@@ -57,5 +58,47 @@ describe("sshWorkspace helpers", () => {
     expect(collectAllTags(list)).toEqual(["staging", "ubuntu", "web"]);
     expect(filterSshHosts(list, "10.0.0", "g-prod", "web")).toHaveLength(1);
     expect(filterSshHosts(list, "", null, "staging")).toHaveLength(1);
+  });
+
+  it("parses quick-connect targets cleanly", () => {
+    expect(parseQuickConnectTarget("ubuntu@192.168.1.50")).toEqual({
+      host: "192.168.1.50",
+      port: 22,
+      username: "ubuntu",
+      label: "ubuntu@192.168.1.50",
+    });
+
+    expect(parseQuickConnectTarget("root@example.com:2222")).toEqual({
+      host: "example.com",
+      port: 2222,
+      username: "root",
+      label: "root@example.com:2222",
+    });
+
+    expect(parseQuickConnectTarget("mybox.local")).toEqual({
+      host: "mybox.local",
+      port: 22,
+      username: null,
+      label: "mybox.local",
+    });
+
+    expect(parseQuickConnectTarget("ssh -p 2200 deploy@10.0.0.5")).toEqual({
+      host: "10.0.0.5",
+      port: 2200,
+      username: "deploy",
+      label: "deploy@10.0.0.5:2200",
+    });
+
+    expect(parseQuickConnectTarget("admin@[2001:db8::1]:2222")).toEqual({
+      host: "2001:db8::1",
+      port: 2222,
+      username: "admin",
+      label: "admin@2001:db8::1:2222",
+    });
+
+    expect(parseQuickConnectTarget("")).toBeNull();
+    expect(parseQuickConnectTarget("@host")).toBeNull();
+    expect(parseQuickConnectTarget("user@host:99999")).toBeNull();
+    expect(parseQuickConnectTarget("user@host:abc")).toBeNull();
   });
 });

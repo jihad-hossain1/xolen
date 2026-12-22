@@ -33,7 +33,18 @@ export interface SshWorkspaceInitialSession {
   host?: SshHost;
   sshOpts?: SshHostExecOptions;
   startupCommand?: string | null;
+  colorTheme?: string | null;
 }
+
+export type SshWorkspaceLaunchRequest =
+  | { id: string; kind: "session"; session: SshWorkspaceInitialSession }
+  | { id: string; kind: "sftp"; hostId: string }
+  | { id: string; kind: "vaults" };
+
+export type SshWorkspaceLaunchInput =
+  | { kind: "session"; session: SshWorkspaceInitialSession }
+  | { kind: "sftp"; hostId: string }
+  | { kind: "vaults" };
 
 export interface PaneState {
   rootPath: string;
@@ -138,6 +149,7 @@ interface XplorarStore {
     title: string;
     sessionCount: number;
     initialSession?: SshWorkspaceInitialSession;
+    pendingRequest?: SshWorkspaceLaunchRequest | null;
   }>;
   activeSshWorkspaceId: string | null;
 
@@ -266,6 +278,8 @@ interface XplorarStore {
   setGitTabViewMode: (id: string, mode: "preview" | "raw") => void;
 
   openNewSshWorkspace: (initialSession?: SshWorkspaceInitialSession) => void;
+  launchInSshWorkspace: (request: SshWorkspaceLaunchInput) => void;
+  consumeSshWorkspaceRequest: (workspaceId: string, requestId: string) => void;
   focusSshWorkspace: (id: string) => void;
   minimizeSshWorkspace: () => void;
   closeSshWorkspace: (id: string) => void;
@@ -1665,6 +1679,43 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
       };
     });
   },
+
+  launchInSshWorkspace: (request) => {
+    set((s) => {
+      const reqId = `ssh-req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const pendingRequest: SshWorkspaceLaunchRequest = { ...request, id: reqId };
+      if (s.sshWorkspaces.length > 0) {
+        const target = s.sshWorkspaces[s.sshWorkspaces.length - 1];
+        return {
+          sshWorkspaces: s.sshWorkspaces.map((w) =>
+            w.id === target.id ? { ...w, pendingRequest } : w,
+          ),
+          activeSshWorkspaceId: target.id,
+        };
+      }
+      const id = `ssh-ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      return {
+        sshWorkspaces: [
+          {
+            id,
+            title: "SSH #1",
+            sessionCount: 0,
+            pendingRequest,
+          },
+        ],
+        activeSshWorkspaceId: id,
+      };
+    });
+  },
+
+  consumeSshWorkspaceRequest: (workspaceId, requestId) =>
+    set((s) => ({
+      sshWorkspaces: s.sshWorkspaces.map((w) =>
+        w.id === workspaceId && w.pendingRequest?.id === requestId
+          ? { ...w, pendingRequest: null }
+          : w,
+      ),
+    })),
 
   focusSshWorkspace: (id) => set({ activeSshWorkspaceId: id }),
 
