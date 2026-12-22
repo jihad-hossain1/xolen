@@ -42,7 +42,10 @@ if [[ -f "$HOME/.cargo/env" ]] && ! command -v cargo >/dev/null 2>&1; then
   source "$HOME/.cargo/env"
 fi
 
-if ! command -v java >/dev/null 2>&1; then
+# shellcheck disable=SC1091
+source "$ROOT_DIR/setups/android/_java.sh"
+
+if ! ensure_android_java17; then
   if command -v dnf >/dev/null 2>&1; then
     echo "==> Installing Java 17 and Python 3 via dnf"
     sudo dnf install -y java-17-openjdk-devel python3 curl
@@ -54,9 +57,13 @@ if ! command -v java >/dev/null 2>&1; then
     echo "==> Installing Java 17 and Python 3 via pacman"
     sudo pacman -S --needed --noconfirm jdk17-openjdk python curl
   else
-    echo "Error: Java 17 (JDK) not found. Install OpenJDK 17 and re-run." >&2
+    echo "Error: Java 17+ (JDK) not found. Install OpenJDK 17 or 21 and re-run." >&2
     exit 1
   fi
+  ensure_android_java17 || {
+    echo "Error: Java 17+ still not found after install." >&2
+    exit 1
+  }
 fi
 
 for cmd in python3 node npm; do
@@ -90,24 +97,35 @@ if [[ -z "$SDK_ROOT" ]]; then
   done
 fi
 
-if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT" ]]; then
-  cat >&2 <<'MSG'
-Error: Android SDK directory not found.
-Install Android Studio or Android Command-Line Tools under ~/Android/Sdk (or set ANDROID_HOME),
-then re-run: bash setups/android/setup.sh
-MSG
-  exit 1
+if [[ -z "$SDK_ROOT" ]]; then
+  SDK_ROOT="$HOME/Android/Sdk"
 fi
+mkdir -p "$SDK_ROOT"
 
 SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
 if [[ -z "$SDKMANAGER" ]]; then
-  echo "Error: sdkmanager not found under $SDK_ROOT/cmdline-tools. Install Android SDK Command-line Tools." >&2
-  exit 1
+  echo "==> Android Command-line Tools not found under $SDK_ROOT/cmdline-tools — downloading official Google zip..."
+  for req in curl unzip; do
+    if ! command -v "$req" >/dev/null 2>&1; then
+      echo "Error: '$req' is required to download Android Command-line Tools." >&2
+      exit 1
+    fi
+  done
+  CMDLINE_ZIP="/tmp/android-cmdline-tools-latest.zip"
+  CMDLINE_STAGE="/tmp/android-cmdline-tools-stage"
+  rm -rf "$CMDLINE_ZIP" "$CMDLINE_STAGE"
+  curl -fL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$CMDLINE_ZIP"
+  mkdir -p "$CMDLINE_STAGE" "$SDK_ROOT/cmdline-tools"
+  unzip -q "$CMDLINE_ZIP" -d "$CMDLINE_STAGE"
+  rm -rf "$SDK_ROOT/cmdline-tools/latest"
+  mv "$CMDLINE_STAGE/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+  rm -rf "$CMDLINE_ZIP" "$CMDLINE_STAGE"
+  SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 fi
 
 echo "==> Installing Android SDK 34, build-tools;34.0.0, platform-tools, and NDK 26.3.11579264"
-yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-"$SDKMANAGER" --install "platform-tools" "build-tools;34.0.0" "platforms;android-34" "ndk;26.3.11579264"
+yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+"$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platform-tools" "build-tools;34.0.0" "platforms;android-34" "ndk;26.3.11579264"
 
 export ANDROID_HOME="$SDK_ROOT"
 export ANDROID_SDK_ROOT="$SDK_ROOT"
