@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
+  Cloud,
   Code2,
   Columns2,
   Copy,
@@ -20,6 +21,7 @@ import {
   Search,
   Server,
   Shield,
+  Sparkles,
   Tag,
   Terminal,
   Trash2,
@@ -37,7 +39,28 @@ import {
 } from "../../lib/sshWorkspace";
 import { useXplorarStore, type SshWorkspaceInitialSession } from "../../store/useXplorarStore";
 import { getTerminalTheme } from "../../lib/terminalThemes";
-import { PtyTerminalPane } from "./PtyTerminalPane";
+import {
+  applyStickyModifiers,
+  getTerminalFontOption,
+  loadAndroidTerminalPrefs,
+  pushRecentCommand,
+  saveAndroidTerminalPrefs,
+  type AndroidTerminalPrefs,
+} from "../../lib/androidTerminalKeys";
+import {
+  getTerminalSuggestions,
+  loadCommandUsage,
+  recordCommandUsage,
+  saveCommandUsage,
+  shouldTabAcceptSuggestion,
+  updateInputBuffer,
+  type CommandUsageMap,
+  type TerminalSuggestion,
+} from "../../lib/terminalSuggestions";
+import { AndroidTerminalDock } from "./AndroidTerminalDock";
+import { SshCloudSyncModal } from "./SshCloudSyncModal";
+import { PtyTerminalPane, type StickyModifierState } from "./PtyTerminalPane";
+import { useSshCloudSync } from "../../hooks/useSshCloudSync";
 import { SftpTransferTab } from "./SftpTransferTab";
 import { TerminalThemePickerModal } from "./TerminalThemePickerModal";
 import type {
@@ -182,6 +205,157 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   const [renameDraft, setRenameDraft] = useState("");
   const initializedFromProp = useState(() => Boolean(initialSession))[0];
 
+  // Android-only mobile terminal state (prefs, sticky Ctrl/Alt, touch cursor pad, focus hooks)
+  const [androidPrefs, setAndroidPrefs] = useState<AndroidTerminalPrefs>(() =>
+    loadAndroidTerminalPrefs(),
+  );
+  const [commandUsage, setCommandUsage] = useState<CommandUsageMap>(() =>
+    loadCommandUsage(),
+  );
+  const [inputBufferMap, setInputBufferMap] = useState<Record<string, string>>({});
+  const [showSuggestions, setShowSuggestions] = useState(true);
+  const [showCloudSyncModal, setShowCloudSyncModal] = useState(false);
+  const cloudSync = useSshCloudSync();
+  const inputBufferMapRef = useRef<Record<string, string>>({});
+  const commandUsageRef = useRef<CommandUsageMap>(commandUsage);
+  const showSuggestionsRef = useRef(showSuggestions);
+  const snippetsRef = useRef(workspace.snippets);
+  const interceptorsRef = useRef<
+    Record<string, React.MutableRefObject<((data: string) => string) | null>>
+  >({});
+
+  commandUsageRef.current = commandUsage;
+  showSuggestionsRef.current = showSuggestions;
+  snippetsRef.current = workspace.snippets;
+  const [ctrlMode, setCtrlMode] = useState<"off" | "armed" | "locked">("off");
+  const [altMode, setAltMode] = useState<"off" | "armed" | "locked">("off");
+  const [touchCursorMode, setTouchCursorMode] = useState(false);
+  const lastModTapRef = useRef<{ mod: "ctrl" | "alt"; time: number } | null>(null);
+  const paneFocusMapRef = useRef<Record<string, () => void>>({});
+  const stickyModifiersRef = useRef<StickyModifierState>({
+    ctrl: false,
+    alt: false,
+  });
+
+  stickyModifiersRef.current = {
+    ctrl: ctrlMode !== "off",
+    alt: altMode !== "off",
+    onConsume: () => {
+      setCtrlMode((m) => (m === "armed" ? "off" : m));
+      setAltMode((m) => (m === "armed" ? "off" : m));
+    },
+  };
+
+  const updateAndroidPrefs = (next: AndroidTerminalPrefs) => {
+    setAndroidPrefs(next);
+    saveAndroidTerminalPrefs(next);
+  };
+
+  const handleTapAndroidModifier = (mod: "ctrl" | "alt") => {
+    const now = Date.now();
+    const isDoubleTap =
+      lastModTapRef.current?.mod === mod &&
+      now - lastModTapRef.current.time < 350;
+    lastModTapRef.current = { mod, time: now };
+
+    const setter = mod === "ctrl" ? setCtrlMode : setAltMode;
+    setter((prev) => {
+      if (prev === "locked") return "off";
+      if (prev === "armed") return isDoubleTap ? "locked" : "off";
+      return "armed";
+    });
+  };
+
+  const handleRecordAndroidCommand = (command: string) => {
+    const nextRecent = pushRecentCommand(androidPrefs.recentCommands, command);
+    updateAndroidPrefs({ ...androidPrefs, recentCommands: nextRecent });
+    setCommandUsage((prev) => {
+      const nextUsage = recordCommandUsage(prev, command);
+      saveCommandUsage(nextUsage);
+      return nextUsage;
+    });
+  };
+
+  const interceptSessionData = (sessionId: string, data: string): string => {
+    const currentBuf = inputBufferMapRef.current[sessionId] ?? "";
+
+    // Smart Tab: append matched suffix when suggestions are visible and input isn't a file path
+    if (data === "\t" && showSuggestionsRef.current) {
+      const suggestions = getTerminalSuggestions(
+        currentBuf,
+        commandUsageRef.current,
+        snippetsRef.current,
+        1,
+      );
+      const top = suggestions[0];
+      if (shouldTabAcceptSuggestion(currentBuf, top)) {
+        const nextBuf = top.text;
+        inputBufferMapRef.current[sessionId] = nextBuf;
+        setInputBufferMap((prev) => ({ ...prev, [sessionId]: nextBuf }));
+        return top.remainder;
+      }
+      // Remote shell tab completion will alter the line, so clear local buffer estimate
+      if (currentBuf) {
+        inputBufferMapRef.current[sessionId] = "";
+        setInputBufferMap((prev) => ({ ...prev, [sessionId]: "" }));
+      }
+      return data;
+    }
+
+    const { nextBuffer, submittedCommand } = updateInputBuffer(currentBuf, data);
+    if (nextBuffer !== currentBuf) {
+      inputBufferMapRef.current[sessionId] = nextBuffer;
+      setInputBufferMap((prev) => ({ ...prev, [sessionId]: nextBuffer }));
+    }
+    if (submittedCommand) {
+      setCommandUsage((prev) => {
+        const nextUsage = recordCommandUsage(prev, submittedCommand);
+        saveCommandUsage(nextUsage);
+        return nextUsage;
+      });
+      if (isAndroid) {
+        setAndroidPrefs((prev) => {
+          const next = {
+            ...prev,
+            recentCommands: pushRecentCommand(prev.recentCommands, submittedCommand),
+          };
+          saveAndroidTerminalPrefs(next);
+          return next;
+        });
+      }
+    }
+    return data;
+  };
+
+  const getSessionInterceptorRef = (
+    sessionId: string,
+  ): React.MutableRefObject<((data: string) => string) | null> => {
+    if (!interceptorsRef.current[sessionId]) {
+      interceptorsRef.current[sessionId] = { current: null };
+    }
+    interceptorsRef.current[sessionId].current = (data: string) =>
+      interceptSessionData(sessionId, data);
+    return interceptorsRef.current[sessionId];
+  };
+
+  const handleApplySuggestion = (
+    session: SessionTab,
+    suggestion: TerminalSuggestion,
+  ) => {
+    if (!suggestion.remainder) return;
+    void ipc.ptyWrite(session.activePaneId, suggestion.remainder);
+    inputBufferMapRef.current[session.id] = suggestion.text;
+    setInputBufferMap((prev) => ({ ...prev, [session.id]: suggestion.text }));
+    paneFocusMapRef.current[session.activePaneId]?.();
+  };
+
+  const androidFontOption = useMemo(
+    () => getTerminalFontOption(androidPrefs.fontFamilyId),
+    [androidPrefs.fontFamilyId],
+  );
+  const isAndroidSessionFullscreen =
+    isAndroid && activeTab !== "vaults" && activeTab !== "sftp";
+
   useEffect(() => {
     if (!initializedFromProp || !initialSession) return;
     const paneId = makeId(initialSession.kind);
@@ -234,6 +408,11 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       await ipc.sshWorkspaceSave(next);
     } catch (err) {
       pushToast("error", `Failed to save SSH workspace: ${String(err)}`);
+    }
+    if (cloudSync.isAuthenticated && cloudSync.autoSync) {
+      void cloudSync.pushToCloud(next).catch(() => {
+        pushToast("info", "Saved locally (offline — cloud sync will retry later).");
+      });
     }
   };
 
@@ -604,12 +783,21 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     <div
       className={
         isActive
-          ? "fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4"
+          ? isAndroidSessionFullscreen
+            ? "fixed inset-0 z-50 flex flex-col bg-zinc-950"
+            : "fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4"
           : "hidden"
       }
     >
-      <div className="relative flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl">
-        {/* Top Workspace Tab Bar */}
+      <div
+        className={
+          isAndroidSessionFullscreen
+            ? "relative flex h-full w-full flex-col overflow-hidden bg-zinc-950 text-zinc-100"
+            : "relative flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl"
+        }
+      >
+        {/* Top Workspace Tab Bar (hidden on Android during fullscreen terminal session; AndroidTerminalDock handles navigation) */}
+        {!isAndroidSessionFullscreen && (
         <div className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/80 px-2 py-1.5 text-xs">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <span className="hidden shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 sm:inline">
@@ -731,6 +919,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
             </button>
           </div>
         </div>
+        )}
 
         {/* Main Content */}
         {activeTab === "vaults" ? (
@@ -756,6 +945,28 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                     Terminal
                   </button>
                 )}
+
+                <button
+                  type="button"
+                  onMouseEnter={() => cloudSync.prefetchConfigs()}
+                  onClick={() => {
+                    cloudSync.prefetchConfigs();
+                    setShowCloudSyncModal(true);
+                  }}
+                  className="flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 font-medium text-zinc-200 hover:bg-zinc-700"
+                  title="Export/Import SSH JSON (offline) or optional Cloud Sync"
+                >
+                  <Cloud
+                    className={`h-3.5 w-3.5 ${
+                      cloudSync.isAuthenticated ? "text-emerald-400" : "text-amber-400"
+                    }`}
+                  />
+                  <span>
+                    {cloudSync.isAuthenticated && cloudSync.user
+                      ? `Sync (${cloudSync.user.name})`
+                      : "Sync / JSON"}
+                  </span>
+                </button>
 
                 <div className="ml-1 flex items-center rounded-md border border-zinc-800 bg-zinc-950/60 p-0.5">
                   {(
@@ -1246,6 +1457,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                 isTabActive ? "flex min-h-0 flex-1 flex-col" : "hidden"
               }
             >
+              {!isAndroid && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs">
                 <div className="flex items-center gap-2 font-mono text-[11px] text-zinc-300">
                   <span
@@ -1383,6 +1595,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                   </button>
                 </div>
               </div>
+              )}
 
               <div className={`flex min-h-0 flex-1 gap-px overflow-hidden bg-zinc-800 ${layoutClass}`}>
                 {session.panes.map((pane) => {
@@ -1425,6 +1638,14 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                           session.colorTheme ??
                           workspace.default_terminal_theme
                         }
+                        fontSize={isAndroid ? androidPrefs.fontSize : undefined}
+                        fontFamily={isAndroid ? androidFontOption.cssFamily : undefined}
+                        stickyModifiersRef={isAndroid ? stickyModifiersRef : undefined}
+                        interceptDataRef={getSessionInterceptorRef(session.id)}
+                        touchCursorMode={isAndroid ? touchCursorMode : false}
+                        onRegisterFocus={(fn) => {
+                          paneFocusMapRef.current[pane.id] = fn;
+                        }}
                         sshOpts={session.sshOpts}
                         startupCommand={session.startupCommand}
                         onExit={(exitCode) => {
@@ -1451,6 +1672,154 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                   );
                 })}
               </div>
+
+              {/* Live Keyword & Most-Used Command Suggestion Bar (All Platforms) */}
+              {(() => {
+                const currentBuf = inputBufferMap[session.id] ?? "";
+                const suggestions = showSuggestions
+                  ? getTerminalSuggestions(
+                      currentBuf,
+                      commandUsage,
+                      workspace.snippets,
+                      8,
+                    )
+                  : [];
+                const canTabAccept = shouldTabAcceptSuggestion(
+                  currentBuf,
+                  suggestions[0],
+                );
+                return (
+                  <div className="flex items-center gap-1.5 border-t border-zinc-800 bg-zinc-900/95 px-2 py-1 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setShowSuggestions((v) => !v)}
+                      className={`flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
+                        showSuggestions
+                          ? "border-amber-500/50 bg-amber-500/15 text-amber-300"
+                          : "border-zinc-700 bg-zinc-800 text-zinc-400 hover:text-zinc-200"
+                      }`}
+                      title={
+                        showSuggestions
+                          ? "Hide command suggestions (disables Smart Tab)"
+                          : "Show command suggestions"
+                      }
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      <span className="hidden sm:inline">
+                        {showSuggestions ? "Suggest" : "Suggest Off"}
+                      </span>
+                    </button>
+
+                    {showSuggestions && (
+                      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                        {suggestions.length === 0 ? (
+                          <span className="truncate font-mono text-[10px] text-zinc-500">
+                            No keyword match — Tab uses remote shell completion
+                          </span>
+                        ) : (
+                          suggestions.map((sug, idx) => (
+                            <button
+                              key={`${sug.source}-${sug.text}`}
+                              type="button"
+                              onClick={() => handleApplySuggestion(session, sug)}
+                              className={`flex shrink-0 items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[11px] transition ${
+                                idx === 0 && canTabAccept
+                                  ? "border-amber-500/60 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30"
+                                  : "border-zinc-700/80 bg-zinc-800/80 text-zinc-200 hover:bg-zinc-700"
+                              }`}
+                              title={
+                                sug.label
+                                  ? `Snippet: ${sug.label}`
+                                  : sug.count
+                                    ? `Used ${sug.count} time(s) — click or press Tab to append`
+                                    : "Click or press Tab to append"
+                              }
+                            >
+                              <span className="max-w-[220px] truncate">{sug.text}</span>
+                              {sug.source === "frequent" && sug.count && (
+                                <span className="rounded bg-zinc-900/80 px-1 text-[9px] text-amber-400">
+                                  ×{sug.count}
+                                </span>
+                              )}
+                              {sug.source === "snippet" && (
+                                <span className="rounded bg-zinc-900/80 px-1 text-[9px] text-sky-400">
+                                  snip
+                                </span>
+                              )}
+                              {idx === 0 && canTabAccept && (
+                                <span className="rounded bg-amber-500/30 px-1 text-[9px] font-semibold text-amber-300">
+                                  Tab ⇥
+                                </span>
+                              )}
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
+              {isAndroid && (
+                <AndroidTerminalDock
+                  sessions={sessions.map((s) => ({
+                    id: s.id,
+                    title: s.title,
+                    osBadge: s.host ? detectOsBadge(s.host).label : "SH",
+                    hasPassword: Boolean(s.sshOpts?.password),
+                  }))}
+                  activeSessionId={session.id}
+                  onBackToVaults={() => setActiveTab("vaults")}
+                  onSelectSession={(id) => setActiveTab(id)}
+                  onCloseSession={(id) => closeSession(id)}
+                  onNewSession={() => setActiveTab("vaults")}
+                  onOpenSftp={() => {
+                    if (session.host) setSftpHostId(session.host.id);
+                    setActiveTab("sftp");
+                  }}
+                  onOpenThemePicker={() => setThemePickerTabId(session.id)}
+                  activeThemeName={
+                    getTerminalTheme(
+                      previewThemeMap[session.id] ??
+                        session.colorTheme ??
+                        workspace.default_terminal_theme,
+                    ).name
+                  }
+                  snippets={workspace.snippets}
+                  hasHostPassword={Boolean(session.sshOpts?.password)}
+                  onSendHostPassword={() => {
+                    const pw = session.sshOpts?.password;
+                    if (pw) {
+                      void ipc.ptyWrite(session.activePaneId, `${pw}\n`);
+                    }
+                  }}
+                  onSendData={(data) => {
+                    const mods = stickyModifiersRef.current;
+                    let payload =
+                      mods.ctrl || mods.alt
+                        ? applyStickyModifiers(data, mods.ctrl, mods.alt)
+                        : data;
+                    if (mods.ctrl || mods.alt) {
+                      mods.onConsume?.();
+                    }
+                    payload = interceptSessionData(session.id, payload);
+                    if (payload) {
+                      void ipc.ptyWrite(session.activePaneId, payload);
+                    }
+                  }}
+                  onRecordCommand={handleRecordAndroidCommand}
+                  onFocusTerminal={() => {
+                    paneFocusMapRef.current[session.activePaneId]?.();
+                  }}
+                  ctrlMode={ctrlMode}
+                  altMode={altMode}
+                  onTapModifier={handleTapAndroidModifier}
+                  touchCursorMode={touchCursorMode}
+                  onToggleTouchCursor={() => setTouchCursorMode((v) => !v)}
+                  prefs={androidPrefs}
+                  onUpdatePrefs={updateAndroidPrefs}
+                />
+              )}
             </div>
           );
         })}
@@ -1947,6 +2316,16 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
               Remove
             </button>
           </div>
+        )}
+
+        {showCloudSyncModal && (
+          <SshCloudSyncModal
+            workspace={workspace}
+            onApplyWorkspace={persistWorkspace}
+            cloud={cloudSync}
+            pushToast={pushToast}
+            onClose={() => setShowCloudSyncModal(false)}
+          />
         )}
       </div>
     </div>

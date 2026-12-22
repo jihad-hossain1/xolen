@@ -57,7 +57,7 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
   - **WebDAV** (`PROPFIND` / `GET` — Nextcloud, ownCloud, Box)
   - **DLNA / UPnP** (native UDP SSDP multicast discovery on LAN)
   - **Cloud Storage** (`rclone` bridge for Google Drive, OneDrive, Dropbox, Box, and 40+ providers)
-- **Built-in SSH Shell:** Run remote commands over SSH using your existing keys/`~/.ssh/config` with stdout/stderr history and exit-code badges.
+- **Built-in SSH Shell:** Interactive PTY SSH workspace with saved hosts, groups, keychain identities, snippets, SFTP transfer tab, split panes, live terminal themes, **offline-first JSON Export/Import (with Host IP duplicate detection)** & **optional Cloud Sync via external APIs + SWR** (`login`, `register`, `forgot-password`, `me` session, `configs` prefetch/sync), **Smart Tab keyword & most-used command suggestions** (ranked by usage frequency, saved snippets, and built-in Linux/Docker/Git commands with automatic pass-through to remote bash/zsh for file paths), plus an **Android-only mobile terminal dock** (compact session pill bar, customizable scrollable quick-key strip, sticky `Ctrl`/`Alt` modifiers, full 2-column extended keyboard with `tmux` macros & `F1–F12`, Snippets/History tabs, font size & font family picker, and touch-drag cursor mode).
 - **Embedded LAN Web File Server (WiFi / PC Browser Access):** Toggleable **Axum** HTTP server serving a responsive dark Web UI (browse, download, multi-file upload) with path-traversal protection, optional **PIN auth**, LAN IP detection, and a live **QR code** for phone/tablet access.
 
 ### 7. Themes & Customization

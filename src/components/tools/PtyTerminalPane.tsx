@@ -4,13 +4,26 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { ipc } from "../../lib/ipc";
 import { getTerminalTheme } from "../../lib/terminalThemes";
+import { applyStickyModifiers } from "../../lib/androidTerminalKeys";
 import type { SshHostExecOptions } from "../../types/vfs";
+
+export interface StickyModifierState {
+  ctrl: boolean;
+  alt: boolean;
+  onConsume?: () => void;
+}
 
 interface PtyTerminalPaneProps {
   sessionId: string;
   kind: "local" | "ssh";
   isVisible: boolean;
   themeId?: string | null;
+  fontSize?: number;
+  fontFamily?: string;
+  stickyModifiersRef?: React.MutableRefObject<StickyModifierState>;
+  interceptDataRef?: React.MutableRefObject<((data: string) => string) | null>;
+  touchCursorMode?: boolean;
+  onRegisterFocus?: (focusFn: () => void) => void;
   cwd?: string | null;
   sshOpts?: SshHostExecOptions;
   startupCommand?: string | null;
@@ -18,11 +31,20 @@ interface PtyTerminalPaneProps {
   onError?: (msg: string) => void;
 }
 
+const DEFAULT_FONT_FAMILY =
+  '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+
 export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   sessionId,
   kind,
   isVisible,
   themeId,
+  fontSize = 13,
+  fontFamily = DEFAULT_FONT_FAMILY,
+  stickyModifiersRef,
+  interceptDataRef,
+  touchCursorMode = false,
+  onRegisterFocus,
   cwd,
   sshOpts,
   startupCommand,
@@ -33,6 +55,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
   const startedRef = useRef(false);
+  const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
   const themeDef = getTerminalTheme(themeId);
 
   useEffect(() => {
@@ -41,9 +64,8 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
 
     const term = new Terminal({
       cursorBlink: true,
-      fontSize: 13,
-      fontFamily:
-        '"JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+      fontSize,
+      fontFamily,
       theme: themeDef.theme,
       scrollback: 5000,
     });
@@ -55,6 +77,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
 
     termRef.current = term;
     fitRef.current = fit;
+    onRegisterFocus?.(() => term.focus());
 
     let unlistenOut: (() => void) | null = null;
     let unlistenExit: (() => void) | null = null;
@@ -104,7 +127,19 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     void setup();
 
     const dataDisp = term.onData((data) => {
-      void ipc.ptyWrite(sessionId, data);
+      let payload = data;
+      const mods = stickyModifiersRef?.current;
+      if (mods && (mods.ctrl || mods.alt)) {
+        payload = applyStickyModifiers(payload, mods.ctrl, mods.alt);
+        mods.onConsume?.();
+      }
+      const interceptor = interceptDataRef?.current;
+      if (interceptor) {
+        payload = interceptor(payload);
+      }
+      if (payload) {
+        void ipc.ptyWrite(sessionId, payload);
+      }
     });
 
     const ro = new ResizeObserver(() => {
@@ -139,6 +174,19 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   }, [themeDef]);
 
   useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.fontSize = fontSize;
+    term.options.fontFamily = fontFamily;
+    try {
+      fitRef.current?.fit();
+      void ipc.ptyResize(sessionId, term.cols, term.rows);
+    } catch {
+      // Ignore transient resize errors
+    }
+  }, [fontSize, fontFamily, sessionId]);
+
+  useEffect(() => {
     if (!isVisible) return;
     const id = window.setTimeout(() => {
       try {
@@ -155,11 +203,48 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     return () => window.clearTimeout(id);
   }, [isVisible, sessionId]);
 
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!touchCursorMode || e.touches.length !== 1) return;
+    touchOriginRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!touchCursorMode || !touchOriginRef.current || e.touches.length !== 1) {
+      return;
+    }
+    const STEP = 24;
+    const dx = e.touches[0].clientX - touchOriginRef.current.x;
+    const dy = e.touches[0].clientY - touchOriginRef.current.y;
+    if (Math.abs(dx) < STEP && Math.abs(dy) < STEP) return;
+    e.preventDefault();
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      void ipc.ptyWrite(sessionId, dx > 0 ? "\x1b[C" : "\x1b[D");
+    } else {
+      void ipc.ptyWrite(sessionId, dy > 0 ? "\x1b[B" : "\x1b[A");
+    }
+    touchOriginRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+    };
+  };
+
+  const handleTouchEnd = () => {
+    touchOriginRef.current = null;
+  };
+
   return (
     <div
       ref={containerRef}
       style={{ backgroundColor: themeDef.theme.background }}
-      className="h-full w-full overflow-hidden p-1.5"
+      onTouchStart={touchCursorMode ? handleTouchStart : undefined}
+      onTouchMove={touchCursorMode ? handleTouchMove : undefined}
+      onTouchEnd={touchCursorMode ? handleTouchEnd : undefined}
+      className={`h-full w-full overflow-hidden p-1.5 ${
+        touchCursorMode ? "touch-none" : ""
+      }`}
     />
   );
 };
