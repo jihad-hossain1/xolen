@@ -25,6 +25,8 @@ jobs:
       VITE_MEDIA_UPLOAD_URL: ${{ secrets.VITE_MEDIA_UPLOAD_URL || vars.VITE_MEDIA_UPLOAD_URL }}
       VITE_FEEDBACK_API_URL: ${{ secrets.VITE_FEEDBACK_API_URL || vars.VITE_FEEDBACK_API_URL }}
       VITE_FEEDBACK_API_KEY: ${{ secrets.VITE_FEEDBACK_API_KEY }}
+      VITE_SSH_SYNC_API_URL: ${{ secrets.VITE_SSH_SYNC_API_URL || vars.VITE_SSH_SYNC_API_URL }}
+      VITE_SSH_SYNC_API_KEY: ${{ secrets.VITE_SSH_SYNC_API_KEY }}
     steps:
       - uses: actions/checkout@v7
         with:

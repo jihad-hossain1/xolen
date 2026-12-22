@@ -22,7 +22,7 @@
     "build:android": "bash setups/android/build-apk.sh",
     "build:android:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File setups/android/build-apk.ps1",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run src",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -38,6 +38,7 @@
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
+    "swr": "^2.5.1",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
