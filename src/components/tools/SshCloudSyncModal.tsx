@@ -595,11 +595,17 @@ export const SshCloudSyncModal: React.FC<SshCloudSyncModalProps> = ({
 
                   {authMode !== "forgot" && (
                     <div className="space-y-1">
-                      <label className="font-semibold text-zinc-300">Password</label>
+                      <label className="font-semibold text-zinc-300">
+                        Password{" "}
+                        {authMode === "register" && (
+                          <span className="font-normal text-zinc-500">(min 6 chars)</span>
+                        )}
+                      </label>
                       <div className="relative">
                         <input
                           type={showPw ? "text" : "password"}
                           required
+                          minLength={authMode === "register" ? 6 : 1}
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="••••••••"

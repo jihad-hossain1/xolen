@@ -148,6 +148,32 @@ export function extractConfigPayload(body: unknown): CloudConfigResponse {
   };
 }
 
+export function extractApiErrorMessage(body: unknown, status: number): string {
+  if (body && typeof body === "object") {
+    const rec = body as Record<string, unknown>;
+    if (Array.isArray(rec.issues) && rec.issues.length > 0) {
+      const messages = rec.issues
+        .map((it) =>
+          it && typeof it === "object" && typeof (it as Record<string, unknown>).message === "string"
+            ? ((it as Record<string, unknown>).message as string)
+            : null,
+        )
+        .filter((m): m is string => Boolean(m));
+      if (messages.length > 0) return messages.join(" ");
+    }
+    if (typeof rec.error === "string" && rec.error.trim()) {
+      return rec.error.trim();
+    }
+    if (typeof rec.message === "string" && rec.message.trim()) {
+      return rec.message.trim();
+    }
+  }
+  if (typeof body === "string" && body.trim()) {
+    return body.trim().slice(0, 140);
+  }
+  return `Request failed (${status})`;
+}
+
 async function requestJson(
   path: string,
   init: RequestInit,
@@ -168,7 +194,8 @@ async function requestJson(
   });
 
   if (res.status === 401) {
-    throw new CloudUnauthorizedError();
+    const errBody = await res.json().catch(() => null);
+    throw new CloudUnauthorizedError(extractApiErrorMessage(errBody, 401));
   }
 
   const contentType = res.headers.get("content-type") ?? "";
@@ -177,13 +204,7 @@ async function requestJson(
     : await res.text().catch(() => "");
 
   if (!res.ok) {
-    const msg =
-      body && typeof body === "object" && "message" in body && typeof (body as Record<string, unknown>).message === "string"
-        ? ((body as Record<string, unknown>).message as string)
-        : typeof body === "string" && body.trim()
-          ? body.slice(0, 140)
-          : `Request failed (${res.status})`;
-    throw new Error(msg);
+    throw new Error(extractApiErrorMessage(body, res.status));
   }
 
   return body;

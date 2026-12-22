@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildCloudHeaders,
+  extractApiErrorMessage,
   extractAuthPayload,
   extractConfigPayload,
   getSshSyncApiBaseUrl,
@@ -61,5 +62,21 @@ describe("sshCloudApi helpers", () => {
     expect(cfg.updatedAt).toBe("2026-12-22T05:00:00Z");
     expect(cfg.workspace.hosts).toHaveLength(1);
     expect(cfg.workspace.hosts[0].address).toBe("10.0.0.1");
+  });
+
+  it("extracts Zod validation issues and Hono error fields cleanly", () => {
+    expect(
+      extractApiErrorMessage(
+        {
+          error: "Validation failed",
+          issues: [{ path: "password", message: "Password must be at least 6 characters." }],
+        },
+        400,
+      ),
+    ).toBe("Password must be at least 6 characters.");
+
+    expect(extractApiErrorMessage({ error: "Invalid email or password." }, 401)).toBe(
+      "Invalid email or password.",
+    );
   });
 });
