@@ -9,7 +9,7 @@ import {
 
 describe("sshCloudApi helpers", () => {
   it("builds Authorization and optional x-api-key headers", () => {
-    expect(buildCloudHeaders(null, undefined)).toEqual({
+    expect(buildCloudHeaders(null, "")).toEqual({
       "Content-Type": "application/json",
     });
     expect(buildCloudHeaders("tok-123", "key-456")).toEqual({
