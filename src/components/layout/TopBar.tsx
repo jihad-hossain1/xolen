@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useXolenStore } from "../../store/useXolenStore";
 import { normalizeThemeId, THEME_OPTIONS } from "../../lib/themes";
+import type { ToolPageId } from "../../lib/workspacePages";
 import { ViewSortMenus } from "./ViewSortMenus";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 
@@ -57,6 +58,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   const pane = useXolenStore((s) => s.panes[s.activePane]);
   const config = useXolenStore((s) => s.config);
   const platform = useXolenStore((s) => s.platform);
+  const activeWorkspacePage = useXolenStore((s) => s.activeWorkspacePage);
+  const selectWorkspacePage = useXolenStore((s) => s.selectWorkspacePage);
   const navigateRoot = useXolenStore((s) => s.navigateRoot);
   const toggleShowHidden = useXolenStore((s) => s.toggleShowHidden);
   const toggleRootMode = useXolenStore((s) => s.toggleRootMode);
@@ -110,16 +113,32 @@ export const TopBar: React.FC<TopBarProps> = ({
     e.preventDefault();
     const trimmed = pathInput.trim();
     if (trimmed) {
+      selectWorkspacePage("files");
       void navigateRoot(activePane, trimmed);
     }
   };
 
+  const desktopToolBtn = (page: ToolPageId, idleTextClass: string) =>
+    activeWorkspacePage === page
+      ? "flex items-center gap-1 rounded border border-amber-500/60 bg-amber-500/15 px-2 py-1 text-amber-300"
+      : `flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 ${idleTextClass} hover:bg-zinc-700`;
+
+  const mobileToolBtn = (page: ToolPageId) =>
+    `flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-zinc-800 ${
+      activeWorkspacePage === page ? "bg-amber-500/15 font-semibold text-amber-300" : "text-zinc-200"
+    }`;
+
   return (
     <header className="flex flex-wrap items-center gap-1.5 border-b border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs md:flex-nowrap md:gap-2 md:px-3">
-      <div className="flex shrink-0 items-center gap-1.5 font-semibold tracking-tight text-amber-400">
+      <button
+        type="button"
+        onClick={() => selectWorkspacePage("files")}
+        className="flex shrink-0 items-center gap-1.5 font-semibold tracking-tight text-amber-400 hover:text-amber-300"
+        title="Show File Explorer"
+      >
         <FolderKanban className="h-4 w-4" />
         <span className="whitespace-nowrap">XOLEN</span>
-      </div>
+      </button>
 
       {dualPane && (
         <span className="hidden rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-medium uppercase text-zinc-400 md:inline">
@@ -202,7 +221,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenSearch}
-          className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 p-1.5 text-zinc-200 hover:bg-zinc-700 md:px-2 md:py-1"
+          className={`flex items-center gap-1 rounded border p-1.5 md:px-2 md:py-1 ${
+            activeWorkspacePage === "search"
+              ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+              : "border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
+          }`}
           title="Search files (Ctrl+F)"
         >
           <Search className="h-3.5 w-3.5" />
@@ -214,7 +237,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenDiskMap}
-            className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-amber-300 hover:bg-zinc-700"
+            className={desktopToolBtn("disk-map", "text-amber-300")}
             title="Disk Map space analyzer"
           >
             <HardDrive className="h-3.5 w-3.5" />
@@ -224,7 +247,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenVault}
-            className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-emerald-300 hover:bg-zinc-700"
+            className={desktopToolBtn("vault", "text-emerald-300")}
             title="Encrypted Vault"
           >
             <Lock className="h-3.5 w-3.5" />
@@ -235,7 +258,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onOpenApps}
-              className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-sky-300 hover:bg-zinc-700"
+              className={desktopToolBtn("apps", "text-sky-300")}
               title="Linux Application Manager"
             >
               <Package className="h-3.5 w-3.5" />
@@ -247,7 +270,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onOpenGit}
-              className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-orange-300 hover:bg-zinc-700"
+              className={desktopToolBtn("git", "text-orange-300")}
               title="Inspect Git repository"
             >
               <GitBranch className="h-3.5 w-3.5" />
@@ -258,7 +281,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenNetwork}
-            className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-cyan-300 hover:bg-zinc-700"
+            className={desktopToolBtn("network", "text-cyan-300")}
             title="Network & Cloud Storage (FTP/SFTP/SMB/WebDAV/DLNA/Cloud)"
           >
             <Globe className="h-3.5 w-3.5" />
@@ -276,7 +299,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 }}
                 aria-haspopup="menu"
                 aria-expanded={showSshMenu}
-                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-emerald-300 hover:bg-zinc-700"
+                className={desktopToolBtn("ssh", "text-emerald-300")}
                 title="Built-in SSH Shell"
               >
                 <Terminal className="h-3.5 w-3.5" />
@@ -321,7 +344,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenWebServer}
-            className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-amber-300 hover:bg-zinc-700"
+            className={desktopToolBtn("lan", "text-amber-300")}
             title="WiFi / LAN Web File Server"
           >
             <Wifi className="h-3.5 w-3.5" />
@@ -355,7 +378,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onOpenDiskMap();
                   setShowToolsMenu(false);
                 }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                className={mobileToolBtn("disk-map")}
               >
                 <HardDrive className="h-3.5 w-3.5 text-amber-400" />
                 Disk Map
@@ -366,7 +389,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onOpenVault();
                   setShowToolsMenu(false);
                 }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                className={mobileToolBtn("vault")}
               >
                 <Lock className="h-3.5 w-3.5 text-emerald-400" />
                 Encrypted Vault
@@ -377,7 +400,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onOpenNetwork();
                   setShowToolsMenu(false);
                 }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                className={mobileToolBtn("network")}
               >
                 <Globe className="h-3.5 w-3.5 text-cyan-400" />
                 Network &amp; Cloud
@@ -388,7 +411,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onOpenWebServer();
                   setShowToolsMenu(false);
                 }}
-                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                className={mobileToolBtn("lan")}
               >
                 <Wifi className="h-3.5 w-3.5 text-amber-400" />
                 LAN Web Server
@@ -400,7 +423,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     onOpenApps();
                     setShowToolsMenu(false);
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                  className={mobileToolBtn("apps")}
                 >
                   <Package className="h-3.5 w-3.5 text-sky-400" />
                   Apps
@@ -413,7 +436,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                     onOpenGit();
                     setShowToolsMenu(false);
                   }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                  className={mobileToolBtn("git")}
                 >
                   <GitBranch className="h-3.5 w-3.5 text-orange-400" />
                   Git Explorer
@@ -438,7 +461,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                       onOpenSshWorkspace();
                       setShowToolsMenu(false);
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                    className={mobileToolBtn("ssh")}
                   >
                     <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
                     SSH Workspace
@@ -516,7 +539,11 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenSettings}
-          className="rounded border border-zinc-700 bg-zinc-800 p-1.5 text-zinc-300 hover:bg-zinc-700 md:p-1"
+          className={`rounded border p-1.5 md:p-1 ${
+            activeWorkspacePage === "settings"
+              ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+              : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+          }`}
           title="Settings & Toolbar Customizer"
         >
           <Settings className="h-3.5 w-3.5" />

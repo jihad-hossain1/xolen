@@ -127,8 +127,7 @@ export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="flex h-[86vh] w-[92vw] max-w-6xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900">
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2">
             <Globe className="h-4 w-4 text-cyan-400" />
@@ -392,7 +391,6 @@ export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose 
             </div>
           </div>
         </div>
-      </div>
     </div>
   );
 };

@@ -5,9 +5,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  GitBranch,
-  HardDrive,
-  Terminal,
   X,
   XCircle,
 } from "lucide-react";
@@ -21,21 +18,6 @@ export const JobDrawer: React.FC = () => {
   const activePane = useXolenStore((s) => s.activePane);
   const pane = useXolenStore((s) => s.panes[activePane]);
 
-  const diskMapTabs = useXolenStore((s) => s.diskMapTabs);
-  const activeDiskMapId = useXolenStore((s) => s.activeDiskMapId);
-  const selectDiskMapTab = useXolenStore((s) => s.selectDiskMapTab);
-  const closeDiskMapTab = useXolenStore((s) => s.closeDiskMapTab);
-
-  const gitTabs = useXolenStore((s) => s.gitTabs);
-  const activeGitTabId = useXolenStore((s) => s.activeGitTabId);
-  const selectGitTab = useXolenStore((s) => s.selectGitTab);
-  const closeGitTab = useXolenStore((s) => s.closeGitTab);
-
-  const sshWorkspaces = useXolenStore((s) => s.sshWorkspaces);
-  const activeSshWorkspaceId = useXolenStore((s) => s.activeSshWorkspaceId);
-  const focusSshWorkspace = useXolenStore((s) => s.focusSshWorkspace);
-  const closeSshWorkspace = useXolenStore((s) => s.closeSshWorkspace);
-
   const archiveQueue = useXolenStore((s) => s.archiveQueue);
   const dismissArchiveJob = useXolenStore((s) => s.dismissArchiveJob);
 
@@ -47,24 +29,15 @@ export const JobDrawer: React.FC = () => {
   const [expanded, setExpanded] = useState(false);
 
   const jobs = Object.values(jobsMap);
-  const minimizedDiskMaps = activeDiskMapId === null ? diskMapTabs : [];
   const minimizedArchiveTabs = activeArchiveTabId === null ? archiveViewerTabs : [];
-  const minimizedGitTabs = activeGitTabId === null ? gitTabs : [];
-  const minimizedSshWorkspaces =
-    activeSshWorkspaceId === null ? sshWorkspaces : [];
   const activeArchiveJob = archiveQueue.find((j) => j.status === "running");
   const queuedArchiveCount = archiveQueue.filter((j) => j.status === "queued").length;
   const runningCount =
     jobs.filter((j) => j.status === "running").length +
-    minimizedDiskMaps.filter((d) => d.loading).length +
-    minimizedGitTabs.filter((t) => t.loadingRepo).length +
     (activeArchiveJob ? 1 : 0);
   const totalJobsCount =
     jobs.length +
-    minimizedDiskMaps.length +
     minimizedArchiveTabs.length +
-    minimizedGitTabs.length +
-    minimizedSshWorkspaces.length +
     archiveQueue.length;
 
   return (
@@ -115,108 +88,6 @@ export const JobDrawer: React.FC = () => {
                 </div>
               </div>
             ))}
-
-            {minimizedDiskMaps.map((dm) => (
-              <div
-                key={dm.id}
-                className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 truncate">
-                    {dm.loading && (
-                      <Activity className="h-3.5 w-3.5 animate-pulse text-amber-400" />
-                    )}
-                    {!dm.loading && !dm.error && dm.rootNode && (
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
-                    )}
-                    {!dm.loading && !dm.error && !dm.rootNode && (
-                      <HardDrive className="h-3.5 w-3.5 text-zinc-400" />
-                    )}
-                    {!dm.loading && dm.error && (
-                      <XCircle className="h-3.5 w-3.5 text-rose-400" />
-                    )}
-                    <span className="font-medium uppercase text-zinc-200">DISK MAP</span>
-                    <span className="truncate text-zinc-400" title={dm.scanPath}>
-                      {dm.scanPath}
-                    </span>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <span className="text-[11px] text-zinc-300">
-                      {dm.loading
-                        ? "Scanning..."
-                        : dm.error
-                          ? "Failed"
-                          : dm.rootNode
-                            ? formatBytes(dm.rootNode.size)
-                            : "Ready"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => selectDiskMapTab(dm.id)}
-                      className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-700"
-                    >
-                      Open
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => closeDiskMapTab(dm.id)}
-                      className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
-                      title="Close Disk Map"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-                {dm.loading && (
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-zinc-800">
-                    <div className="h-full w-2/3 animate-pulse bg-amber-400" />
-                  </div>
-                )}
-                {dm.error && (
-                  <p className="mt-1 text-[11px] text-rose-400">{dm.error}</p>
-                )}
-              </div>
-            ))}
-
-            {minimizedGitTabs.map((t) => {
-              const repoName = pathBaseName(t.summary?.repo_root ?? t.targetPath);
-              return (
-                <div
-                  key={t.id}
-                  className="rounded border border-zinc-800 bg-zinc-900 px-2.5 py-1.5"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <GitBranch className="h-3.5 w-3.5 shrink-0 text-orange-400" />
-                      <span className="font-medium uppercase text-zinc-200">GIT</span>
-                      <span className="truncate text-zinc-300">{repoName}</span>
-                      {t.summary?.branch && (
-                        <span className="rounded bg-orange-500/20 px-1 py-0.5 font-mono text-[10px] text-orange-300">
-                          {t.summary.branch}
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => selectGitTab(t.id)}
-                        className="rounded border border-zinc-700 bg-zinc-800 px-1.5 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-700"
-                      >
-                        Open
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => closeGitTab(t.id)}
-                        className="rounded p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
-                        title="Close Git tab"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
 
             {archiveQueue.map((aj) => (
               <div
@@ -402,117 +273,6 @@ export const JobDrawer: React.FC = () => {
               </span>
             </button>
           )}
-
-          {minimizedGitTabs.map((t) => {
-            const repoName = pathBaseName(t.summary?.repo_root ?? t.targetPath);
-            return (
-              <div
-                key={t.id}
-                className="flex shrink-0 items-center overflow-hidden rounded border border-zinc-700 bg-zinc-800/80 text-[11px]"
-              >
-                <button
-                  type="button"
-                  onClick={() => selectGitTab(t.id)}
-                  className="flex items-center gap-1.5 px-2 py-0.5 text-zinc-200 hover:bg-zinc-700"
-                  title={`Restore Git Explorer (${t.summary?.repo_root ?? t.targetPath})`}
-                >
-                  <GitBranch
-                    className={`h-3 w-3 shrink-0 ${
-                      t.loadingRepo
-                        ? "animate-pulse text-amber-400"
-                        : t.error
-                          ? "text-rose-400"
-                          : "text-orange-400"
-                    }`}
-                  />
-                  <span className="max-w-[160px] truncate">
-                    Git: {repoName}
-                    {t.summary?.branch ? ` · ${t.summary.branch}` : ""}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => closeGitTab(t.id)}
-                  className="border-l border-zinc-700 px-1 py-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-rose-400"
-                  title="Close Git tab"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            );
-          })}
-
-          {minimizedSshWorkspaces.map((ws) => (
-            <div
-              key={ws.id}
-              className="flex shrink-0 items-center overflow-hidden rounded border border-zinc-700 bg-zinc-800/80 text-[11px]"
-            >
-              <button
-                type="button"
-                onClick={() => focusSshWorkspace(ws.id)}
-                className="flex items-center gap-1.5 px-2 py-0.5 text-zinc-200 hover:bg-zinc-700"
-                title={`Restore ${ws.title}`}
-              >
-                <Terminal className="h-3 w-3 shrink-0 text-emerald-400" />
-                <span className="max-w-[160px] truncate">
-                  {ws.title}
-                  {ws.sessionCount > 0 ? ` (${ws.sessionCount})` : ""}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => closeSshWorkspace(ws.id)}
-                className="border-l border-zinc-700 px-1 py-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-rose-400"
-                title={`Close ${ws.title}`}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </div>
-          ))}
-
-          {minimizedDiskMaps.map((dm) => {
-            const label = pathBaseName(dm.scanPath);
-            return (
-              <div
-                key={dm.id}
-                className="flex shrink-0 items-center overflow-hidden rounded border border-zinc-700 bg-zinc-800/80 text-[11px]"
-              >
-                <button
-                  type="button"
-                  onClick={() => selectDiskMapTab(dm.id)}
-                  className="flex items-center gap-1.5 px-2 py-0.5 text-zinc-200 hover:bg-zinc-700"
-                  title={`Restore Disk Map (${dm.scanPath})`}
-                >
-                  {dm.loading ? (
-                    <HardDrive className="h-3 w-3 animate-pulse text-amber-400" />
-                  ) : dm.error ? (
-                    <XCircle className="h-3 w-3 text-rose-400" />
-                  ) : dm.rootNode ? (
-                    <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                  ) : (
-                    <HardDrive className="h-3 w-3 text-zinc-400" />
-                  )}
-                  <span className="max-w-[180px] truncate">
-                    {dm.loading
-                      ? `Scanning ${label}...`
-                      : dm.error
-                        ? `Disk scan failed: ${label}`
-                        : dm.rootNode
-                          ? `Disk Map: ${label} (${formatBytes(dm.rootNode.size)})`
-                          : `Disk Map: ${label}`}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => closeDiskMapTab(dm.id)}
-                  className="border-l border-zinc-700 px-1 py-0.5 text-zinc-400 hover:bg-zinc-700 hover:text-rose-400"
-                  title="Close Disk Map"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            );
-          })}
 
           <button
             type="button"

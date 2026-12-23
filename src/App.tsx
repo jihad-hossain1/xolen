@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { TopBar } from "./components/layout/TopBar";
+import { WorkspaceTabBar } from "./components/layout/WorkspaceTabBar";
 import { CenterToolbar } from "./components/layout/CenterToolbar";
 import { JobDrawer } from "./components/layout/JobDrawer";
 import { TreePane } from "./components/pane/TreePane";
@@ -57,9 +58,17 @@ export const App: React.FC = () => {
   const copyToClipboard = useXolenStore((s) => s.copyToClipboard);
   const pasteFromClipboard = useXolenStore((s) => s.pasteFromClipboard);
   const pushToast = useXolenStore((s) => s.pushToast);
-  const hasDiskMapTabs = useXolenStore((s) => s.diskMapTabs.length > 0);
+  const openToolPages = useXolenStore((s) => s.openToolPages);
+  const activeWorkspacePage = useXolenStore((s) => s.activeWorkspacePage);
+  const lanDefaultRoot = useXolenStore((s) => s.lanDefaultRoot);
+  const openToolPage = useXolenStore((s) => s.openToolPage);
+  const toggleToolPage = useXolenStore((s) => s.toggleToolPage);
+  const selectWorkspacePage = useXolenStore((s) => s.selectWorkspacePage);
+  const closeToolPage = useXolenStore((s) => s.closeToolPage);
+  const openLanShare = useXolenStore((s) => s.openLanShare);
+  const diskMapTabs = useXolenStore((s) => s.diskMapTabs);
   const openDiskMap = useXolenStore((s) => s.openDiskMap);
-  const activeGitTabId = useXolenStore((s) => s.activeGitTabId);
+  const gitTabs = useXolenStore((s) => s.gitTabs);
   const openNewGitTab = useXolenStore((s) => s.openNewGitTab);
   const archivePasswordPrompt = useXolenStore((s) => s.archivePasswordPrompt);
   const extractArchiveToDir = useXolenStore((s) => s.extractArchiveToDir);
@@ -70,18 +79,11 @@ export const App: React.FC = () => {
   const activeSshWorkspaceId = useXolenStore((s) => s.activeSshWorkspaceId);
   const launchInSshWorkspace = useXolenStore((s) => s.launchInSshWorkspace);
   const consumeSshWorkspaceRequest = useXolenStore((s) => s.consumeSshWorkspaceRequest);
-  const minimizeSshWorkspace = useXolenStore((s) => s.minimizeSshWorkspace);
   const closeSshWorkspace = useXolenStore((s) => s.closeSshWorkspace);
 
   const [prompt, setPrompt] = useState<PromptState>(null);
   const [extractPwInput, setExtractPwInput] = useState("");
-  const [showSearch, setShowSearch] = useState(false);
-  const [showVault, setShowVault] = useState(false);
-  const [showApps, setShowApps] = useState(false);
-  const [showNetwork, setShowNetwork] = useState(false);
   const [showSshQuickLaunch, setShowSshQuickLaunch] = useState(false);
-  const [lanSharePath, setLanSharePath] = useState<string | null>(null);
-  const [showSettings, setShowSettings] = useState(false);
   const [showFeedback, setShowFeedback] = useState(false);
   const [batchRenamePaths, setBatchRenamePaths] = useState<string[] | null>(null);
   const [propertiesEntry, setPropertiesEntry] = useState<VfsEntry | null>(null);
@@ -129,6 +131,14 @@ export const App: React.FC = () => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        openToolPage("search");
+        return;
+      }
+
+      if (activeWorkspacePage !== "files") return;
+
       if (e.key === "Tab" && dualPane) {
         e.preventDefault();
         setActivePane(activePane === "left" ? "right" : "left");
@@ -150,9 +160,6 @@ export const App: React.FC = () => {
       } else if (e.key === "Delete") {
         e.preventDefault();
         void deleteSelected(e.shiftKey);
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
-        e.preventDefault();
-        setShowSearch(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "h") {
         e.preventDefault();
         void toggleShowHidden();
@@ -169,49 +176,87 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
+  const openOrToggleGit = () => {
+    if (activeWorkspacePage === "git") {
+      selectWorkspacePage("files");
+      return;
+    }
+    if (gitTabs.length > 0) {
+      openToolPage("git");
+      return;
+    }
+    const pane = panes[activePane];
+    const focused = pane.focusedPath;
+    let target = pane.rootPath;
+    if (focused && focused !== pane.rootPath) {
+      for (const entries of Object.values(pane.childrenMap)) {
+        const found = entries.find((e) => e.path === focused);
+        if (found) {
+          target = found.uri.startsWith("archive://")
+            ? pane.rootPath
+            : found.kind === "directory"
+              ? found.path
+              : parentPath(found.path);
+          break;
+        }
+      }
+    }
+    openNewGitTab(target);
+  };
+
   return (
     <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       <TopBar
-        onOpenSearch={() => setShowSearch(true)}
-        onOpenDiskMap={() => openDiskMap(panes[activePane].rootPath)}
-        onOpenVault={() => setShowVault(true)}
-        onOpenApps={() => setShowApps(true)}
-        onOpenGit={() => {
-          const pane = panes[activePane];
-          const focused = pane.focusedPath;
-          let target = pane.rootPath;
-          if (focused && focused !== pane.rootPath) {
-            for (const entries of Object.values(pane.childrenMap)) {
-              const found = entries.find((e) => e.path === focused);
-              if (found) {
-                target = found.uri.startsWith("archive://")
-                  ? pane.rootPath
-                  : found.kind === "directory"
-                    ? found.path
-                    : parentPath(found.path);
-                break;
-              }
-            }
+        onOpenSearch={() => toggleToolPage("search")}
+        onOpenDiskMap={() => {
+          if (activeWorkspacePage === "disk-map") {
+            selectWorkspacePage("files");
+          } else if (diskMapTabs.length > 0) {
+            openToolPage("disk-map");
+          } else {
+            openDiskMap(panes[activePane].rootPath);
           }
-          openNewGitTab(target);
         }}
-        onOpenNetwork={() => setShowNetwork(true)}
+        onOpenVault={() => toggleToolPage("vault")}
+        onOpenApps={() => toggleToolPage("apps")}
+        onOpenGit={openOrToggleGit}
+        onOpenNetwork={() => toggleToolPage("network")}
         onOpenSshQuickConnect={() => setShowSshQuickLaunch(true)}
-        onOpenSshWorkspace={() =>
-          launchInSshWorkspace({ kind: "focus", maximize: true })
-        }
-        onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
-        onOpenSettings={() => setShowSettings(true)}
+        onOpenSshWorkspace={() => {
+          if (activeWorkspacePage === "ssh") {
+            selectWorkspacePage("files");
+          } else {
+            launchInSshWorkspace({ kind: "focus" });
+          }
+        }}
+        onOpenWebServer={() => {
+          if (activeWorkspacePage === "lan") {
+            selectWorkspacePage("files");
+          } else {
+            openLanShare(panes[activePane].rootPath);
+          }
+        }}
+        onOpenSettings={() => toggleToolPage("settings")}
       />
 
-      <main className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+      <WorkspaceTabBar />
+
+      <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {/* File Explorer (kept mounted while tool pages are active) */}
+        <div
+          className={
+            activeWorkspacePage === "files"
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row"
+              : "hidden"
+          }
+        >
         {dualPane ? (
           <>
             <TreePane
               paneId="left"
               onOpenProperties={setPropertiesEntry}
               onOpenDiskMap={(p) => openDiskMap(p)}
-              onShareLan={(p) => setLanSharePath(p)}
+              onShareLan={(p) => openLanShare(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
               }
@@ -229,7 +274,7 @@ export const App: React.FC = () => {
               onRename={openRenameForActive}
               onBatchRename={openBatchRenameForActive}
               onCreateZip={() => setPrompt({ kind: "create_zip" })}
-              onSearch={() => setShowSearch(true)}
+              onSearch={() => openToolPage("search")}
               onFeedback={() => setShowFeedback(true)}
             />
 
@@ -237,7 +282,7 @@ export const App: React.FC = () => {
               paneId="right"
               onOpenProperties={setPropertiesEntry}
               onOpenDiskMap={(p) => openDiskMap(p)}
-              onShareLan={(p) => setLanSharePath(p)}
+              onShareLan={(p) => openLanShare(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
               }
@@ -255,7 +300,7 @@ export const App: React.FC = () => {
               paneId={activePane}
               onOpenProperties={setPropertiesEntry}
               onOpenDiskMap={(p) => openDiskMap(p)}
-              onShareLan={(p) => setLanSharePath(p)}
+              onShareLan={(p) => openLanShare(p)}
               onRenameEntry={(entry) =>
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
               }
@@ -273,10 +318,145 @@ export const App: React.FC = () => {
               onRename={openRenameForActive}
               onBatchRename={openBatchRenameForActive}
               onCreateZip={() => setPrompt({ kind: "create_zip" })}
-              onSearch={() => setShowSearch(true)}
+              onSearch={() => openToolPage("search")}
               onFeedback={() => setShowFeedback(true)}
             />
           </>
+        )}
+        </div>
+
+        {/* Dedicated Full-Area Tool Pages (kept alive in memory until closed) */}
+        {openToolPages.includes("search") && (
+          <div
+            className={
+              activeWorkspacePage === "search"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            <SearchDialog
+              onClose={() => closeToolPage("search")}
+              onBackToFiles={() => selectWorkspacePage("files")}
+            />
+          </div>
+        )}
+
+        {openToolPages.includes("disk-map") && diskMapTabs.length > 0 && (
+          <div
+            className={
+              activeWorkspacePage === "disk-map"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            <DiskMapView />
+          </div>
+        )}
+
+        {openToolPages.includes("vault") && (
+          <div
+            className={
+              activeWorkspacePage === "vault"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            <VaultView onClose={() => closeToolPage("vault")} />
+          </div>
+        )}
+
+        {openToolPages.includes("apps") && (
+          <div
+            className={
+              activeWorkspacePage === "apps"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            <AppManagerView
+              onClose={() => closeToolPage("apps")}
+              onBackToFiles={() => selectWorkspacePage("files")}
+            />
+          </div>
+        )}
+
+        {openToolPages.includes("git") && gitTabs.length > 0 && (
+          <div
+            className={
+              activeWorkspacePage === "git"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            <GitExplorerView />
+          </div>
+        )}
+
+        {openToolPages.includes("network") && (
+          <div
+            className={
+              activeWorkspacePage === "network"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            <NetworkManagerView onClose={() => closeToolPage("network")} />
+          </div>
+        )}
+
+        {openToolPages.includes("ssh") && (
+          <div
+            className={
+              activeWorkspacePage === "ssh"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            {sshWorkspaces.map((ws) => (
+              <SshTerminalView
+                key={ws.id}
+                workspaceId={ws.id}
+                workspaceTitle={ws.title}
+                initialSession={ws.initialSession}
+                pendingRequest={ws.pendingRequest}
+                onConsumePendingRequest={(reqId) =>
+                  consumeSshWorkspaceRequest(ws.id, reqId)
+                }
+                isActive={
+                  activeWorkspacePage === "ssh" && activeSshWorkspaceId === ws.id
+                }
+                onClose={() => closeSshWorkspace(ws.id)}
+                onOpenNetwork={() => openToolPage("network")}
+              />
+            ))}
+          </div>
+        )}
+
+        {openToolPages.includes("lan") && (
+          <div
+            className={
+              activeWorkspacePage === "lan"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            <WebServerPanel
+              defaultRoot={lanDefaultRoot || panes[activePane].rootPath}
+              onClose={() => closeToolPage("lan")}
+            />
+          </div>
+        )}
+
+        {openToolPages.includes("settings") && (
+          <div
+            className={
+              activeWorkspacePage === "settings"
+                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+                : "hidden"
+            }
+          >
+            <SettingsDialog onClose={() => closeToolPage("settings")} />
+          </div>
         )}
       </main>
 
@@ -339,8 +519,6 @@ export const App: React.FC = () => {
         />
       )}
 
-      {showSearch && <SearchDialog onClose={() => setShowSearch(false)} />}
-
       {propertiesEntry && (
         <PropertiesDialog
           entry={propertiesEntry}
@@ -348,46 +526,9 @@ export const App: React.FC = () => {
         />
       )}
 
-      {hasDiskMapTabs && <DiskMapView />}
-
-      {showVault && <VaultView onClose={() => setShowVault(false)} />}
-
-      {showApps && <AppManagerView onClose={() => setShowApps(false)} />}
-
-      {activeGitTabId !== null && <GitExplorerView />}
-
-      {showNetwork && <NetworkManagerView onClose={() => setShowNetwork(false)} />}
-
-      {sshWorkspaces.map((ws) => (
-        <SshTerminalView
-          key={ws.id}
-          workspaceId={ws.id}
-          workspaceTitle={ws.title}
-          initialSession={ws.initialSession}
-          pendingRequest={ws.pendingRequest}
-          onConsumePendingRequest={(reqId) => consumeSshWorkspaceRequest(ws.id, reqId)}
-          isActive={activeSshWorkspaceId === ws.id}
-          onMinimize={minimizeSshWorkspace}
-          onClose={() => closeSshWorkspace(ws.id)}
-          onOpenNetwork={() => {
-            minimizeSshWorkspace();
-            setShowNetwork(true);
-          }}
-        />
-      ))}
-
       {showSshQuickLaunch && (
         <SshQuickLaunchDialog onClose={() => setShowSshQuickLaunch(false)} />
       )}
-
-      {lanSharePath && (
-        <WebServerPanel
-          defaultRoot={lanSharePath}
-          onClose={() => setLanSharePath(null)}
-        />
-      )}
-
-      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
 
       {showFeedback && <FeedbackDialog onClose={() => setShowFeedback(false)} />}
 

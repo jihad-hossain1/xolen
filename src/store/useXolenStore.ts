@@ -3,6 +3,14 @@ import { ipc, isTauriRuntime } from "../lib/ipc";
 import { formatBytes, joinPath, parentPath, pathBaseName } from "../lib/format";
 import { isInstallerFile } from "../lib/installers";
 import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/themes";
+import {
+  closeToolPageState,
+  openToolPageState,
+  selectWorkspacePageState,
+  toggleToolPageState,
+  type ToolPageId,
+  type WorkspacePageId,
+} from "../lib/workspacePages";
 import { detectViewerKind, useViewerStore } from "./useViewerStore";
 import type {
   AppConfig,
@@ -37,16 +45,16 @@ export interface SshWorkspaceInitialSession {
 }
 
 export type SshWorkspaceLaunchRequest =
-  | { id: string; kind: "session"; session: SshWorkspaceInitialSession; maximize?: boolean }
-  | { id: string; kind: "sftp"; hostId: string; maximize?: boolean }
-  | { id: string; kind: "vaults"; maximize?: boolean }
-  | { id: string; kind: "focus"; maximize?: boolean };
+  | { id: string; kind: "session"; session: SshWorkspaceInitialSession }
+  | { id: string; kind: "sftp"; hostId: string }
+  | { id: string; kind: "vaults" }
+  | { id: string; kind: "focus" };
 
 export type SshWorkspaceLaunchInput =
-  | { kind: "session"; session: SshWorkspaceInitialSession; maximize?: boolean }
-  | { kind: "sftp"; hostId: string; maximize?: boolean }
-  | { kind: "vaults"; maximize?: boolean }
-  | { kind: "focus"; maximize?: boolean };
+  | { kind: "session"; session: SshWorkspaceInitialSession }
+  | { kind: "sftp"; hostId: string }
+  | { kind: "vaults" }
+  | { kind: "focus" };
 
 export interface PaneState {
   rootPath: string;
@@ -146,6 +154,9 @@ interface XolenStore {
   activeArchiveTabId: string | null;
   archiveQueue: ArchiveQueueJob[];
   archiveQueueRunning: boolean;
+  openToolPages: ToolPageId[];
+  activeWorkspacePage: WorkspacePageId;
+  lanDefaultRoot: string;
   sshWorkspaces: Array<{
     id: string;
     title: string;
@@ -264,14 +275,12 @@ interface XolenStore {
   selectDiskMapTab: (id: string) => void;
   setDiskMapPath: (id: string, path: string) => void;
   runDiskMapScan: (id: string, path: string) => Promise<void>;
-  minimizeDiskMap: () => void;
   closeDiskMapTab: (id: string) => void;
   setDiskMapStack: (id: string, stack: DiskNode[]) => void;
   setDiskMapMode: (id: string, mode: DiskMapMode) => void;
 
   openNewGitTab: (initialPath: string) => void;
   selectGitTab: (id: string) => void;
-  minimizeGitModal: () => void;
   closeGitTab: (id: string) => void;
   setGitTabPathInput: (id: string, value: string) => void;
   inspectGitTab: (id: string, path: string) => Promise<void>;
@@ -279,11 +288,16 @@ interface XolenStore {
   checkoutGitTabBranch: (id: string, branch: string) => Promise<void>;
   setGitTabViewMode: (id: string, mode: "preview" | "raw") => void;
 
+  openToolPage: (page: ToolPageId) => void;
+  toggleToolPage: (page: ToolPageId) => void;
+  selectWorkspacePage: (page: WorkspacePageId) => void;
+  closeToolPage: (page: ToolPageId) => void;
+  openLanShare: (path: string) => void;
+
   openNewSshWorkspace: (initialSession?: SshWorkspaceInitialSession) => void;
   launchInSshWorkspace: (request: SshWorkspaceLaunchInput) => void;
   consumeSshWorkspaceRequest: (workspaceId: string, requestId: string) => void;
   focusSshWorkspace: (id: string) => void;
-  minimizeSshWorkspace: () => void;
   closeSshWorkspace: (id: string) => void;
   setSshWorkspaceSessionCount: (id: string, count: number) => void;
 
@@ -387,6 +401,9 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   jobs: {},
   clipboard: null,
   toasts: [],
+  openToolPages: [],
+  activeWorkspacePage: "files",
+  lanDefaultRoot: "",
   diskMapTabs: [],
   activeDiskMapId: null,
   gitTabs: [],
@@ -1528,6 +1545,42 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   dismissToast: (id) =>
     set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
+  openToolPage: (page) =>
+    set((s) => openToolPageState(s.openToolPages, page)),
+
+  toggleToolPage: (page) =>
+    set((s) =>
+      toggleToolPageState(s.openToolPages, s.activeWorkspacePage, page),
+    ),
+
+  selectWorkspacePage: (page) =>
+    set((s) => selectWorkspacePageState(s.openToolPages, page)),
+
+  closeToolPage: (page) =>
+    set((s) => {
+      const next = closeToolPageState(
+        s.openToolPages,
+        s.activeWorkspacePage,
+        page,
+      );
+      if (page === "disk-map") {
+        return { ...next, diskMapTabs: [], activeDiskMapId: null };
+      }
+      if (page === "git") {
+        return { ...next, gitTabs: [], activeGitTabId: null };
+      }
+      if (page === "ssh") {
+        return { ...next, sshWorkspaces: [], activeSshWorkspaceId: null };
+      }
+      return next;
+    }),
+
+  openLanShare: (path) =>
+    set((s) => ({
+      lanDefaultRoot: path,
+      ...openToolPageState(s.openToolPages, "lan"),
+    })),
+
   openDiskMap: (path) => {
     const id = `dm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const tab: DiskMapTabState = {
@@ -1542,12 +1595,14 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
     set((s) => ({
       diskMapTabs: [...s.diskMapTabs, tab],
       activeDiskMapId: id,
+      ...openToolPageState(s.openToolPages, "disk-map"),
     }));
   },
 
   selectDiskMapTab: (id) =>
     set((s) => ({
       activeDiskMapId: s.diskMapTabs.some((t) => t.id === id) ? id : s.activeDiskMapId,
+      ...openToolPageState(s.openToolPages, "disk-map"),
     })),
 
   setDiskMapPath: (id, path) =>
@@ -1592,7 +1647,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
         ),
       }));
 
-      if (get().activeDiskMapId !== id) {
+      if (get().activeWorkspacePage !== "disk-map" || get().activeDiskMapId !== id) {
         get().pushToast(
           "success",
           `Disk scan done: ${pathBaseName(path)} (${formatBytes(tree.size)})`,
@@ -1609,13 +1664,11 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
         ),
       }));
 
-      if (get().activeDiskMapId !== id) {
+      if (get().activeWorkspacePage !== "disk-map" || get().activeDiskMapId !== id) {
         get().pushToast("error", `Disk scan failed (${pathBaseName(path)}): ${message}`);
       }
     }
   },
-
-  minimizeDiskMap: () => set({ activeDiskMapId: null }),
 
   closeDiskMapTab: (id) =>
     set((s) => {
@@ -1624,6 +1677,13 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
         s.activeDiskMapId === id
           ? (next[next.length - 1]?.id ?? null)
           : s.activeDiskMapId;
+      if (next.length === 0) {
+        return {
+          diskMapTabs: next,
+          activeDiskMapId: null,
+          ...closeToolPageState(s.openToolPages, s.activeWorkspacePage, "disk-map"),
+        };
+      }
       return { diskMapTabs: next, activeDiskMapId: nextActive };
     }),
 
@@ -1657,6 +1717,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
     set((s) => ({
       gitTabs: [...s.gitTabs, tab],
       activeGitTabId: id,
+      ...openToolPageState(s.openToolPages, "git"),
     }));
     void get().inspectGitTab(id, initialPath);
   },
@@ -1664,9 +1725,8 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   selectGitTab: (id) =>
     set((s) => ({
       activeGitTabId: s.gitTabs.some((t) => t.id === id) ? id : s.activeGitTabId,
+      ...openToolPageState(s.openToolPages, "git"),
     })),
-
-  minimizeGitModal: () => set({ activeGitTabId: null }),
 
   openNewSshWorkspace: (initialSession) => {
     set((s) => {
@@ -1678,6 +1738,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
           { id, title: `SSH #${nextNum}`, sessionCount: 0, initialSession },
         ],
         activeSshWorkspaceId: id,
+        ...openToolPageState(s.openToolPages, "ssh"),
       };
     });
   },
@@ -1687,12 +1748,15 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
       const reqId = `ssh-req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const pendingRequest: SshWorkspaceLaunchRequest = { ...request, id: reqId };
       if (s.sshWorkspaces.length > 0) {
-        const target = s.sshWorkspaces[s.sshWorkspaces.length - 1];
+        const target =
+          s.sshWorkspaces.find((w) => w.id === s.activeSshWorkspaceId) ??
+          s.sshWorkspaces[s.sshWorkspaces.length - 1];
         return {
           sshWorkspaces: s.sshWorkspaces.map((w) =>
             w.id === target.id ? { ...w, pendingRequest } : w,
           ),
           activeSshWorkspaceId: target.id,
+          ...openToolPageState(s.openToolPages, "ssh"),
         };
       }
       const id = `ssh-ws-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -1706,6 +1770,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
           },
         ],
         activeSshWorkspaceId: id,
+        ...openToolPageState(s.openToolPages, "ssh"),
       };
     });
   },
@@ -1719,9 +1784,11 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
       ),
     })),
 
-  focusSshWorkspace: (id) => set({ activeSshWorkspaceId: id }),
-
-  minimizeSshWorkspace: () => set({ activeSshWorkspaceId: null }),
+  focusSshWorkspace: (id) =>
+    set((s) => ({
+      activeSshWorkspaceId: id,
+      ...openToolPageState(s.openToolPages, "ssh"),
+    })),
 
   closeSshWorkspace: (id) =>
     set((s) => {
@@ -1732,6 +1799,13 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
             ? remaining[remaining.length - 1].id
             : null
           : s.activeSshWorkspaceId;
+      if (remaining.length === 0) {
+        return {
+          sshWorkspaces: remaining,
+          activeSshWorkspaceId: null,
+          ...closeToolPageState(s.openToolPages, s.activeWorkspacePage, "ssh"),
+        };
+      }
       return { sshWorkspaces: remaining, activeSshWorkspaceId: active };
     }),
 
@@ -1749,6 +1823,13 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
         s.activeGitTabId === id
           ? (nextTabs[nextTabs.length - 1]?.id ?? null)
           : s.activeGitTabId;
+      if (nextTabs.length === 0) {
+        return {
+          gitTabs: nextTabs,
+          activeGitTabId: null,
+          ...closeToolPageState(s.openToolPages, s.activeWorkspacePage, "git"),
+        };
+      }
       return { gitTabs: nextTabs, activeGitTabId: nextActive };
     }),
 

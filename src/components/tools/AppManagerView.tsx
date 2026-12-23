@@ -7,9 +7,13 @@ import type { LinuxAppInfo } from "../../types/vfs";
 
 interface AppManagerViewProps {
   onClose: () => void;
+  onBackToFiles: () => void;
 }
 
-export const AppManagerView: React.FC<AppManagerViewProps> = ({ onClose }) => {
+export const AppManagerView: React.FC<AppManagerViewProps> = ({
+  onClose,
+  onBackToFiles,
+}) => {
   const activePane = useXolenStore((s) => s.activePane);
   const navigateRoot = useXolenStore((s) => s.navigateRoot);
   const pushToast = useXolenStore((s) => s.pushToast);
@@ -48,8 +52,7 @@ export const AppManagerView: React.FC<AppManagerViewProps> = ({ onClose }) => {
   }, [apps, filterText, sourceFilter]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="flex h-[86vh] w-[90vw] max-w-4xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900">
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2">
             <Package className="h-4 w-4 text-sky-400" />
@@ -136,7 +139,7 @@ export const AppManagerView: React.FC<AppManagerViewProps> = ({ onClose }) => {
                       type="button"
                       onClick={() => {
                         void navigateRoot(activePane, parentPath(app.path!));
-                        onClose();
+                        onBackToFiles();
                       }}
                       className="rounded border border-zinc-700 bg-zinc-800 p-1 text-zinc-300 hover:bg-zinc-700"
                       title="Show file location in pane"
@@ -168,7 +171,6 @@ export const AppManagerView: React.FC<AppManagerViewProps> = ({ onClose }) => {
             ))
           )}
         </div>
-      </div>
     </div>
   );
 };

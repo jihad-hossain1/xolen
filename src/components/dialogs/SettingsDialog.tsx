@@ -125,8 +125,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="flex h-[78vh] max-h-[680px] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2">
@@ -548,7 +547,6 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
             Done
           </button>
         </div>
-      </div>
     </div>
   );
 };

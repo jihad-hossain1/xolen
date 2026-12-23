@@ -13,9 +13,6 @@ import {
   Folder,
   FolderOpen,
   KeyRound,
-  Maximize2,
-  Minimize2,
-  Minus,
   MoreVertical,
   Palette,
   Plus,
@@ -63,14 +60,6 @@ import {
   type CommandUsageMap,
   type TerminalSuggestion,
 } from "../../lib/terminalSuggestions";
-import {
-  applyWindowResize,
-  clampWindowRect,
-  loadWindowRect,
-  saveWindowRect,
-  type ResizeEdge,
-  type WindowRect,
-} from "../../lib/floatingWindow";
 import { AndroidTerminalDock } from "./AndroidTerminalDock";
 import { SshCloudSyncModal } from "./SshCloudSyncModal";
 import { PtyTerminalPane, type StickyModifierState } from "./PtyTerminalPane";
@@ -93,7 +82,6 @@ interface SshTerminalViewProps {
   pendingRequest?: SshWorkspaceLaunchRequest | null;
   onConsumePendingRequest?: (requestId: string) => void;
   isActive: boolean;
-  onMinimize: () => void;
   onClose: () => void;
   onOpenNetwork?: () => void;
 }
@@ -144,13 +132,14 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   pendingRequest,
   onConsumePendingRequest,
   isActive,
-  onMinimize,
   onClose,
   onOpenNetwork,
 }) => {
   const pushToast = useXolenStore((s) => s.pushToast);
   const platform = useXolenStore((s) => s.platform);
   const isAndroid = platform.platform === "android";
+  const sshWorkspaces = useXolenStore((s) => s.sshWorkspaces);
+  const focusSshWorkspace = useXolenStore((s) => s.focusSshWorkspace);
   const openNewSshWorkspace = useXolenStore((s) => s.openNewSshWorkspace);
   const setSshWorkspaceSessionCount = useXolenStore(
     (s) => s.setSshWorkspaceSessionCount,
@@ -235,107 +224,18 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   const [showCloudSyncModal, setShowCloudSyncModal] = useState(false);
   const cloudSync = useSshCloudSync();
 
-  // Desktop-only (Windows & Linux) movable & 8-way resizable floating window state
-  const SSH_WINDOW_RECT_KEY = "xolen.ssh.windowRect.v1";
-  const LEGACY_SSH_WINDOW_RECT_KEY = "xplorar.ssh.windowRect.v1";
-  const [winRect, setWinRect] = useState<WindowRect>(() =>
-    loadWindowRect(
-      SSH_WINDOW_RECT_KEY,
-      typeof window !== "undefined" ? window.innerWidth : 1280,
-      typeof window !== "undefined" ? window.innerHeight : 800,
-      LEGACY_SSH_WINDOW_RECT_KEY,
-    ),
-  );
-  const [isMaximized, setIsMaximized] = useState(() =>
-    Boolean(pendingRequest?.maximize),
-  );
-  const [isInteractingWindow, setIsInteractingWindow] = useState(false);
-  const winRectRef = useRef<WindowRect>(winRect);
-  winRectRef.current = winRect;
-
+  const sessionsRef = useRef<SessionTab[]>(sessions);
+  sessionsRef.current = sessions;
   useEffect(() => {
-    if (isAndroid) return;
-    const onResize = () => {
-      setWinRect((prev) => {
-        const next = clampWindowRect(prev, window.innerWidth, window.innerHeight);
-        saveWindowRect(SSH_WINDOW_RECT_KEY, next);
-        return next;
-      });
+    return () => {
+      for (const s of sessionsRef.current) {
+        for (const p of s.panes) {
+          void ipc.ptyClose(p.id);
+        }
+      }
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [isAndroid]);
+  }, []);
 
-  const startWindowMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (isAndroid || isMaximized || e.button !== 0) return;
-    const target = e.target as HTMLElement | null;
-    if (target?.closest("button, input, select, textarea, [data-no-drag='true']")) {
-      return;
-    }
-    e.preventDefault();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const startRect = winRectRef.current;
-    setIsInteractingWindow(true);
-
-    const onMove = (ev: PointerEvent) => {
-      const next = clampWindowRect(
-        {
-          ...startRect,
-          x: startRect.x + (ev.clientX - startX),
-          y: startRect.y + (ev.clientY - startY),
-        },
-        window.innerWidth,
-        window.innerHeight,
-      );
-      setWinRect(next);
-    };
-
-    const onUp = () => {
-      setIsInteractingWindow(false);
-      saveWindowRect(SSH_WINDOW_RECT_KEY, winRectRef.current);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
-  const startWindowResize = (
-    edge: ResizeEdge,
-    e: React.PointerEvent<HTMLDivElement>,
-  ) => {
-    if (isAndroid || isMaximized || e.button !== 0) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const startX = e.clientX;
-    const startY = e.clientY;
-    const startRect = winRectRef.current;
-    setIsInteractingWindow(true);
-
-    const onMove = (ev: PointerEvent) => {
-      const next = applyWindowResize(
-        startRect,
-        edge,
-        ev.clientX - startX,
-        ev.clientY - startY,
-        window.innerWidth,
-        window.innerHeight,
-      );
-      setWinRect(next);
-    };
-
-    const onUp = () => {
-      setIsInteractingWindow(false);
-      saveWindowRect(SSH_WINDOW_RECT_KEY, winRectRef.current);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-    };
-
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
   const inputBufferMapRef = useRef<Record<string, string>>({});
   const commandUsageRef = useRef<CommandUsageMap>(commandUsage);
   const showSuggestionsRef = useRef(showSuggestions);
@@ -501,10 +401,6 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     if (!pendingRequest) return;
     if (lastProcessedRequestIdRef.current === pendingRequest.id) return;
     lastProcessedRequestIdRef.current = pendingRequest.id;
-
-    if (pendingRequest.maximize) {
-      setIsMaximized(true);
-    }
 
     if (pendingRequest.kind === "session") {
       const s = pendingRequest.session;
@@ -941,97 +837,39 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     <div
       className={
         isActive
-          ? isAndroid
-            ? `fixed inset-0 z-50 flex flex-col ${
-                isAndroidSessionFullscreen ? "bg-zinc-950" : "bg-zinc-900"
-              }`
-            : "pointer-events-none fixed inset-0 z-50"
+          ? isAndroidSessionFullscreen
+            ? "fixed inset-0 z-50 flex flex-col overflow-hidden bg-zinc-950 text-zinc-100"
+            : "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900 text-zinc-100"
           : "hidden"
       }
     >
-      <div
-        style={
-          !isAndroid && !isMaximized
-            ? {
-                position: "fixed",
-                left: `${winRect.x}px`,
-                top: `${winRect.y}px`,
-                width: `${winRect.width}px`,
-                height: `${winRect.height}px`,
-              }
-            : undefined
-        }
-        className={
-          isAndroid
-            ? `relative flex h-full w-full flex-col overflow-hidden text-zinc-100 ${
-                isAndroidSessionFullscreen ? "bg-zinc-950" : "bg-zinc-900"
-              }`
-            : isMaximized
-              ? "pointer-events-auto fixed inset-0 flex flex-col overflow-hidden border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl"
-              : `pointer-events-auto flex flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl ${
-                  isInteractingWindow ? "select-none" : ""
-                }`
-        }
-      >
-        {/* 8-direction Mouse Resize Handles (Windows & Linux desktop only, when not maximized) */}
-        {!isAndroid && !isMaximized && (
-          <>
-            <div
-              onPointerDown={(e) => startWindowResize("n", e)}
-              className="absolute inset-x-3 top-0 z-30 h-1.5 cursor-ns-resize"
-            />
-            <div
-              onPointerDown={(e) => startWindowResize("s", e)}
-              className="absolute inset-x-3 bottom-0 z-30 h-1.5 cursor-ns-resize"
-            />
-            <div
-              onPointerDown={(e) => startWindowResize("w", e)}
-              className="absolute inset-y-3 left-0 z-30 w-1.5 cursor-ew-resize"
-            />
-            <div
-              onPointerDown={(e) => startWindowResize("e", e)}
-              className="absolute inset-y-3 right-0 z-30 w-1.5 cursor-ew-resize"
-            />
-            <div
-              onPointerDown={(e) => startWindowResize("nw", e)}
-              className="absolute left-0 top-0 z-40 h-3 w-3 cursor-nwse-resize"
-            />
-            <div
-              onPointerDown={(e) => startWindowResize("ne", e)}
-              className="absolute right-0 top-0 z-40 h-3 w-3 cursor-nesw-resize"
-            />
-            <div
-              onPointerDown={(e) => startWindowResize("sw", e)}
-              className="absolute bottom-0 left-0 z-40 h-3 w-3 cursor-nesw-resize"
-            />
-            <div
-              onPointerDown={(e) => startWindowResize("se", e)}
-              className="absolute bottom-0 right-0 z-40 flex h-3.5 w-3.5 cursor-nwse-resize items-end justify-end p-0.5"
-              title="Drag to resize"
-            >
-              <span className="h-2 w-2 rounded-br border-b-2 border-r-2 border-zinc-500/80" />
-            </div>
-          </>
-        )}
-
         {/* Top Workspace Tab Bar (hidden on Android during fullscreen terminal session; AndroidTerminalDock handles navigation) */}
         {!isAndroidSessionFullscreen && (
-        <div
-          onPointerDown={startWindowMove}
-          onDoubleClick={(e) => {
-            if (isAndroid) return;
-            const target = e.target as HTMLElement | null;
-            if (target?.closest("button, input, [data-no-drag='true']")) return;
-            setIsMaximized((v) => !v);
-          }}
-          className={`flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/80 px-2 py-1.5 text-xs ${
-            !isAndroid && !isMaximized ? "cursor-grab active:cursor-grabbing" : ""
-          }`}
-        >
+        <div className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/80 px-2 py-1.5 text-xs">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <span className="hidden shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 sm:inline">
-              {workspaceTitle}
-            </span>
+            {sshWorkspaces.length > 1 ? (
+              <div className="mr-1 flex shrink-0 items-center gap-1">
+                {sshWorkspaces.map((ws) => (
+                  <button
+                    key={ws.id}
+                    type="button"
+                    onClick={() => focusSshWorkspace(ws.id)}
+                    className={`rounded border px-1.5 py-0.5 font-mono text-[10px] transition ${
+                      ws.id === workspaceId
+                        ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                        : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                    title={`Switch to ${ws.title}`}
+                  >
+                    {ws.title}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="hidden shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-amber-300 sm:inline">
+                {workspaceTitle}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => setActiveTab("vaults")}
@@ -1131,28 +969,6 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-0.5">
-            {!isAndroid && (
-              <button
-                type="button"
-                onClick={() => setIsMaximized((v) => !v)}
-                className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300"
-                title={isMaximized ? "Restore SSH window size" : "Maximize SSH window"}
-              >
-                {isMaximized ? (
-                  <Minimize2 className="h-3.5 w-3.5" />
-                ) : (
-                  <Maximize2 className="h-3.5 w-3.5" />
-                )}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onMinimize}
-              className="rounded p-1.5 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300"
-              title="Minimize SSH Workspace (keeps sessions running)"
-            >
-              <Minus className="h-4 w-4" />
-            </button>
             <button
               type="button"
               onClick={handleCloseWorkspace}
@@ -2572,7 +2388,6 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
             onClose={() => setShowCloudSyncModal(false)}
           />
         )}
-      </div>
     </div>
   );
 };

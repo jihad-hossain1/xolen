@@ -7,9 +7,13 @@ import type { SearchHit } from "../../types/vfs";
 
 interface SearchDialogProps {
   onClose: () => void;
+  onBackToFiles: () => void;
 }
 
-export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose }) => {
+export const SearchDialog: React.FC<SearchDialogProps> = ({
+  onClose,
+  onBackToFiles,
+}) => {
   const activePane = useXolenStore((s) => s.activePane);
   const rootPath = useXolenStore((s) => s.panes[s.activePane].rootPath);
   const navigateRoot = useXolenStore((s) => s.navigateRoot);
@@ -54,12 +58,11 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose }) => {
       hit.entry.kind === "directory" ? hit.entry.path : parentPath(hit.entry.path);
     await navigateRoot(activePane, targetDir);
     setFocused(activePane, hit.entry.path);
-    onClose();
+    onBackToFiles();
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900">
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
           <h2 className="text-sm font-semibold text-zinc-100">
             Search in <span className="font-mono text-amber-400">{rootPath}</span>
@@ -171,7 +174,6 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose }) => {
             </button>
           ))}
         </div>
-      </div>
     </div>
   );
 };

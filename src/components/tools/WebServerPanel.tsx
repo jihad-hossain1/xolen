@@ -23,6 +23,12 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
     });
   }, []);
 
+  useEffect(() => {
+    if (!status?.running && defaultRoot) {
+      setRootDir(defaultRoot);
+    }
+  }, [defaultRoot, status?.running]);
+
   const handleToggle = async () => {
     setError(null);
     try {
@@ -39,8 +45,7 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="w-full max-w-lg rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900">
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2">
             <Wifi className={`h-4 w-4 ${status?.running ? "text-emerald-400" : "text-zinc-400"}`} />
@@ -51,7 +56,8 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
           </button>
         </div>
 
-        <div className="space-y-4 p-4 text-xs">
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+          <div className="mx-auto w-full max-w-xl space-y-4 text-xs">
           {error && <div className="rounded bg-rose-500/15 px-3 py-2 text-rose-300">{error}</div>}
 
           <div className="space-y-2.5">

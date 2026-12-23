@@ -10,7 +10,6 @@ import {
   FolderOpen,
   GitBranch,
   GitCommit,
-  Minus,
   Plus,
   RefreshCw,
   X,
@@ -29,7 +28,6 @@ export const GitExplorerView: React.FC = () => {
 
   const openNewGitTab = useXolenStore((s) => s.openNewGitTab);
   const selectGitTab = useXolenStore((s) => s.selectGitTab);
-  const minimizeGitModal = useXolenStore((s) => s.minimizeGitModal);
   const closeGitTab = useXolenStore((s) => s.closeGitTab);
   const setGitTabPathInput = useXolenStore((s) => s.setGitTabPathInput);
   const inspectGitTab = useXolenStore((s) => s.inspectGitTab);
@@ -73,8 +71,7 @@ export const GitExplorerView: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
-      <div className="flex h-[88vh] w-[94vw] max-w-6xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900">
         {/* Multi-tab strip */}
         <div className="flex items-center justify-between gap-2 border-b border-zinc-800 bg-zinc-950/80 px-2 pt-1.5 text-xs">
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -126,14 +123,6 @@ export const GitExplorerView: React.FC = () => {
           </div>
 
           <div className="mb-1 flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={minimizeGitModal}
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              title="Minimize Git tabs to bottom bar"
-            >
-              <Minus className="h-4 w-4" />
-            </button>
             <button
               type="button"
               onClick={() => closeGitTab(tab.id)}
@@ -350,7 +339,6 @@ export const GitExplorerView: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
 
       {showPicker && (
         <FolderPickerDialog

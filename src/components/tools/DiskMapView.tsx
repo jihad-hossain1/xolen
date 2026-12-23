@@ -8,7 +8,6 @@ import {
   Folder,
   FolderOpen,
   HardDrive,
-  Minus,
   Play,
   Plus,
   RefreshCw,
@@ -51,14 +50,13 @@ export const DiskMapView: React.FC = () => {
   const runDiskMapScan = useXolenStore((s) => s.runDiskMapScan);
   const setDiskMapStack = useXolenStore((s) => s.setDiskMapStack);
   const setDiskMapMode = useXolenStore((s) => s.setDiskMapMode);
-  const minimizeDiskMap = useXolenStore((s) => s.minimizeDiskMap);
+  const selectWorkspacePage = useXolenStore((s) => s.selectWorkspacePage);
   const closeDiskMapTab = useXolenStore((s) => s.closeDiskMapTab);
 
   const [copiedPath, setCopiedPath] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [cleanupLoadingMap, setCleanupLoadingMap] = useState<Record<string, boolean>>({});
 
-  const isVisible = activeDiskMapId !== null;
   const tab = diskMapTabs.find((t) => t.id === activeDiskMapId) ?? diskMapTabs[0];
   if (!tab) return null;
 
@@ -114,14 +112,7 @@ export const DiskMapView: React.FC = () => {
   };
 
   return (
-    <div
-      className={
-        isVisible
-          ? "fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
-          : "hidden"
-      }
-    >
-      <div className="flex h-[88vh] w-[92vw] max-w-6xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900">
         {/* Multi-Disk-Map tab strip */}
         {diskMapTabs.length > 1 && (
           <div className="flex items-center gap-1 overflow-x-auto border-b border-zinc-800 bg-zinc-950/80 px-2 pt-1.5 text-[11px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -246,7 +237,7 @@ export const DiskMapView: React.FC = () => {
               onClick={() => {
                 if (displayPath) {
                   void navigateRoot(activePane, displayPath);
-                  minimizeDiskMap();
+                  selectWorkspacePage("files");
                 }
               }}
               className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-200 hover:bg-zinc-700"
@@ -269,17 +260,17 @@ export const DiskMapView: React.FC = () => {
             )}
             <button
               type="button"
-              onClick={minimizeDiskMap}
+              onClick={() => openDiskMap(panes[activePane].rootPath)}
               className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              title="Minimize to background (bottom bar)"
+              title="Open new Disk Map scan tab"
             >
-              <Minus className="h-4 w-4" />
+              <Plus className="h-4 w-4" />
             </button>
             <button
               type="button"
               onClick={() => closeDiskMapTab(tab.id)}
               className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
-              title="Close Disk Map"
+              title="Close Disk Map tab"
             >
               <X className="h-4 w-4" />
             </button>
@@ -349,7 +340,7 @@ export const DiskMapView: React.FC = () => {
                   rootPath={t.scanPath || displayPath}
                   onOpenFolder={(folderPath) => {
                     void navigateRoot(activePane, folderPath);
-                    minimizeDiskMap();
+                    selectWorkspacePage("files");
                   }}
                   onLoadingChange={(isLoading) =>
                     setCleanupLoadingMap((prev) =>
@@ -383,11 +374,11 @@ export const DiskMapView: React.FC = () => {
             <span>Scanning disk usage in parallel...</span>
             <button
               type="button"
-              onClick={minimizeDiskMap}
+              onClick={() => selectWorkspacePage("files")}
               className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-zinc-200 hover:bg-zinc-700"
             >
-              <Minus className="h-3.5 w-3.5" />
-              Run in Background
+              <FolderOpen className="h-3.5 w-3.5 text-amber-400" />
+              Back to Files (Run in Background)
             </button>
           </div>
         ) : !rootNode ? (
@@ -490,7 +481,7 @@ export const DiskMapView: React.FC = () => {
                           type="button"
                           onClick={() => {
                             void navigateRoot(activePane, child.path);
-                            minimizeDiskMap();
+                            selectWorkspacePage("files");
                           }}
                           className="rounded p-1 text-zinc-300 hover:bg-zinc-700"
                           title="Open in active pane"
@@ -514,7 +505,6 @@ export const DiskMapView: React.FC = () => {
           </div>
         )}
         </div>
-      </div>
 
       {showPicker && (
         <FolderPickerDialog
