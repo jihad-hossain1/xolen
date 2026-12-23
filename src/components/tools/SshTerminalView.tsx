@@ -244,7 +244,9 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       typeof window !== "undefined" ? window.innerHeight : 800,
     ),
   );
-  const [isMaximized, setIsMaximized] = useState(false);
+  const [isMaximized, setIsMaximized] = useState(() =>
+    Boolean(pendingRequest?.maximize),
+  );
   const [isInteractingWindow, setIsInteractingWindow] = useState(false);
   const winRectRef = useRef<WindowRect>(winRect);
   winRectRef.current = winRect;
@@ -498,6 +500,10 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     if (lastProcessedRequestIdRef.current === pendingRequest.id) return;
     lastProcessedRequestIdRef.current = pendingRequest.id;
 
+    if (pendingRequest.maximize) {
+      setIsMaximized(true);
+    }
+
     if (pendingRequest.kind === "session") {
       const s = pendingRequest.session;
       const paneId = makeId(s.kind);
@@ -643,6 +649,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     pushToast("success", exists ? `Updated host "${host.label}"` : `Saved host "${host.label}"`);
     if (andConnect) {
       openSshSession(host);
+    } else if (activeTab === "sftp") {
+      setSftpHostId(host.id);
     }
   };
 
@@ -1670,6 +1678,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
             groups={workspace.groups}
             identities={workspace.identities}
             initialHostId={sftpHostId}
+            onAddHost={() => openNewHostDrawer()}
             onOpenNetwork={onOpenNetwork}
           />
         ) : null}

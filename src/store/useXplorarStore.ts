@@ -37,14 +37,16 @@ export interface SshWorkspaceInitialSession {
 }
 
 export type SshWorkspaceLaunchRequest =
-  | { id: string; kind: "session"; session: SshWorkspaceInitialSession }
-  | { id: string; kind: "sftp"; hostId: string }
-  | { id: string; kind: "vaults" };
+  | { id: string; kind: "session"; session: SshWorkspaceInitialSession; maximize?: boolean }
+  | { id: string; kind: "sftp"; hostId: string; maximize?: boolean }
+  | { id: string; kind: "vaults"; maximize?: boolean }
+  | { id: string; kind: "focus"; maximize?: boolean };
 
 export type SshWorkspaceLaunchInput =
-  | { kind: "session"; session: SshWorkspaceInitialSession }
-  | { kind: "sftp"; hostId: string }
-  | { kind: "vaults" };
+  | { kind: "session"; session: SshWorkspaceInitialSession; maximize?: boolean }
+  | { kind: "sftp"; hostId: string; maximize?: boolean }
+  | { kind: "vaults"; maximize?: boolean }
+  | { kind: "focus"; maximize?: boolean };
 
 export interface PaneState {
   rootPath: string;

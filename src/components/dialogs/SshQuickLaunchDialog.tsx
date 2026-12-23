@@ -199,7 +199,7 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
   };
 
   const handleOpenFullWorkspace = () => {
-    launchInSshWorkspace({ kind: "vaults" });
+    launchInSshWorkspace({ kind: "vaults", maximize: true });
     onClose();
   };
 

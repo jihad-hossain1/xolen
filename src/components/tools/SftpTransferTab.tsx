@@ -13,6 +13,7 @@ import {
   FolderOpen,
   FolderPlus,
   HardDrive,
+  Plus,
   RefreshCw,
   Server,
   Square,
@@ -41,6 +42,7 @@ interface SftpTransferTabProps {
   groups: SshGroup[];
   identities: SshIdentity[];
   initialHostId?: string | null;
+  onAddHost?: () => void;
   onOpenNetwork?: () => void;
 }
 
@@ -72,6 +74,7 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
   groups,
   identities,
   initialHostId,
+  onAddHost,
   onOpenNetwork,
 }) => {
   const activePane = useXplorarStore((s) => s.activePane);
@@ -392,19 +395,43 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
           <Server className="h-3.5 w-3.5 text-amber-400" />
           <span className="font-semibold text-zinc-200">SSH Host:</span>
           {hosts.length === 0 ? (
-            <span className="text-zinc-400">Add a host in Vaults first.</span>
+            onAddHost ? (
+              <button
+                type="button"
+                onClick={onAddHost}
+                className="flex items-center gap-1 rounded bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                <Plus className="h-3 w-3" />
+                <span>Add Host</span>
+              </button>
+            ) : (
+              <span className="text-zinc-400">Add a host in Vaults first.</span>
+            )
           ) : (
-            <select
-              value={selectedHost?.id ?? ""}
-              onChange={(e) => setSelectedHostId(e.target.value)}
-              className="rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-zinc-100"
-            >
-              {hosts.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {h.label} ({h.address})
-                </option>
-              ))}
-            </select>
+            <>
+              <select
+                value={selectedHost?.id ?? ""}
+                onChange={(e) => setSelectedHostId(e.target.value)}
+                className="rounded border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-zinc-100"
+              >
+                {hosts.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.label} ({h.address})
+                  </option>
+                ))}
+              </select>
+              {onAddHost && (
+                <button
+                  type="button"
+                  onClick={onAddHost}
+                  className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-amber-300 hover:bg-zinc-700"
+                  title="Add a new SSH host"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Add Host</span>
+                </button>
+              )}
+            </>
           )}
           {selectedHost && (
             <button
@@ -704,8 +731,9 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             </span>
             <button
               type="button"
+              disabled={!selectedHost}
               onClick={() => void loadRemote(parentRemotePath(remotePath))}
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 disabled:opacity-40"
               title="Up"
             >
               <CornerLeftUp className="h-3.5 w-3.5" />
@@ -713,12 +741,14 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                if (!selectedHost) return;
                 setRemoteInputFocused(false);
                 void loadRemote(remoteInput.trim());
               }}
               className="relative flex-1"
             >
               <input
+                disabled={!selectedHost}
                 value={remoteInput}
                 onFocus={() => setRemoteInputFocused(true)}
                 onBlur={() => window.setTimeout(() => setRemoteInputFocused(false), 150)}
@@ -730,9 +760,9 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
                   if (e.key === "Escape") setRemoteInputFocused(false);
                 }}
                 placeholder="/path/on/server"
-                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100 outline-none focus:border-amber-500"
+                className="w-full rounded border border-zinc-700 bg-zinc-950 px-2 py-0.5 font-mono text-[11px] text-zinc-100 outline-none focus:border-amber-500 disabled:opacity-50"
               />
-              {remoteInputFocused && remoteSuggestions.length > 0 && (
+              {selectedHost && remoteInputFocused && remoteSuggestions.length > 0 && (
                 <div className="absolute left-0 right-0 top-7 z-40 max-h-56 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
                   {remoteSuggestions.map((dir) => (
                     <button
@@ -755,15 +785,16 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             <div className="relative">
               <button
                 type="button"
+                disabled={!selectedHost}
                 onClick={() => setShowUsersMenu((v) => !v)}
-                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-700"
+                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-200 hover:bg-zinc-700 disabled:opacity-40"
                 title="Remote users prefetched from /etc/passwd (click a user to open their home dir)"
               >
                 <Users className="h-3 w-3 text-amber-400" />
                 <span>Users ({loginUsers.length})</span>
               </button>
 
-              {showUsersMenu && (
+              {selectedHost && showUsersMenu && (
                 <div className="absolute right-0 top-7 z-30 w-72 rounded-md border border-zinc-700 bg-zinc-900 shadow-2xl">
                   <div className="flex items-center justify-between border-b border-zinc-800 px-2.5 py-1.5 text-[10px]">
                     <span className="font-semibold uppercase tracking-wide text-zinc-400">
@@ -820,15 +851,16 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             </div>
             <button
               type="button"
+              disabled={!selectedHost}
               onClick={() => setShowNewDir((v) => !v)}
-              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300"
+              className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300 disabled:opacity-40"
               title="New remote folder"
             >
               <FolderPlus className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
-              disabled={remoteSelected.size === 0 || deletingRemote}
+              disabled={!selectedHost || remoteSelected.size === 0 || deletingRemote}
               onClick={() => setConfirmDeleteOpen(true)}
               className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400 disabled:opacity-40"
               title="Delete selected remote items"
@@ -837,7 +869,7 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             </button>
           </div>
 
-          {showNewDir && (
+          {selectedHost && showNewDir && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -862,7 +894,29 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
           )}
 
           <div className="min-h-0 flex-1 overflow-y-auto divide-y divide-zinc-800/40">
-            {remoteError ? (
+            {!selectedHost ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+                <Server className="h-8 w-8 text-zinc-600" />
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-zinc-300">
+                    No SSH host configured
+                  </div>
+                  <div className="text-[11px] text-zinc-500">
+                    Add a remote SSH host to browse directories and transfer files via SFTP.
+                  </div>
+                </div>
+                {onAddHost && (
+                  <button
+                    type="button"
+                    onClick={onAddHost}
+                    className="flex items-center gap-1.5 rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Add Remote / Host</span>
+                  </button>
+                )}
+              </div>
+            ) : remoteError ? (
               <div className="m-2 rounded border border-rose-500/40 bg-rose-500/10 p-2.5 text-rose-300">
                 {remoteError}
               </div>

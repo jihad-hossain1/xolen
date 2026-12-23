@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
+  ChevronDown,
   Columns2,
   Eye,
   EyeOff,
@@ -10,6 +11,7 @@ import {
   Globe,
   HardDrive,
   Lock,
+  Maximize2,
   MoreHorizontal,
   Package,
   Palette,
@@ -33,7 +35,8 @@ interface TopBarProps {
   onOpenApps: () => void;
   onOpenGit: () => void;
   onOpenNetwork: () => void;
-  onOpenSsh: () => void;
+  onOpenSshQuickConnect: () => void;
+  onOpenSshWorkspace: () => void;
   onOpenWebServer: () => void;
   onOpenSettings: () => void;
 }
@@ -45,7 +48,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenApps,
   onOpenGit,
   onOpenNetwork,
-  onOpenSsh,
+  onOpenSshQuickConnect,
+  onOpenSshWorkspace,
   onOpenWebServer,
   onOpenSettings,
 }) => {
@@ -62,9 +66,11 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [pathInput, setPathInput] = useState(pane.rootPath);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [showSshMenu, setShowSshMenu] = useState(false);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
+  const sshMenuRef = useRef<HTMLDivElement>(null);
   const activeTheme = normalizeThemeId(config.theme);
   const dualPane = config.dual_pane ?? true;
 
@@ -73,7 +79,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   }, [pane.rootPath]);
 
   useEffect(() => {
-    if (!showThemeMenu && !showToolsMenu) return;
+    if (!showThemeMenu && !showToolsMenu && !showSshMenu) return;
     const onOutside = (e: MouseEvent) => {
       if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
         setShowThemeMenu(false);
@@ -81,10 +87,24 @@ export const TopBar: React.FC<TopBarProps> = ({
       if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
         setShowToolsMenu(false);
       }
+      if (sshMenuRef.current && !sshMenuRef.current.contains(e.target as Node)) {
+        setShowSshMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowThemeMenu(false);
+        setShowToolsMenu(false);
+        setShowSshMenu(false);
+      }
     };
     window.addEventListener("mousedown", onOutside);
-    return () => window.removeEventListener("mousedown", onOutside);
-  }, [showThemeMenu, showToolsMenu]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showThemeMenu, showToolsMenu, showSshMenu]);
 
   const handleSubmitPath = (e: React.FormEvent) => {
     e.preventDefault();
@@ -246,15 +266,56 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
 
           {platform.supports_ssh && (
-            <button
-              type="button"
-              onClick={onOpenSsh}
-              className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-emerald-300 hover:bg-zinc-700"
-              title="Built-in SSH Shell"
-            >
-              <Terminal className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">SSH</span>
-            </button>
+            <div ref={sshMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSshMenu((v) => !v);
+                  setShowThemeMenu(false);
+                  setShowToolsMenu(false);
+                }}
+                aria-haspopup="menu"
+                aria-expanded={showSshMenu}
+                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-emerald-300 hover:bg-zinc-700"
+                title="Built-in SSH Shell"
+              >
+                <Terminal className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">SSH</span>
+                <ChevronDown className="h-3 w-3 opacity-75" />
+              </button>
+
+              {showSshMenu && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-8 z-50 w-48 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowSshMenu(false);
+                      onOpenSshQuickConnect();
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                    <span>Quick Connect</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setShowSshMenu(false);
+                      onOpenSshWorkspace();
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Open SSH Workspace</span>
+                  </button>
+                </div>
+              )}
+            </div>
           )}
 
           <button
@@ -275,6 +336,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => {
               setShowToolsMenu((v) => !v);
               setShowThemeMenu(false);
+              setShowSshMenu(false);
             }}
             className="rounded border border-zinc-700 bg-zinc-800 p-1.5 text-zinc-200 hover:bg-zinc-700"
             title="Tools"
@@ -358,17 +420,30 @@ export const TopBar: React.FC<TopBarProps> = ({
                 </button>
               )}
               {platform.supports_ssh && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onOpenSsh();
-                    setShowToolsMenu(false);
-                  }}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
-                >
-                  <Terminal className="h-3.5 w-3.5 text-emerald-400" />
-                  SSH Shell
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenSshQuickConnect();
+                      setShowToolsMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                    SSH Quick Connect
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenSshWorkspace();
+                      setShowToolsMenu(false);
+                    }}
+                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                  >
+                    <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
+                    SSH Workspace
+                  </button>
+                </>
               )}
             </div>
           )}
@@ -393,6 +468,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => {
               setShowThemeMenu((v) => !v);
               setShowToolsMenu(false);
+              setShowSshMenu(false);
             }}
             className="rounded border border-zinc-700 bg-zinc-800 p-1.5 text-amber-400 hover:bg-zinc-700 md:p-1"
             title="Switch Theme"

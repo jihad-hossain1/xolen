@@ -68,6 +68,7 @@ export const App: React.FC = () => {
   const closeArchiveExtractPicker = useXplorarStore((s) => s.closeArchiveExtractPicker);
   const sshWorkspaces = useXplorarStore((s) => s.sshWorkspaces);
   const activeSshWorkspaceId = useXplorarStore((s) => s.activeSshWorkspaceId);
+  const launchInSshWorkspace = useXplorarStore((s) => s.launchInSshWorkspace);
   const consumeSshWorkspaceRequest = useXplorarStore((s) => s.consumeSshWorkspaceRequest);
   const minimizeSshWorkspace = useXplorarStore((s) => s.minimizeSshWorkspace);
   const closeSshWorkspace = useXplorarStore((s) => s.closeSshWorkspace);
@@ -195,7 +196,10 @@ export const App: React.FC = () => {
           openNewGitTab(target);
         }}
         onOpenNetwork={() => setShowNetwork(true)}
-        onOpenSsh={() => setShowSshQuickLaunch(true)}
+        onOpenSshQuickConnect={() => setShowSshQuickLaunch(true)}
+        onOpenSshWorkspace={() =>
+          launchInSshWorkspace({ kind: "focus", maximize: true })
+        }
         onOpenWebServer={() => setLanSharePath(panes[activePane].rootPath)}
         onOpenSettings={() => setShowSettings(true)}
       />
