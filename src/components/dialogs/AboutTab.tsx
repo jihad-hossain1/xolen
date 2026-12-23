@@ -15,7 +15,7 @@ import {
   Wrench,
 } from "lucide-react";
 import pkg from "../../../package.json";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 
 interface FeatureGroup {
   title: string;
@@ -128,7 +128,7 @@ const SHORTCUTS = [
 ];
 
 export const AboutTab: React.FC = () => {
-  const platform = useXplorarStore((s) => s.platform);
+  const platform = useXolenStore((s) => s.platform);
   const [copied, setCopied] = useState(false);
 
   const version = pkg.version;
@@ -140,7 +140,7 @@ export const AboutTab: React.FC = () => {
         : "Linux";
 
   const copyInfo = async () => {
-    const text = `Linux Xplorar v${version} (${platformLabel})\nTauri v2 · Rust · React 19 · TypeScript · Tailwind CSS v4`;
+    const text = `XOLEN v${version} (${platformLabel})\nTauri v2 · Rust · React 19 · TypeScript · Tailwind CSS v4`;
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -160,7 +160,7 @@ export const AboutTab: React.FC = () => {
           </div>
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold text-zinc-100">Linux Xplorar</span>
+              <span className="text-sm font-semibold text-zinc-100">XOLEN</span>
               <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
                 v{version}
               </span>
@@ -170,7 +170,7 @@ export const AboutTab: React.FC = () => {
             </div>
             <p className="text-[11px] leading-relaxed text-zinc-400">
               {pkg.description}. Built with a headless Rust core (
-              <code className="text-zinc-200">xplorar-core</code>) and Tauri v2 + React 19.
+              <code className="text-zinc-200">xolen-core</code>) and Tauri v2 + React 19.
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px] text-zinc-400">
               <span className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5">

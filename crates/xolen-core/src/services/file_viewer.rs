@@ -4,7 +4,7 @@ use std::path::Path;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 use crate::vfs::VfsRouter;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,7 +25,7 @@ pub async fn read_text_file(
     vfs: &VfsRouter,
     uri: &str,
     max_bytes: usize,
-) -> XplorarResult<TextFileContent> {
+) -> XolenResult<TextFileContent> {
     let stat = vfs.stat(uri).await?;
     let limit = max_bytes.min(5 * 1024 * 1024);
     let bytes = vfs.read_range(uri, 0, limit).await?;
@@ -38,7 +38,7 @@ pub async fn read_text_file(
     })
 }
 
-pub fn write_text_file(path: &Path, content: &str) -> XplorarResult<()> {
+pub fn write_text_file(path: &Path, content: &str) -> XolenResult<()> {
     fs::write(path, content)?;
     Ok(())
 }
@@ -48,7 +48,7 @@ pub async fn read_hex_chunk(
     uri: &str,
     offset: u64,
     length: usize,
-) -> XplorarResult<HexChunk> {
+) -> XolenResult<HexChunk> {
     let stat = vfs.stat(uri).await?;
     let safe_len = length.min(256 * 1024);
     let bytes = vfs.read_range(uri, offset, safe_len).await?;
@@ -63,10 +63,10 @@ pub async fn read_file_base64(
     vfs: &VfsRouter,
     uri: &str,
     max_bytes: usize,
-) -> XplorarResult<String> {
+) -> XolenResult<String> {
     let stat = vfs.stat(uri).await?;
     if stat.size as usize > max_bytes {
-        return Err(XplorarError::InvalidArgument(format!(
+        return Err(XolenError::InvalidArgument(format!(
             "File too large for inline viewer ({} bytes > limit {} bytes)",
             stat.size, max_bytes
         )));
@@ -76,7 +76,7 @@ pub async fn read_file_base64(
 }
 
 /// Converts an `.srt` subtitle file to WebVTT format (or returns `.vtt` directly)
-pub fn load_subtitle_as_vtt(path: &Path) -> XplorarResult<String> {
+pub fn load_subtitle_as_vtt(path: &Path) -> XolenResult<String> {
     let raw = fs::read_to_string(path)?;
     let trimmed = raw.trim_start_matches('\u{feff}');
     if trimmed.starts_with("WEBVTT") {

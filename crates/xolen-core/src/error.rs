@@ -2,7 +2,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
-pub enum XplorarError {
+pub enum XolenError {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
@@ -40,7 +40,7 @@ pub enum XplorarError {
     Regex(#[from] regex::Error),
 }
 
-impl Serialize for XplorarError {
+impl Serialize for XolenError {
     fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: serde::Serializer,
@@ -49,4 +49,4 @@ impl Serialize for XplorarError {
     }
 }
 
-pub type XplorarResult<T> = Result<T, XplorarError>;
+pub type XolenResult<T> = Result<T, XolenError>;

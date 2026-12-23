@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
       cat <<'USAGE'
 Usage: bash setups/android/setup.sh [options]
 
-Configure Linux host for Android builds of Linux Xplorar.
+Configure Linux host for Android builds of XOLEN.
 
 Options:
   --all-targets   Also add armv7-linux-androideabi and x86_64-linux-android Rust targets

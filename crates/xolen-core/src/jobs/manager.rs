@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use walkdir::WalkDir;
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -134,7 +134,7 @@ impl JobManager {
                         entry.status = JobStatus::Completed;
                         entry.current_item = "Done".to_string();
                     }
-                    Err(XplorarError::Cancelled) => {
+                    Err(XolenError::Cancelled) => {
                         entry.status = JobStatus::Cancelled;
                         entry.current_item = "Cancelled".to_string();
                     }
@@ -183,7 +183,7 @@ fn copy_file_chunked(
     dst: &Path,
     token: &CancellationToken,
     on_bytes: &mut dyn FnMut(u64),
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -194,7 +194,7 @@ fn copy_file_chunked(
     loop {
         if token.is_cancelled() {
             let _ = fs::remove_file(dst);
-            return Err(XplorarError::Cancelled);
+            return Err(XolenError::Cancelled);
         }
         let n = reader.read(&mut buf)?;
         if n == 0 {
@@ -220,9 +220,9 @@ fn run_transfer_blocking(
     token: &CancellationToken,
     manager: &JobManager,
     on_progress: &ProgressCallback,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     if !dest_dir.is_dir() {
-        return Err(XplorarError::NotFound(dest_dir.to_string_lossy().to_string()));
+        return Err(XolenError::NotFound(dest_dir.to_string_lossy().to_string()));
     }
 
     // Pre-scan total items and bytes
@@ -230,7 +230,7 @@ fn run_transfer_blocking(
     let mut items_total: usize = 0;
     for raw in sources {
         if token.is_cancelled() {
-            return Err(XplorarError::Cancelled);
+            return Err(XolenError::Cancelled);
         }
         let src = Path::new(raw);
         if src.is_dir() {
@@ -265,7 +265,7 @@ fn run_transfer_blocking(
 
     for raw in sources {
         if token.is_cancelled() {
-            return Err(XplorarError::Cancelled);
+            return Err(XolenError::Cancelled);
         }
         let src = Path::new(raw);
         let Some(name) = src.file_name() else {
@@ -299,7 +299,7 @@ fn run_transfer_blocking(
             fs::create_dir_all(&target)?;
             for entry in WalkDir::new(src).into_iter().flatten() {
                 if token.is_cancelled() {
-                    return Err(XplorarError::Cancelled);
+                    return Err(XolenError::Cancelled);
                 }
                 let rel = entry.path().strip_prefix(src).unwrap_or(entry.path());
                 let dst_path = target.join(rel);

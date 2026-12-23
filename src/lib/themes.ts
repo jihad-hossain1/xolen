@@ -31,8 +31,8 @@ export const THEME_OPTIONS: ThemeMeta[] = [
     swatches: ["#ffffff", "#f1f5f9", "#2563eb"],
   },
   {
-    id: "xplore",
-    name: "X-plore Classic",
+    id: "xolen",
+    name: "XOLEN Classic",
     description: "Classic slate-teal dual-pane workspace",
     swatches: ["#0b161c", "#12242d", "#14b8a6"],
   },
@@ -60,6 +60,7 @@ export const THEME_OPTIONS: ThemeMeta[] = [
 const VALID_THEMES = new Set<ThemeId>(THEME_OPTIONS.map((t) => t.id));
 
 export function normalizeThemeId(raw?: string | null): ThemeId {
+  if (raw === "xplore") return "xolen";
   if (raw && VALID_THEMES.has(raw as ThemeId)) {
     return raw as ThemeId;
   }
@@ -87,7 +88,7 @@ export function applyThemeToDocument(theme: ThemeId): ResolvedThemeId {
     document.documentElement.style.colorScheme = isLight ? "light" : "dark";
   }
   try {
-    localStorage.setItem("xplorar-theme", theme);
+    localStorage.setItem("xolen-theme", theme);
   } catch {
     // ignore storage errors in restricted environments
   }
@@ -96,7 +97,10 @@ export function applyThemeToDocument(theme: ThemeId): ResolvedThemeId {
 
 export function readCachedTheme(): ThemeId {
   try {
-    return normalizeThemeId(localStorage.getItem("xplorar-theme"));
+    const raw =
+      localStorage.getItem("xolen-theme") ??
+      localStorage.getItem("xplorar-theme");
+    return normalizeThemeId(raw);
   } catch {
     return "system";
   }

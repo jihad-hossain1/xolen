@@ -16,7 +16,7 @@ import {
   parseQuickConnectTarget,
   resolveEffectiveHostConfig,
 } from "../../lib/sshWorkspace";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { SshHost, SshWorkspaceData } from "../../types/vfs";
 
 interface SshQuickLaunchDialogProps {
@@ -33,13 +33,13 @@ const EMPTY_WORKSPACE: SshWorkspaceData = {
 export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
   onClose,
 }) => {
-  const platform = useXplorarStore((s) => s.platform);
+  const platform = useXolenStore((s) => s.platform);
   const isAndroid = platform.platform === "android";
-  const sshWorkspaces = useXplorarStore((s) => s.sshWorkspaces);
-  const launchInSshWorkspace = useXplorarStore((s) => s.launchInSshWorkspace);
-  const focusSshWorkspace = useXplorarStore((s) => s.focusSshWorkspace);
-  const closeSshWorkspace = useXplorarStore((s) => s.closeSshWorkspace);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const sshWorkspaces = useXolenStore((s) => s.sshWorkspaces);
+  const launchInSshWorkspace = useXolenStore((s) => s.launchInSshWorkspace);
+  const focusSshWorkspace = useXolenStore((s) => s.focusSshWorkspace);
+  const closeSshWorkspace = useXolenStore((s) => s.closeSshWorkspace);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const [workspace, setWorkspace] = useState<SshWorkspaceData>(EMPTY_WORKSPACE);
   const [loading, setLoading] = useState(true);

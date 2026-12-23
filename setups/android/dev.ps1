@@ -38,7 +38,7 @@ try {
     & $PythonCmd .github/scripts/configure-android.py src-tauri/gen/android
     if ($LASTEXITCODE -ne 0) { throw "configure-android.py failed" }
 
-    Write-Host "==> Launching Linux Xplorar on Android device/emulator"
+    Write-Host "==> Launching XOLEN on Android device/emulator"
     & npx tauri android dev @TauriArgs
     if ($LASTEXITCODE -ne 0) { throw "tauri android dev exited with code $LASTEXITCODE" }
 }

@@ -40,10 +40,10 @@ import {
   resolveEffectiveHostConfig,
 } from "../../lib/sshWorkspace";
 import {
-  useXplorarStore,
+  useXolenStore,
   type SshWorkspaceInitialSession,
   type SshWorkspaceLaunchRequest,
-} from "../../store/useXplorarStore";
+} from "../../store/useXolenStore";
 import { getTerminalTheme } from "../../lib/terminalThemes";
 import {
   applyStickyModifiers,
@@ -148,11 +148,11 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   onClose,
   onOpenNetwork,
 }) => {
-  const pushToast = useXplorarStore((s) => s.pushToast);
-  const platform = useXplorarStore((s) => s.platform);
+  const pushToast = useXolenStore((s) => s.pushToast);
+  const platform = useXolenStore((s) => s.platform);
   const isAndroid = platform.platform === "android";
-  const openNewSshWorkspace = useXplorarStore((s) => s.openNewSshWorkspace);
-  const setSshWorkspaceSessionCount = useXplorarStore(
+  const openNewSshWorkspace = useXolenStore((s) => s.openNewSshWorkspace);
+  const setSshWorkspaceSessionCount = useXolenStore(
     (s) => s.setSshWorkspaceSessionCount,
   );
 
@@ -236,12 +236,14 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   const cloudSync = useSshCloudSync();
 
   // Desktop-only (Windows & Linux) movable & 8-way resizable floating window state
-  const SSH_WINDOW_RECT_KEY = "xplorar.ssh.windowRect.v1";
+  const SSH_WINDOW_RECT_KEY = "xolen.ssh.windowRect.v1";
+  const LEGACY_SSH_WINDOW_RECT_KEY = "xplorar.ssh.windowRect.v1";
   const [winRect, setWinRect] = useState<WindowRect>(() =>
     loadWindowRect(
       SSH_WINDOW_RECT_KEY,
       typeof window !== "undefined" ? window.innerWidth : 1280,
       typeof window !== "undefined" ? window.innerHeight : 800,
+      LEGACY_SSH_WINDOW_RECT_KEY,
     ),
   );
   const [isMaximized, setIsMaximized] = useState(() =>

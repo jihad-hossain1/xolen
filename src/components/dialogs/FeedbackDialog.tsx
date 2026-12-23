@@ -10,7 +10,7 @@ import {
   validateFeedbackInput,
   type FeedbackType,
 } from "../../lib/feedback";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 
 interface FeedbackDialogProps {
   onClose: () => void;
@@ -24,8 +24,8 @@ const TYPE_OPTIONS: { id: FeedbackType; label: string }[] = [
 ];
 
 export const FeedbackDialog: React.FC<FeedbackDialogProps> = ({ onClose }) => {
-  const platform = useXplorarStore((s) => s.platform);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const platform = useXolenStore((s) => s.platform);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const [type, setType] = useState<FeedbackType>("bug");
   const [title, setTitle] = useState("");

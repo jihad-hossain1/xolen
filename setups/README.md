@@ -1,4 +1,4 @@
-# Linux Xplorar — Development & Build Setups
+# XOLEN — Development & Build Setups
 
 This directory contains self-contained setup guides, dev launchers, and release build scripts organized by target platform:
 

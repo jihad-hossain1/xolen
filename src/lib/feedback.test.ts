@@ -46,11 +46,11 @@ describe("feedback helpers", () => {
   });
 
   it("builds dynamic platform-specific applicationName values", () => {
-    expect(buildFeedbackApplicationName("windows")).toBe("linux_xplorar_windows");
-    expect(buildFeedbackApplicationName("linux")).toBe("linux_xplorar_linux");
-    expect(buildFeedbackApplicationName("android")).toBe("linux_xplorar_android");
-    expect(buildFeedbackApplicationName("macOS")).toBe("linux_xplorar_macos");
-    expect(buildFeedbackApplicationName("   ")).toBe("linux_xplorar");
+    expect(buildFeedbackApplicationName("windows")).toBe("xolen_windows");
+    expect(buildFeedbackApplicationName("linux")).toBe("xolen_linux");
+    expect(buildFeedbackApplicationName("android")).toBe("xolen_android");
+    expect(buildFeedbackApplicationName("macOS")).toBe("xolen_macos");
+    expect(buildFeedbackApplicationName("   ")).toBe("xolen");
   });
 
   it("includes x-api-key header when configured", () => {

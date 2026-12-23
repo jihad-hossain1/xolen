@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Cloud, CornerLeftUp, Download, Folder, File, Globe, Plug, Plus, Radio, Trash2, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes, parentPath } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { DlnaDevice, RemoteEntry, RemoteProfile, RemoteProtocol } from "../../types/vfs";
 
 interface NetworkManagerViewProps {
@@ -10,11 +10,11 @@ interface NetworkManagerViewProps {
 }
 
 export const NetworkManagerView: React.FC<NetworkManagerViewProps> = ({ onClose }) => {
-  const activePane = useXplorarStore((s) => s.activePane);
-  const platform = useXplorarStore((s) => s.platform);
-  const destDir = useXplorarStore((s) => s.panes[activePane].rootPath);
-  const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const activePane = useXolenStore((s) => s.activePane);
+  const platform = useXolenStore((s) => s.platform);
+  const destDir = useXolenStore((s) => s.panes[activePane].rootPath);
+  const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const [profiles, setProfiles] = useState<RemoteProfile[]>([]);
   const [selected, setSelected] = useState<RemoteProfile | null>(null);

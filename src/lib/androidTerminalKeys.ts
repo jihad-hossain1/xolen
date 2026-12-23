@@ -231,7 +231,8 @@ export interface AndroidTerminalPrefs {
   recentCommands: string[];
 }
 
-const PREFS_STORAGE_KEY = "xplorar.android.terminal.prefs.v1";
+const PREFS_STORAGE_KEY = "xolen.android.terminal.prefs.v1";
+const LEGACY_PREFS_STORAGE_KEY = "xplorar.android.terminal.prefs.v1";
 const MAX_RECENT_COMMANDS = 40;
 
 export function defaultAndroidTerminalPrefs(): AndroidTerminalPrefs {
@@ -287,7 +288,9 @@ export function sanitizeAndroidTerminalPrefs(raw: unknown): AndroidTerminalPrefs
 
 export function loadAndroidTerminalPrefs(): AndroidTerminalPrefs {
   try {
-    const raw = window.localStorage.getItem(PREFS_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(PREFS_STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_PREFS_STORAGE_KEY);
     if (!raw) return defaultAndroidTerminalPrefs();
     return sanitizeAndroidTerminalPrefs(JSON.parse(raw));
   } catch {

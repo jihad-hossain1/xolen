@@ -1,10 +1,10 @@
-export interface XplorarAndroidBridge {
+export interface XolenAndroidBridge {
   installApk: (path: string) => string;
 }
 
 declare global {
   interface Window {
-    XplorarAndroid?: XplorarAndroidBridge;
+    XolenAndroid?: XolenAndroidBridge;
   }
 }
 

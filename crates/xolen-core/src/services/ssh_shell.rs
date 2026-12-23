@@ -5,7 +5,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 use crate::platform::app_config_dir;
 #[cfg(not(target_os = "android"))]
 use crate::platform::app_home_dir;
@@ -117,13 +117,13 @@ pub fn load_ssh_workspace() -> SshWorkspaceData {
     serde_json::from_str(&raw).unwrap_or_default()
 }
 
-pub fn save_ssh_workspace(data: &SshWorkspaceData) -> XplorarResult<()> {
+pub fn save_ssh_workspace(data: &SshWorkspaceData) -> XolenResult<()> {
     let path = workspace_file_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(data)
-        .map_err(|e| XplorarError::InvalidArgument(format!("Failed to serialize SSH workspace: {e}")))?;
+        .map_err(|e| XolenError::InvalidArgument(format!("Failed to serialize SSH workspace: {e}")))?;
     fs::write(&path, json)?;
     Ok(())
 }
@@ -191,7 +191,7 @@ pub async fn run_ssh_command(
     port: Option<u16>,
     username: Option<String>,
     command: String,
-) -> XplorarResult<SshExecResult> {
+) -> XolenResult<SshExecResult> {
     run_ssh_host_command(SshHostExecOptions {
         host,
         port,
@@ -205,11 +205,11 @@ pub async fn run_ssh_command(
     .await
 }
 
-pub async fn run_ssh_host_command(opts: SshHostExecOptions) -> XplorarResult<SshExecResult> {
+pub async fn run_ssh_host_command(opts: SshHostExecOptions) -> XolenResult<SshExecResult> {
     #[cfg(target_os = "android")]
     {
         let _ = opts;
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "SSH shell CLI is not available on Android".to_string(),
         ))
     }
@@ -250,7 +250,7 @@ pub async fn run_ssh_host_command(opts: SshHostExecOptions) -> XplorarResult<Ssh
                 .arg(&target)
                 .arg(&opts.command)
                 .output()
-                .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke ssh: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Failed to invoke ssh: {e}")))?;
 
             Ok(SshExecResult {
                 stdout: String::from_utf8_lossy(&out.stdout).to_string(),
@@ -259,18 +259,18 @@ pub async fn run_ssh_host_command(opts: SshHostExecOptions) -> XplorarResult<Ssh
             })
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 }
 
 pub async fn run_local_command(
     command: String,
     cwd: Option<String>,
-) -> XplorarResult<SshExecResult> {
+) -> XolenResult<SshExecResult> {
     #[cfg(target_os = "android")]
     {
         let _ = (command, cwd);
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Local terminal shell is not available on Android".to_string(),
         ))
     }
@@ -298,7 +298,7 @@ pub async fn run_local_command(
 
             let out = cmd
                 .output()
-                .map_err(|e| XplorarError::CommandFailed(format!("Failed to run shell command: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Failed to run shell command: {e}")))?;
 
             Ok(SshExecResult {
                 stdout: String::from_utf8_lossy(&out.stdout).to_string(),
@@ -307,15 +307,15 @@ pub async fn run_local_command(
             })
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 }
 
-pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XplorarResult<()> {
+pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XolenResult<()> {
     #[cfg(target_os = "android")]
     {
         let _ = opts;
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Opening an external terminal is not available on Android".to_string(),
         ))
     }
@@ -350,7 +350,7 @@ pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XplorarResult<()
             .args(["/C", "start", "cmd", "/K"])
             .args(&ssh_args)
             .spawn()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to open Windows terminal: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to open Windows terminal: {e}")))?;
         Ok(())
     }
     #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
@@ -398,7 +398,7 @@ pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XplorarResult<()
                 return Ok(());
             }
         }
-        Err(XplorarError::CommandFailed(
+        Err(XolenError::CommandFailed(
             "No supported system terminal emulator found (tried gnome-terminal, konsole, xfce4-terminal, kitty, alacritty, xterm).".to_string(),
         ))
     }

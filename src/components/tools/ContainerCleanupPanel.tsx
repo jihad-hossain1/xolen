@@ -8,7 +8,7 @@ import {
 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { ContainerImageInfo, ContainerScanResult } from "../../types/vfs";
 
 type RuntimeFilter = "all" | "docker" | "podman";
@@ -18,7 +18,7 @@ function imageKey(img: ContainerImageInfo): string {
 }
 
 export const ContainerCleanupPanel: React.FC = () => {
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const [scan, setScan] = useState<ContainerScanResult | null>(null);
   const [loading, setLoading] = useState(false);

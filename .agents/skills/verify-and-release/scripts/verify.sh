@@ -10,11 +10,11 @@ npm run build
 echo "==> [2/5] Frontend unit tests (npm test)"
 npm test
 
-echo "==> [3/5] Rust core tests (cargo test -p xplorar-core)"
-cargo test -p xplorar-core
+echo "==> [3/5] Rust core tests (cargo test -p xolen-core)"
+cargo test -p xolen-core
 
-echo "==> [4/5] Tauri desktop crate check (cargo check -p linux-xplorar)"
-cargo check -p linux-xplorar
+echo "==> [4/5] Tauri desktop crate check (cargo check -p xolen)"
+cargo check -p xolen
 
 echo "==> [5/5] Environment variable parity (src/ <-> .env.example <-> release-*.yml)"
 python3 - <<'PY'

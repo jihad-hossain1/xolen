@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { BatchRenamePreviewItem, BatchRenameRule, CaseTransform } from "../../types/vfs";
 
 interface BatchRenameDialogProps {
@@ -28,8 +28,8 @@ export const BatchRenameDialog: React.FC<BatchRenameDialogProps> = ({ paths, onC
   const [rule, setRule] = useState<BatchRenameRule>(DEFAULT_RULE);
   const [preview, setPreview] = useState<BatchRenamePreviewItem[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   useEffect(() => {
     let active = true;

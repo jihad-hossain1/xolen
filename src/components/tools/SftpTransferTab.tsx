@@ -24,7 +24,7 @@ import {
 import { ipc } from "../../lib/ipc";
 import { formatBytes, parentPath } from "../../lib/format";
 import { resolveEffectiveHostConfig } from "../../lib/sshWorkspace";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 import type {
   RemoteUserInfo,
@@ -77,14 +77,14 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
   onAddHost,
   onOpenNetwork,
 }) => {
-  const activePane = useXplorarStore((s) => s.activePane);
-  const defaultLocalPath = useXplorarStore((s) => s.panes[activePane].rootPath);
-  const leftPanePath = useXplorarStore((s) => s.panes.left.rootPath);
-  const rightPanePath = useXplorarStore((s) => s.panes.right.rootPath);
-  const favorites = useXplorarStore((s) => s.config.favorites);
-  const drives = useXplorarStore((s) => s.drives);
-  const homeDir = useXplorarStore((s) => s.homeDir);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const activePane = useXolenStore((s) => s.activePane);
+  const defaultLocalPath = useXolenStore((s) => s.panes[activePane].rootPath);
+  const leftPanePath = useXolenStore((s) => s.panes.left.rootPath);
+  const rightPanePath = useXolenStore((s) => s.panes.right.rootPath);
+  const favorites = useXolenStore((s) => s.config.favorites);
+  const drives = useXolenStore((s) => s.drives);
+  const homeDir = useXolenStore((s) => s.homeDir);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const [selectedHostId, setSelectedHostId] = useState<string>(
     initialHostId || hosts[0]?.id || "",

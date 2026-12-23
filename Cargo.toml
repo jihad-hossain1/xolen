@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/xplorar-core", "src-tauri"]
+members = ["crates/xolen-core", "src-tauri"]
 resolver = "2"
 
 [workspace.package]

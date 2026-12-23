@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Folder, File, Search, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes, parentPath } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { SearchHit } from "../../types/vfs";
 
 interface SearchDialogProps {
@@ -10,10 +10,10 @@ interface SearchDialogProps {
 }
 
 export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose }) => {
-  const activePane = useXplorarStore((s) => s.activePane);
-  const rootPath = useXplorarStore((s) => s.panes[s.activePane].rootPath);
-  const navigateRoot = useXplorarStore((s) => s.navigateRoot);
-  const setFocused = useXplorarStore((s) => s.setFocused);
+  const activePane = useXolenStore((s) => s.activePane);
+  const rootPath = useXolenStore((s) => s.panes[s.activePane].rootPath);
+  const navigateRoot = useXolenStore((s) => s.navigateRoot);
+  const setFocused = useXolenStore((s) => s.setFocused);
 
   const [namePattern, setNamePattern] = useState("");
   const [contentQuery, setContentQuery] = useState("");

@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
       cat <<'USAGE'
 Usage: bash setups/linux/setup.sh [options]
 
-Install Linux desktop development dependencies for Linux Xplorar.
+Install Linux desktop development dependencies for XOLEN.
 
 Options:
   --skip-system   Skip OS package installation (dnf/apt/pacman)

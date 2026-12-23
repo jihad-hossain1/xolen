@@ -10,7 +10,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct VfsUri {
@@ -35,10 +35,10 @@ impl VfsUri {
         }
     }
 
-    pub fn parse(raw: &str) -> XplorarResult<Self> {
+    pub fn parse(raw: &str) -> XolenResult<Self> {
         if let Some((scheme, rest)) = raw.split_once("://") {
             if scheme.is_empty() {
-                return Err(XplorarError::InvalidUri(raw.to_string()));
+                return Err(XolenError::InvalidUri(raw.to_string()));
             }
             let normalized_rest = if scheme.eq_ignore_ascii_case("file")
                 && rest.starts_with('/')
@@ -58,13 +58,13 @@ impl VfsUri {
                 path: raw.to_string(),
             })
         } else {
-            Err(XplorarError::InvalidUri(raw.to_string()))
+            Err(XolenError::InvalidUri(raw.to_string()))
         }
     }
 
-    pub fn as_local_path(&self) -> XplorarResult<PathBuf> {
+    pub fn as_local_path(&self) -> XolenResult<PathBuf> {
         if self.scheme != "file" {
-            return Err(XplorarError::UnsupportedScheme(self.scheme.clone()));
+            return Err(XolenError::UnsupportedScheme(self.scheme.clone()));
         }
         Ok(PathBuf::from(&self.path))
     }
@@ -143,13 +143,13 @@ pub trait VfsProvider: Send + Sync {
     fn scheme(&self) -> &'static str;
     fn capabilities(&self) -> VfsCapabilities;
 
-    async fn list_dir(&self, uri: &VfsUri, opts: &ListOptions) -> XplorarResult<Vec<VfsEntry>>;
-    async fn stat(&self, uri: &VfsUri) -> XplorarResult<VfsEntry>;
-    async fn read_range(&self, uri: &VfsUri, offset: u64, len: usize) -> XplorarResult<Vec<u8>>;
-    async fn create_dir(&self, uri: &VfsUri) -> XplorarResult<()>;
-    async fn create_file(&self, uri: &VfsUri) -> XplorarResult<()>;
-    async fn rename(&self, from: &VfsUri, to: &VfsUri) -> XplorarResult<()>;
-    async fn delete(&self, uri: &VfsUri, permanent: bool) -> XplorarResult<()>;
+    async fn list_dir(&self, uri: &VfsUri, opts: &ListOptions) -> XolenResult<Vec<VfsEntry>>;
+    async fn stat(&self, uri: &VfsUri) -> XolenResult<VfsEntry>;
+    async fn read_range(&self, uri: &VfsUri, offset: u64, len: usize) -> XolenResult<Vec<u8>>;
+    async fn create_dir(&self, uri: &VfsUri) -> XolenResult<()>;
+    async fn create_file(&self, uri: &VfsUri) -> XolenResult<()>;
+    async fn rename(&self, from: &VfsUri, to: &VfsUri) -> XolenResult<()>;
+    async fn delete(&self, uri: &VfsUri, permanent: bool) -> XolenResult<()>;
 }
 
 pub struct VfsRouter {
@@ -175,23 +175,23 @@ impl VfsRouter {
             .insert(provider.scheme().to_string(), provider);
     }
 
-    pub fn provider_for(&self, uri: &VfsUri) -> XplorarResult<Arc<dyn VfsProvider>> {
+    pub fn provider_for(&self, uri: &VfsUri) -> XolenResult<Arc<dyn VfsProvider>> {
         self.providers
             .get(&uri.scheme)
             .cloned()
-            .ok_or_else(|| XplorarError::UnsupportedScheme(uri.scheme.clone()))
+            .ok_or_else(|| XolenError::UnsupportedScheme(uri.scheme.clone()))
     }
 
     pub async fn list_dir(
         &self,
         raw_uri: &str,
         opts: &ListOptions,
-    ) -> XplorarResult<Vec<VfsEntry>> {
+    ) -> XolenResult<Vec<VfsEntry>> {
         let uri = VfsUri::parse(raw_uri)?;
         self.provider_for(&uri)?.list_dir(&uri, opts).await
     }
 
-    pub async fn stat(&self, raw_uri: &str) -> XplorarResult<VfsEntry> {
+    pub async fn stat(&self, raw_uri: &str) -> XolenResult<VfsEntry> {
         let uri = VfsUri::parse(raw_uri)?;
         self.provider_for(&uri)?.stat(&uri).await
     }
@@ -201,35 +201,35 @@ impl VfsRouter {
         raw_uri: &str,
         offset: u64,
         len: usize,
-    ) -> XplorarResult<Vec<u8>> {
+    ) -> XolenResult<Vec<u8>> {
         let uri = VfsUri::parse(raw_uri)?;
         self.provider_for(&uri)?
             .read_range(&uri, offset, len)
             .await
     }
 
-    pub async fn create_dir(&self, raw_uri: &str) -> XplorarResult<()> {
+    pub async fn create_dir(&self, raw_uri: &str) -> XolenResult<()> {
         let uri = VfsUri::parse(raw_uri)?;
         self.provider_for(&uri)?.create_dir(&uri).await
     }
 
-    pub async fn create_file(&self, raw_uri: &str) -> XplorarResult<()> {
+    pub async fn create_file(&self, raw_uri: &str) -> XolenResult<()> {
         let uri = VfsUri::parse(raw_uri)?;
         self.provider_for(&uri)?.create_file(&uri).await
     }
 
-    pub async fn rename(&self, from_raw: &str, to_raw: &str) -> XplorarResult<()> {
+    pub async fn rename(&self, from_raw: &str, to_raw: &str) -> XolenResult<()> {
         let from = VfsUri::parse(from_raw)?;
         let to = VfsUri::parse(to_raw)?;
         if from.scheme != to.scheme {
-            return Err(XplorarError::InvalidArgument(
+            return Err(XolenError::InvalidArgument(
                 "Cross-scheme rename is not supported; use move job instead".to_string(),
             ));
         }
         self.provider_for(&from)?.rename(&from, &to).await
     }
 
-    pub async fn delete(&self, raw_uri: &str, permanent: bool) -> XplorarResult<()> {
+    pub async fn delete(&self, raw_uri: &str, permanent: bool) -> XolenResult<()> {
         let uri = VfsUri::parse(raw_uri)?;
         self.provider_for(&uri)?.delete(&uri, permanent).await
     }

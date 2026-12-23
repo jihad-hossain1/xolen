@@ -31,8 +31,8 @@ describe("markdown utilities", () => {
 
   it("computes word count and reading time", () => {
     expect(computeReadingStats("")).toEqual({ words: 0, minutes: 0 });
-    expect(computeReadingStats("# Hello world from Linux Xplorar")).toEqual({
-      words: 5,
+    expect(computeReadingStats("# Hello world from XOLEN")).toEqual({
+      words: 4,
       minutes: 1,
     });
   });

@@ -24,7 +24,7 @@ import {
   Usb,
   X,
 } from "lucide-react";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import { formatBytes, formatDate, parentPath, splitPathBreadcrumbs } from "../../lib/format";
 import {
   formatEntryDisplayName,
@@ -92,27 +92,27 @@ export const TreePane: React.FC<TreePaneProps> = ({
   onNewTextFile,
   onCreateZip,
 }) => {
-  const isActive = useXplorarStore((s) => s.activePane === paneId);
-  const pane = useXplorarStore((s) => s.panes[paneId]);
-  const config = useXplorarStore((s) => s.config);
-  const platform = useXplorarStore((s) => s.platform);
-  const drives = useXplorarStore((s) => s.drives);
-  const trashEntries = useXplorarStore((s) => s.trashEntries);
+  const isActive = useXolenStore((s) => s.activePane === paneId);
+  const pane = useXolenStore((s) => s.panes[paneId]);
+  const config = useXolenStore((s) => s.config);
+  const platform = useXolenStore((s) => s.platform);
+  const drives = useXolenStore((s) => s.drives);
+  const trashEntries = useXolenStore((s) => s.trashEntries);
 
-  const setActivePane = useXplorarStore((s) => s.setActivePane);
-  const clearPaneError = useXplorarStore((s) => s.clearPaneError);
-  const navigateRoot = useXplorarStore((s) => s.navigateRoot);
-  const navigateBack = useXplorarStore((s) => s.navigateBack);
-  const navigateForward = useXplorarStore((s) => s.navigateForward);
-  const toggleExpand = useXplorarStore((s) => s.toggleExpand);
-  const setFocused = useXplorarStore((s) => s.setFocused);
-  const toggleSelect = useXplorarStore((s) => s.toggleSelect);
-  const clearSelection = useXplorarStore((s) => s.clearSelection);
-  const openItem = useXplorarStore((s) => s.openItem);
-  const setViewMode = useXplorarStore((s) => s.setViewMode);
-  const unmountDrive = useXplorarStore((s) => s.unmountDrive);
-  const restoreTrash = useXplorarStore((s) => s.restoreTrash);
-  const purgeTrash = useXplorarStore((s) => s.purgeTrash);
+  const setActivePane = useXolenStore((s) => s.setActivePane);
+  const clearPaneError = useXolenStore((s) => s.clearPaneError);
+  const navigateRoot = useXolenStore((s) => s.navigateRoot);
+  const navigateBack = useXolenStore((s) => s.navigateBack);
+  const navigateForward = useXolenStore((s) => s.navigateForward);
+  const toggleExpand = useXolenStore((s) => s.toggleExpand);
+  const setFocused = useXolenStore((s) => s.setFocused);
+  const toggleSelect = useXolenStore((s) => s.toggleSelect);
+  const clearSelection = useXolenStore((s) => s.clearSelection);
+  const openItem = useXolenStore((s) => s.openItem);
+  const setViewMode = useXolenStore((s) => s.setViewMode);
+  const unmountDrive = useXolenStore((s) => s.unmountDrive);
+  const restoreTrash = useXolenStore((s) => s.restoreTrash);
+  const purgeTrash = useXolenStore((s) => s.purgeTrash);
 
   const [showSidebar, setShowSidebar] = useState(true);
   const [contextMenu, setContextMenu] = useState<{

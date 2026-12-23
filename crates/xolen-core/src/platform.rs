@@ -1,7 +1,28 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
+
+const LEGACY_DIR_NAMES: &[&str] = &["com.linuxxplorar.app", "linux-xplorar"];
+
+/// Best-effort one-time migration from legacy `linux-xplorar` / `com.linuxxplorar.app`
+/// directories to the new `xolen` / `com.xolen.app` path when the target does not exist yet.
+pub fn migrate_legacy_dir_if_needed(target: &Path) {
+    if target.exists() {
+        return;
+    }
+    let Some(parent) = target.parent() else {
+        return;
+    };
+    for legacy_name in LEGACY_DIR_NAMES {
+        let legacy = parent.join(legacy_name);
+        if legacy != target && legacy.exists() {
+            if std::fs::rename(&legacy, target).is_ok() {
+                return;
+            }
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppPaths {
@@ -14,6 +35,9 @@ pub struct AppPaths {
 static APP_PATHS: OnceLock<AppPaths> = OnceLock::new();
 
 pub fn init_app_paths(paths: AppPaths) {
+    migrate_legacy_dir_if_needed(&paths.config_dir);
+    migrate_legacy_dir_if_needed(&paths.data_dir);
+    migrate_legacy_dir_if_needed(&paths.cache_dir);
     let _ = APP_PATHS.set(paths);
 }
 
@@ -35,27 +59,33 @@ pub fn app_config_dir() -> PathBuf {
     if let Some(p) = APP_PATHS.get() {
         return p.config_dir.clone();
     }
-    dirs::config_dir()
+    let dir = dirs::config_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("linux-xplorar")
+        .join("xolen");
+    migrate_legacy_dir_if_needed(&dir);
+    dir
 }
 
 pub fn app_data_dir() -> PathBuf {
     if let Some(p) = APP_PATHS.get() {
         return p.data_dir.clone();
     }
-    dirs::data_local_dir()
+    let dir = dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("linux-xplorar")
+        .join("xolen");
+    migrate_legacy_dir_if_needed(&dir);
+    dir
 }
 
 pub fn app_cache_dir() -> PathBuf {
     if let Some(p) = APP_PATHS.get() {
         return p.cache_dir.clone();
     }
-    dirs::cache_dir()
+    let dir = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
-        .join("linux-xplorar")
+        .join("xolen");
+    migrate_legacy_dir_if_needed(&dir);
+    dir
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

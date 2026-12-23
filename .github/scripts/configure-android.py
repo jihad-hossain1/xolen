@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Patch Tauri-generated AndroidManifest.xml and MainActivity.kt for Linux Xplorar."""
+"""Patch Tauri-generated AndroidManifest.xml and MainActivity.kt for XOLEN."""
 
 import pathlib
 import re
@@ -119,7 +119,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
 
-class XplorarAndroidBridge(private val activity: MainActivity) {{
+class XolenAndroidBridge(private val activity: MainActivity) {{
   @JavascriptInterface
   fun installApk(path: String): String {{
     return try {{
@@ -155,7 +155,7 @@ class XplorarAndroidBridge(private val activity: MainActivity) {{
 class MainActivity : TauriActivity() {{
   override fun onWebViewCreate(webView: WebView) {{
     super.onWebViewCreate(webView)
-    webView.addJavascriptInterface(XplorarAndroidBridge(this), "XplorarAndroid")
+    webView.addJavascriptInterface(XolenAndroidBridge(this), "XolenAndroid")
   }}
 
   override fun onCreate(savedInstanceState: Bundle?) {{

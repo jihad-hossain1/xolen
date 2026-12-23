@@ -5,7 +5,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 /// In-memory root password session for the current application lifetime.
 /// Never persisted to disk; cleared on lock() or when the app exits.
@@ -47,9 +47,9 @@ impl RootSession {
         }
     }
 
-    pub fn unlock(&self, password: String) -> XplorarResult<()> {
+    pub fn unlock(&self, password: String) -> XolenResult<()> {
         if password.is_empty() {
-            return Err(XplorarError::PermissionDenied(
+            return Err(XolenError::PermissionDenied(
                 "Password cannot be empty".to_string(),
             ));
         }
@@ -62,7 +62,7 @@ impl RootSession {
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())
                 .spawn()
-                .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke sudo: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Failed to invoke sudo: {e}")))?;
 
             if let Some(mut stdin) = child.stdin.take() {
                 let _ = stdin.write_all(password.as_bytes());
@@ -71,11 +71,11 @@ impl RootSession {
 
             let out = child
                 .wait_with_output()
-                .map_err(|e| XplorarError::CommandFailed(format!("Failed waiting for sudo: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Failed waiting for sudo: {e}")))?;
 
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                return Err(XplorarError::PermissionDenied(if stderr.is_empty() {
+                return Err(XolenError::PermissionDenied(if stderr.is_empty() {
                     "Incorrect password or sudo access denied".to_string()
                 } else {
                     stderr
@@ -85,7 +85,7 @@ impl RootSession {
             let mut guard = self
                 .secret
                 .lock()
-                .map_err(|_| XplorarError::CommandFailed("Root session lock poisoned".to_string()))?;
+                .map_err(|_| XolenError::CommandFailed("Root session lock poisoned".to_string()))?;
             if let Some(mut old) = guard.take() {
                 old.fill(0);
             }
@@ -96,21 +96,21 @@ impl RootSession {
         #[cfg(any(target_os = "android", target_os = "windows"))]
         {
             let _ = password;
-            Err(XplorarError::PermissionDenied(
+            Err(XolenError::PermissionDenied(
                 "Elevated sudo root session is only available on Linux desktop".to_string(),
             ))
         }
     }
 
-    fn run_elevated(&self, program: &str, args: &[&str]) -> XplorarResult<String> {
+    fn run_elevated(&self, program: &str, args: &[&str]) -> XolenResult<String> {
         #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
         {
             let pw_bytes = {
                 let guard = self.secret.lock().map_err(|_| {
-                    XplorarError::CommandFailed("Root session lock poisoned".to_string())
+                    XolenError::CommandFailed("Root session lock poisoned".to_string())
                 })?;
                 guard.clone().ok_or_else(|| {
-                    XplorarError::PermissionDenied(
+                    XolenError::PermissionDenied(
                         "Root session locked. Please enter your password to unlock Root Mode."
                             .to_string(),
                     )
@@ -124,7 +124,7 @@ impl RootSession {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
-                .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke sudo: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Failed to invoke sudo: {e}")))?;
 
             if let Some(mut stdin) = child.stdin.take() {
                 let _ = stdin.write_all(&pw_bytes);
@@ -134,7 +134,7 @@ impl RootSession {
 
             let out = child
                 .wait_with_output()
-                .map_err(|e| XplorarError::CommandFailed(format!("Failed waiting for sudo: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Failed waiting for sudo: {e}")))?;
 
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
@@ -142,7 +142,7 @@ impl RootSession {
                 if lower.contains("incorrect password") || lower.contains("sorry, try again") {
                     self.lock();
                 }
-                return Err(XplorarError::PermissionDenied(if stderr.is_empty() {
+                return Err(XolenError::PermissionDenied(if stderr.is_empty() {
                     "Elevated operation cancelled or failed".to_string()
                 } else {
                     stderr
@@ -155,40 +155,40 @@ impl RootSession {
         #[cfg(any(target_os = "android", target_os = "windows"))]
         {
             let _ = (program, args);
-            Err(XplorarError::PermissionDenied(
+            Err(XolenError::PermissionDenied(
                 "Elevated sudo root operations are only available on Linux desktop".to_string(),
             ))
         }
     }
 }
 
-pub fn root_copy(session: &RootSession, src: &Path, dst: &Path) -> XplorarResult<()> {
+pub fn root_copy(session: &RootSession, src: &Path, dst: &Path) -> XolenResult<()> {
     let s = src.to_string_lossy();
     let d = dst.to_string_lossy();
     session.run_elevated("cp", &["-a", &s, &d])?;
     Ok(())
 }
 
-pub fn root_move(session: &RootSession, src: &Path, dst: &Path) -> XplorarResult<()> {
+pub fn root_move(session: &RootSession, src: &Path, dst: &Path) -> XolenResult<()> {
     let s = src.to_string_lossy();
     let d = dst.to_string_lossy();
     session.run_elevated("mv", &[&s, &d])?;
     Ok(())
 }
 
-pub fn root_delete(session: &RootSession, target: &Path) -> XplorarResult<()> {
+pub fn root_delete(session: &RootSession, target: &Path) -> XolenResult<()> {
     let t = target.to_string_lossy();
     session.run_elevated("rm", &["-rf", &t])?;
     Ok(())
 }
 
-pub fn root_mkdir(session: &RootSession, target: &Path) -> XplorarResult<()> {
+pub fn root_mkdir(session: &RootSession, target: &Path) -> XolenResult<()> {
     let t = target.to_string_lossy();
     session.run_elevated("mkdir", &["-p", &t])?;
     Ok(())
 }
 
-pub fn root_chmod(session: &RootSession, target: &Path, octal: &str) -> XplorarResult<()> {
+pub fn root_chmod(session: &RootSession, target: &Path, octal: &str) -> XolenResult<()> {
     let t = target.to_string_lossy();
     session.run_elevated("chmod", &[octal, &t])?;
     Ok(())
@@ -215,22 +215,22 @@ pub fn is_windows_admin() -> bool {
 
 /// Triggers the native Windows UAC prompt to relaunch the current executable as Administrator.
 /// Once elevated, Windows persists Administrator privileges for the entire session.
-pub fn relaunch_as_admin() -> XplorarResult<()> {
+pub fn relaunch_as_admin() -> XolenResult<()> {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
         let exe = std::env::current_exe()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to locate executable: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to locate executable: {e}")))?;
         let escaped = exe.to_string_lossy().replace('\'', "''");
         let ps_cmd = format!("Start-Process -FilePath '{escaped}' -Verb RunAs");
         let status = std::process::Command::new("powershell")
             .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps_cmd])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to launch UAC prompt: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to launch UAC prompt: {e}")))?;
         if !status.success() {
-            return Err(XplorarError::PermissionDenied(
+            return Err(XolenError::PermissionDenied(
                 "Administrator elevation was cancelled or denied.".to_string(),
             ));
         }
@@ -238,7 +238,7 @@ pub fn relaunch_as_admin() -> XplorarResult<()> {
     }
     #[cfg(not(target_os = "windows"))]
     {
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "UAC Administrator relaunch is only available on Windows.".to_string(),
         ))
     }

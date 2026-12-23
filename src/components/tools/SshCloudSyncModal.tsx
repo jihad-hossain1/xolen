@@ -88,7 +88,7 @@ export const SshCloudSyncModal: React.FC<SshCloudSyncModalProps> = ({
     const date = new Date().toISOString().slice(0, 10);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `linux-xplorar-ssh-config-${date}.json`;
+    a.download = `xolen-ssh-config-${date}.json`;
     a.click();
     URL.revokeObjectURL(url);
     pushToast(

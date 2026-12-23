@@ -24,7 +24,7 @@ try {
         }
     }
 
-    Write-Host "==> Launching Linux Xplorar in Tauri dev mode"
+    Write-Host "==> Launching XOLEN in Tauri dev mode"
     & npx tauri dev @TauriArgs
     if ($LASTEXITCODE -ne 0) {
         throw "tauri dev exited with code $LASTEXITCODE"

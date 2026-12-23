@@ -38,7 +38,7 @@ import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { joinPath, parentPath, pathBaseName } from "../../lib/format";
 import { getInstallerLabel, isAndroidApk, isInstallerFile } from "../../lib/installers";
 import { resolveEffectiveHostConfig } from "../../lib/sshWorkspace";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import { useViewerStore } from "../../store/useViewerStore";
 import type { DesktopAppMatch, PaneId, SshHost, SshWorkspaceData, VfsEntry } from "../../types/vfs";
 
@@ -78,34 +78,34 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onNewTextFile,
   onCreateZip,
 }) => {
-  const pane = useXplorarStore((s) => s.panes[paneId]);
-  const config = useXplorarStore((s) => s.config);
-  const platform = useXplorarStore((s) => s.platform);
+  const pane = useXolenStore((s) => s.panes[paneId]);
+  const config = useXolenStore((s) => s.config);
+  const platform = useXolenStore((s) => s.platform);
   const dualPane = config.dual_pane ?? true;
-  const clipboard = useXplorarStore((s) => s.clipboard);
+  const clipboard = useXolenStore((s) => s.clipboard);
 
-  const navigateRoot = useXplorarStore((s) => s.navigateRoot);
-  const openItem = useXplorarStore((s) => s.openItem);
-  const transferToOtherPane = useXplorarStore((s) => s.transferToOtherPane);
-  const duplicatePaths = useXplorarStore((s) => s.duplicatePaths);
-  const copyToClipboard = useXplorarStore((s) => s.copyToClipboard);
-  const copyPathsText = useXplorarStore((s) => s.copyPathsText);
-  const pasteFromClipboard = useXplorarStore((s) => s.pasteFromClipboard);
-  const deleteSelected = useXplorarStore((s) => s.deleteSelected);
-  const toggleSelect = useXplorarStore((s) => s.toggleSelect);
-  const selectAllInDir = useXplorarStore((s) => s.selectAllInDir);
-  const invertSelectionInDir = useXplorarStore((s) => s.invertSelectionInDir);
-  const clearSelection = useXplorarStore((s) => s.clearSelection);
-  const addFavorite = useXplorarStore((s) => s.addFavorite);
-  const hideFolder = useXplorarStore((s) => s.hideFolder);
-  const unhidePath = useXplorarStore((s) => s.unhidePath);
-  const extractArchiveToOtherPane = useXplorarStore((s) => s.extractArchiveToOtherPane);
-  const extractArchiveToDir = useXplorarStore((s) => s.extractArchiveToDir);
-  const openArchiveExtractPicker = useXplorarStore((s) => s.openArchiveExtractPicker);
-  const openArchiveViewer = useXplorarStore((s) => s.openArchiveViewer);
-  const openChangeArchivePassword = useXplorarStore((s) => s.openChangeArchivePassword);
-  const loadDirectory = useXplorarStore((s) => s.loadDirectory);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const navigateRoot = useXolenStore((s) => s.navigateRoot);
+  const openItem = useXolenStore((s) => s.openItem);
+  const transferToOtherPane = useXolenStore((s) => s.transferToOtherPane);
+  const duplicatePaths = useXolenStore((s) => s.duplicatePaths);
+  const copyToClipboard = useXolenStore((s) => s.copyToClipboard);
+  const copyPathsText = useXolenStore((s) => s.copyPathsText);
+  const pasteFromClipboard = useXolenStore((s) => s.pasteFromClipboard);
+  const deleteSelected = useXolenStore((s) => s.deleteSelected);
+  const toggleSelect = useXolenStore((s) => s.toggleSelect);
+  const selectAllInDir = useXolenStore((s) => s.selectAllInDir);
+  const invertSelectionInDir = useXolenStore((s) => s.invertSelectionInDir);
+  const clearSelection = useXolenStore((s) => s.clearSelection);
+  const addFavorite = useXolenStore((s) => s.addFavorite);
+  const hideFolder = useXolenStore((s) => s.hideFolder);
+  const unhidePath = useXolenStore((s) => s.unhidePath);
+  const extractArchiveToOtherPane = useXolenStore((s) => s.extractArchiveToOtherPane);
+  const extractArchiveToDir = useXolenStore((s) => s.extractArchiveToDir);
+  const openArchiveExtractPicker = useXolenStore((s) => s.openArchiveExtractPicker);
+  const openArchiveViewer = useXolenStore((s) => s.openArchiveViewer);
+  const openChangeArchivePassword = useXolenStore((s) => s.openChangeArchivePassword);
+  const loadDirectory = useXolenStore((s) => s.loadDirectory);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const openViewer = useViewerStore((s) => s.openViewer);
   const playAudioTrack = useViewerStore((s) => s.playAudioTrack);
@@ -282,7 +282,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       if (!pane.childrenMap[entry.path]) {
         await loadDirectory(paneId, entry.path);
       }
-      const list = useXplorarStore.getState().panes[paneId].childrenMap[entry.path] ?? [];
+      const list = useXolenStore.getState().panes[paneId].childrenMap[entry.path] ?? [];
       const firstAudio = list.find((c) => AUDIO_EXTS.has((c.extension ?? "").toLowerCase()));
       if (firstAudio) {
         playAudioTrack(firstAudio, list);

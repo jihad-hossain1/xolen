@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Archive, Eye, EyeOff, Lock, X } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type {
   ArchiveCompressionLevel,
   ArchiveCreateOptions,
@@ -18,8 +18,8 @@ export const ArchiveCompressDialog: React.FC<ArchiveCompressDialogProps> = ({
   onConfirm,
   onClose,
 }) => {
-  const config = useXplorarStore((s) => s.config);
-  const archiveQueueRunning = useXplorarStore((s) => s.archiveQueueRunning);
+  const config = useXolenStore((s) => s.config);
+  const archiveQueueRunning = useXolenStore((s) => s.archiveQueueRunning);
   const defaultFormat: ArchiveFormatMode = config.archive_default_format ?? "zip";
   const defaultLevel: ArchiveCompressionLevel = config.archive_compression_level ?? "normal";
   const defaultEncrypted = (config.archive_default_encryption ?? "none") === "aes256";

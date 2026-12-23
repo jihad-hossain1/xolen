@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -128,7 +128,7 @@ fn transform_name(
 pub fn preview_batch_rename(
     paths: &[String],
     rule: &BatchRenameRule,
-) -> XplorarResult<Vec<BatchRenamePreviewItem>> {
+) -> XolenResult<Vec<BatchRenamePreviewItem>> {
     let compiled_regex = if rule.use_regex && !rule.find.is_empty() {
         let pat = if rule.case_sensitive {
             rule.find.clone()
@@ -182,10 +182,10 @@ pub fn preview_batch_rename(
 pub fn apply_batch_rename(
     paths: &[String],
     rule: &BatchRenameRule,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     let preview = preview_batch_rename(paths, rule)?;
     if let Some(bad) = preview.iter().find(|item| item.conflict.is_some()) {
-        return Err(XplorarError::InvalidArgument(format!(
+        return Err(XolenError::InvalidArgument(format!(
             "Cannot rename '{}': {}",
             bad.old_name,
             bad.conflict.as_deref().unwrap_or("conflict")
@@ -202,7 +202,7 @@ pub fn apply_batch_rename(
     for item in &to_rename {
         let src = PathBuf::from(&item.source_path);
         let parent = src.parent().unwrap_or_else(|| Path::new("/"));
-        let tmp = parent.join(format!(".xplorar_rename_{}", uuid::Uuid::new_v4()));
+        let tmp = parent.join(format!(".xolen_rename_{}", uuid::Uuid::new_v4()));
         fs::rename(&src, &tmp)?;
         temp_pairs.push((tmp, PathBuf::from(&item.target_path)));
     }

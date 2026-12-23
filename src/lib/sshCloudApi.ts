@@ -25,12 +25,16 @@ export class CloudUnauthorizedError extends Error {
   }
 }
 
-const TOKEN_STORAGE_KEY = "xplorar.ssh.cloud.token.v1";
-const AUTO_SYNC_STORAGE_KEY = "xplorar.ssh.cloud.autoSync.v1";
+const TOKEN_STORAGE_KEY = "xolen.ssh.cloud.token.v1";
+const LEGACY_TOKEN_STORAGE_KEY = "xplorar.ssh.cloud.token.v1";
+const AUTO_SYNC_STORAGE_KEY = "xolen.ssh.cloud.autoSync.v1";
+const LEGACY_AUTO_SYNC_STORAGE_KEY = "xplorar.ssh.cloud.autoSync.v1";
 
 export function getStoredCloudToken(): string | null {
   try {
-    const t = window.localStorage.getItem(TOKEN_STORAGE_KEY);
+    const t =
+      window.localStorage.getItem(TOKEN_STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_TOKEN_STORAGE_KEY);
     return t && t.trim() ? t.trim() : null;
   } catch {
     return null;
@@ -40,6 +44,7 @@ export function getStoredCloudToken(): string | null {
 export function setStoredCloudToken(token: string): void {
   try {
     window.localStorage.setItem(TOKEN_STORAGE_KEY, token.trim());
+    window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -48,6 +53,7 @@ export function setStoredCloudToken(token: string): void {
 export function clearStoredCloudToken(): void {
   try {
     window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_TOKEN_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }
@@ -55,7 +61,10 @@ export function clearStoredCloudToken(): void {
 
 export function getStoredAutoSync(): boolean {
   try {
-    return window.localStorage.getItem(AUTO_SYNC_STORAGE_KEY) === "true";
+    const raw =
+      window.localStorage.getItem(AUTO_SYNC_STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_AUTO_SYNC_STORAGE_KEY);
+    return raw === "true";
   } catch {
     return false;
   }
@@ -64,6 +73,7 @@ export function getStoredAutoSync(): boolean {
 export function setStoredAutoSync(enabled: boolean): void {
   try {
     window.localStorage.setItem(AUTO_SYNC_STORAGE_KEY, enabled ? "true" : "false");
+    window.localStorage.removeItem(LEGACY_AUTO_SYNC_STORAGE_KEY);
   } catch {
     // Ignore storage errors
   }

@@ -112,7 +112,7 @@ export interface ArchiveViewerTab {
   archivePath: string;
 }
 
-interface XplorarStore {
+interface XolenStore {
   initialized: boolean;
   platform: PlatformCapabilities;
   homeDir: string;
@@ -372,7 +372,7 @@ const DEFAULT_PLATFORM: PlatformCapabilities = {
   supports_dev_cleanup: true,
 };
 
-export const useXplorarStore = create<XplorarStore>((set, get) => ({
+export const useXolenStore = create<XolenStore>((set, get) => ({
   initialized: false,
   platform: DEFAULT_PLATFORM,
   homeDir: "/",
@@ -1040,12 +1040,12 @@ export const useXplorarStore = create<XplorarStore>((set, get) => ({
     }
     if (!entry.uri.startsWith("archive://") && isInstallerFile(entry.path, platformName)) {
       if (platformName === "android") {
-        if (window.XplorarAndroid?.installApk) {
-          const err = window.XplorarAndroid.installApk(entry.path);
+        if (window.XolenAndroid?.installApk) {
+          const err = window.XolenAndroid.installApk(entry.path);
           if (err === "permission_required") {
             get().pushToast(
               "info",
-              "Allow 'Install unknown apps' for Linux Xplorar, then tap the APK again.",
+              "Allow 'Install unknown apps' for XOLEN, then tap the APK again.",
             );
           } else if (err) {
             get().pushToast("error", `Could not launch APK installer: ${err}`);

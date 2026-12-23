@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import { AboutTab } from "./AboutTab";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { normalizeThemeId, resolveTheme, THEME_OPTIONS } from "../../lib/themes";
@@ -81,18 +81,18 @@ const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
 ];
 
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
-  const config = useXplorarStore((s) => s.config);
-  const setTheme = useXplorarStore((s) => s.setTheme);
-  const setDualPane = useXplorarStore((s) => s.setDualPane);
-  const setViewModeStyle = useXplorarStore((s) => s.setViewModeStyle);
-  const setGroupBy = useXplorarStore((s) => s.setGroupBy);
-  const setCheckboxMode = useXplorarStore((s) => s.setCheckboxMode);
-  const toggleCompactView = useXplorarStore((s) => s.toggleCompactView);
-  const toggleShowExtensions = useXplorarStore((s) => s.toggleShowExtensions);
-  const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
-  const updateArchiveConfig = useXplorarStore((s) => s.updateArchiveConfig);
-  const removeFavorite = useXplorarStore((s) => s.removeFavorite);
-  const unhideAllFolders = useXplorarStore((s) => s.unhideAllFolders);
+  const config = useXolenStore((s) => s.config);
+  const setTheme = useXolenStore((s) => s.setTheme);
+  const setDualPane = useXolenStore((s) => s.setDualPane);
+  const setViewModeStyle = useXolenStore((s) => s.setViewModeStyle);
+  const setGroupBy = useXolenStore((s) => s.setGroupBy);
+  const setCheckboxMode = useXolenStore((s) => s.setCheckboxMode);
+  const toggleCompactView = useXolenStore((s) => s.toggleCompactView);
+  const toggleShowExtensions = useXolenStore((s) => s.toggleShowExtensions);
+  const toggleShowHidden = useXolenStore((s) => s.toggleShowHidden);
+  const updateArchiveConfig = useXolenStore((s) => s.updateArchiveConfig);
+  const removeFavorite = useXolenStore((s) => s.removeFavorite);
+  const unhideAllFolders = useXolenStore((s) => s.unhideAllFolders);
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
   const [archiveTools, setArchiveTools] = useState<ArchiveToolStatus | null>(null);
@@ -120,7 +120,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
       ? config.toolbar_buttons.filter((b) => b !== id)
       : [...config.toolbar_buttons, id];
     const nextCfg = { ...config, toolbar_buttons: nextBtns };
-    useXplorarStore.setState({ config: nextCfg });
+    useXolenStore.setState({ config: nextCfg });
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   };
 

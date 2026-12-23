@@ -27,7 +27,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run Rust core tests
-        run: cargo test -p xplorar-core
+        run: cargo test -p xolen-core
 
       - uses: actions/setup-node@v7
         with:
@@ -164,7 +164,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ needs.determine-version.outputs.tag }}
-          name: "Linux Xplorar ${{ needs.determine-version.outputs.tag }}"
+          name: "XOLEN ${{ needs.determine-version.outputs.tag }}"
           body: "Manual Linux release (AppImage, DEB, RPM) built after all tests passed."
           target_commitish: ${{ github.sha }}
           files: |

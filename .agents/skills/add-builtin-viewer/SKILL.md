@@ -3,7 +3,7 @@ name: add-builtin-viewer
 description: >-
   Use this skill when adding, modifying, or removing a built-in file viewer or
   media player (Markdown, Text, Hex, Image, PDF, SQLite, Video, Audio) inside
-  Linux Xplorar's ViewerModal.
+  XOLEN's ViewerModal.
 ---
 
 # Add or Modify a Built-in File Viewer

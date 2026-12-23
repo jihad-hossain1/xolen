@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { FolderOpen, Package, Play, Trash2, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { parentPath } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { LinuxAppInfo } from "../../types/vfs";
 
 interface AppManagerViewProps {
@@ -10,9 +10,9 @@ interface AppManagerViewProps {
 }
 
 export const AppManagerView: React.FC<AppManagerViewProps> = ({ onClose }) => {
-  const activePane = useXplorarStore((s) => s.activePane);
-  const navigateRoot = useXplorarStore((s) => s.navigateRoot);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const activePane = useXolenStore((s) => s.activePane);
+  const navigateRoot = useXolenStore((s) => s.navigateRoot);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const [apps, setApps] = useState<LinuxAppInfo[]>([]);
   const [includeSystem, setIncludeSystem] = useState(true);

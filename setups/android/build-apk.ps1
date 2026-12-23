@@ -61,7 +61,7 @@ try {
         $RawApk = Get-ChildItem -Path (Join-Path $RootDir "src-tauri\gen\android\app\build\outputs\apk") -Recurse -Filter "*.apk" |
                   Sort-Object FullName | Select-Object -First 1
         if (-not $RawApk) { throw "No debug APK found." }
-        $OutApk = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-android-arm64-debug.apk"
+        $OutApk = Join-Path $ResolvedOutDir "xolen-v$Version-android-arm64-debug.apk"
         Copy-Item -Force -Path $RawApk.FullName -Destination $OutApk
         Write-Host "==> Created debug APK: $OutApk"
         return
@@ -74,13 +74,13 @@ try {
               Sort-Object FullName | Select-Object -First 1
     if (-not $RawApk) { throw "No release APK found." }
 
-    $AlignedApk = Join-Path $env:TEMP "linux-xplorar-aligned-$([guid]::NewGuid()).apk"
+    $AlignedApk = Join-Path $env:TEMP "xolen-aligned-$([guid]::NewGuid()).apk"
     $TempKeystore = $null
     try {
         Invoke-Checked $ZipAlign @("-f", "-p", "4", $RawApk.FullName, $AlignedApk)
 
         if (-not [string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_PATH) -and (Test-Path $env:ANDROID_KEYSTORE_PATH)) {
-            $OutApk = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-android-arm64.apk"
+            $OutApk = Join-Path $ResolvedOutDir "xolen-v$Version-android-arm64.apk"
             Invoke-Checked $ApkSigner @(
                 "sign", "--v1-signing-enabled", "true", "--v2-signing-enabled", "true",
                 "--ks", $env:ANDROID_KEYSTORE_PATH,
@@ -92,7 +92,7 @@ try {
         } elseif (-not [string]::IsNullOrWhiteSpace($env:ANDROID_KEYSTORE_BASE64)) {
             $TempKeystore = Join-Path $env:TEMP "release-$([guid]::NewGuid()).keystore"
             [System.IO.File]::WriteAllBytes($TempKeystore, [System.Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
-            $OutApk = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-android-arm64.apk"
+            $OutApk = Join-Path $ResolvedOutDir "xolen-v$Version-android-arm64.apk"
             Invoke-Checked $ApkSigner @(
                 "sign", "--v1-signing-enabled", "true", "--v2-signing-enabled", "true",
                 "--ks", $TempKeystore,
@@ -118,7 +118,7 @@ try {
                     "-dname", "CN=Android Debug,O=Android,C=US"
                 )
             }
-            $OutApk = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-android-arm64-devsigned.apk"
+            $OutApk = Join-Path $ResolvedOutDir "xolen-v$Version-android-arm64-devsigned.apk"
             Invoke-Checked $ApkSigner @(
                 "sign", "--v1-signing-enabled", "true", "--v2-signing-enabled", "true",
                 "--ks", $DebugKs,

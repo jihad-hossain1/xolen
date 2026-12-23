@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use suppaftp::FtpStream;
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -61,7 +61,7 @@ pub fn load_remote_profiles() -> Vec<RemoteProfile> {
     Vec::new()
 }
 
-pub fn save_remote_profiles(profiles: &[RemoteProfile]) -> XplorarResult<()> {
+pub fn save_remote_profiles(profiles: &[RemoteProfile]) -> XolenResult<()> {
     let p = profiles_file();
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent)?;
@@ -131,7 +131,7 @@ pub fn list_rclone_remotes() -> Vec<String> {
 pub async fn remote_list_dir(
     profile: &RemoteProfile,
     sub_path: &str,
-) -> XplorarResult<Vec<RemoteEntry>> {
+) -> XolenResult<Vec<RemoteEntry>> {
     match profile.protocol {
         RemoteProtocol::Webdav => webdav_list(profile, sub_path).await,
         RemoteProtocol::Ftp => {
@@ -139,28 +139,28 @@ pub async fn remote_list_dir(
             let sp = sub_path.to_string();
             tokio::task::spawn_blocking(move || ftp_list(&p, &sp))
                 .await
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?
         }
         RemoteProtocol::Sftp => {
             let p = profile.clone();
             let sp = sub_path.to_string();
             tokio::task::spawn_blocking(move || sftp_list(&p, &sp))
                 .await
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?
         }
         RemoteProtocol::Smb => {
             let p = profile.clone();
             let sp = sub_path.to_string();
             tokio::task::spawn_blocking(move || smb_list(&p, &sp))
                 .await
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?
         }
         RemoteProtocol::CloudRclone => {
             let p = profile.clone();
             let sp = sub_path.to_string();
             tokio::task::spawn_blocking(move || rclone_list(&p, &sp))
                 .await
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?
         }
     }
 }
@@ -169,7 +169,7 @@ pub async fn remote_download(
     profile: &RemoteProfile,
     remote_path: &str,
     local_dest_dir: &Path,
-) -> XplorarResult<String> {
+) -> XolenResult<String> {
     fs::create_dir_all(local_dest_dir)?;
     let filename = remote_path
         .trim_end_matches('/')
@@ -189,12 +189,12 @@ pub async fn remote_download(
             let bytes = req
                 .send()
                 .await
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?
                 .error_for_status()
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?
                 .bytes()
                 .await
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
             fs::write(&out_file, &bytes)?;
             Ok(out_file.to_string_lossy().to_string())
         }
@@ -206,7 +206,7 @@ pub async fn remote_download(
                 let mut ftp = ftp_connect(&p)?;
                 let mut cursor = ftp
                     .retr_as_buffer(&rpath)
-                    .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                    .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
                 let mut buf = Vec::new();
                 cursor.read_to_end(&mut buf)?;
                 fs::write(&dst, buf)?;
@@ -214,7 +214,7 @@ pub async fn remote_download(
                 Ok(dst.to_string_lossy().to_string())
             })
             .await
-            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?
         }
         RemoteProtocol::Sftp => {
             let target = match &profile.username {
@@ -229,9 +229,9 @@ pub async fn remote_download(
                 .arg(&target)
                 .arg(&out_file)
                 .output()
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
             if !out.status.success() {
-                return Err(XplorarError::CommandFailed(
+                return Err(XolenError::CommandFailed(
                     String::from_utf8_lossy(&out.stderr).trim().to_string(),
                 ));
             }
@@ -243,15 +243,15 @@ pub async fn remote_download(
                 .args(["copyto", &remote_spec])
                 .arg(&out_file)
                 .output()
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
             if !out.status.success() {
-                return Err(XplorarError::CommandFailed(
+                return Err(XolenError::CommandFailed(
                     String::from_utf8_lossy(&out.stderr).trim().to_string(),
                 ));
             }
             Ok(out_file.to_string_lossy().to_string())
         }
-        RemoteProtocol::Smb => Err(XplorarError::InvalidArgument(
+        RemoteProtocol::Smb => Err(XolenError::InvalidArgument(
             "Use smbclient or mount share in Files for SMB transfers".to_string(),
         )),
     }
@@ -267,7 +267,7 @@ fn build_webdav_url(profile: &RemoteProfile, sub_path: &str) -> String {
     }
 }
 
-async fn webdav_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<RemoteEntry>> {
+async fn webdav_list(profile: &RemoteProfile, sub_path: &str) -> XolenResult<Vec<RemoteEntry>> {
     let url = build_webdav_url(profile, sub_path);
     let client = reqwest::Client::new();
     let method = reqwest::Method::from_bytes(b"PROPFIND").unwrap();
@@ -278,12 +278,12 @@ async fn webdav_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<V
     let text = req
         .send()
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("WebDAV request failed: {e}")))?
+        .map_err(|e| XolenError::CommandFailed(format!("WebDAV request failed: {e}")))?
         .error_for_status()
-        .map_err(|e| XplorarError::CommandFailed(format!("WebDAV error: {e}")))?
+        .map_err(|e| XolenError::CommandFailed(format!("WebDAV error: {e}")))?
         .text()
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
 
     let re = regex::Regex::new(r"(?is)<(?:[a-z0-9]+:)?href>([^<]+)</(?:[a-z0-9]+:)?href>")?;
     let mut entries = Vec::new();
@@ -327,27 +327,27 @@ fn normalize_ftp_host_port(raw_host: &str, explicit_port: Option<u16>) -> (Strin
     (authority.to_string(), explicit_port.unwrap_or(21))
 }
 
-fn ftp_connect(profile: &RemoteProfile) -> XplorarResult<FtpStream> {
+fn ftp_connect(profile: &RemoteProfile) -> XolenResult<FtpStream> {
     use std::net::{TcpStream, ToSocketAddrs};
 
     let (host, port) = normalize_ftp_host_port(&profile.host, profile.port);
     let addr_str = format!("{host}:{port}");
     let addrs: Vec<_> = addr_str
         .to_socket_addrs()
-        .map_err(|e| XplorarError::CommandFailed(format!("DNS/address lookup failed for '{addr_str}': {e}")))?
+        .map_err(|e| XolenError::CommandFailed(format!("DNS/address lookup failed for '{addr_str}': {e}")))?
         .collect();
     let sock_addr = addrs
         .first()
         .copied()
-        .ok_or_else(|| XplorarError::CommandFailed(format!("No address resolved for '{addr_str}'")))?;
+        .ok_or_else(|| XolenError::CommandFailed(format!("No address resolved for '{addr_str}'")))?;
 
     let stream = TcpStream::connect_timeout(&sock_addr, Duration::from_secs(6))
-        .map_err(|e| XplorarError::CommandFailed(format!("FTP connect to {addr_str} failed: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("FTP connect to {addr_str} failed: {e}")))?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(15)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(15)));
 
     let mut ftp = FtpStream::connect_with_stream(stream)
-        .map_err(|e| XplorarError::CommandFailed(format!("FTP handshake with {addr_str} failed: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("FTP handshake with {addr_str} failed: {e}")))?;
 
     let user = profile
         .username
@@ -360,11 +360,11 @@ fn ftp_connect(profile: &RemoteProfile) -> XplorarResult<FtpStream> {
         .filter(|s| !s.is_empty())
         .unwrap_or("anonymous@");
     ftp.login(user, pass)
-        .map_err(|e| XplorarError::PermissionDenied(format!("FTP login failed for user '{user}': {e}")))?;
+        .map_err(|e| XolenError::PermissionDenied(format!("FTP login failed for user '{user}': {e}")))?;
     Ok(ftp)
 }
 
-pub async fn remote_test_connection(profile: &RemoteProfile) -> XplorarResult<String> {
+pub async fn remote_test_connection(profile: &RemoteProfile) -> XolenResult<String> {
     match profile.protocol {
         RemoteProtocol::Ftp => {
             let p = profile.clone();
@@ -376,7 +376,7 @@ pub async fn remote_test_connection(profile: &RemoteProfile) -> XplorarResult<St
                 Ok(format!("Connected to FTP {host}:{port} (pwd: {pwd})"))
             })
             .await
-            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?
         }
         _ => {
             let items = remote_list_dir(profile, &profile.base_path).await?;
@@ -385,7 +385,7 @@ pub async fn remote_test_connection(profile: &RemoteProfile) -> XplorarResult<St
     }
 }
 
-fn ftp_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<RemoteEntry>> {
+fn ftp_list(profile: &RemoteProfile, sub_path: &str) -> XolenResult<Vec<RemoteEntry>> {
     let mut ftp = ftp_connect(profile)?;
     let target = if sub_path.trim().is_empty() {
         if profile.base_path.trim().is_empty() {
@@ -406,7 +406,7 @@ fn ftp_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<Remote
     let lines = ftp
         .list(None)
         .or_else(|_| ftp.list(Some(target)))
-        .map_err(|e| XplorarError::CommandFailed(format!("FTP list failed: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("FTP list failed: {e}")))?;
     let _ = ftp.quit();
 
     let entries = lines
@@ -443,7 +443,7 @@ fn ftp_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<Remote
     Ok(entries)
 }
 
-fn sftp_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<RemoteEntry>> {
+fn sftp_list(profile: &RemoteProfile, sub_path: &str) -> XolenResult<Vec<RemoteEntry>> {
     let dir = if sub_path.is_empty() {
         &profile.base_path
     } else {
@@ -462,10 +462,10 @@ fn sftp_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<Remot
         .arg(&target)
         .arg(format!("ls -la -- '{}'", dir.replace('\'', "'\\''")))
         .output()
-        .map_err(|e| XplorarError::CommandFailed(format!("ssh failed: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("ssh failed: {e}")))?;
 
     if !out.status.success() {
-        return Err(XplorarError::CommandFailed(
+        return Err(XolenError::CommandFailed(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
         ));
     }
@@ -496,7 +496,7 @@ fn sftp_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<Remot
     Ok(entries)
 }
 
-fn smb_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<RemoteEntry>> {
+fn smb_list(profile: &RemoteProfile, sub_path: &str) -> XolenResult<Vec<RemoteEntry>> {
     let share = format!("//{}/{}", profile.host.trim_matches('/'), profile.base_path.trim_matches('/'));
     let mut cmd = Command::new("smbclient");
     cmd.arg(&share);
@@ -517,10 +517,10 @@ fn smb_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<Remote
     let out = cmd
         .args(["-c", &ls_cmd])
         .output()
-        .map_err(|e| XplorarError::CommandFailed(format!("smbclient unavailable: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("smbclient unavailable: {e}")))?;
 
     if !out.status.success() {
-        return Err(XplorarError::CommandFailed(
+        return Err(XolenError::CommandFailed(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
         ));
     }
@@ -553,17 +553,17 @@ fn smb_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<Remote
     Ok(entries)
 }
 
-fn rclone_list(profile: &RemoteProfile, sub_path: &str) -> XplorarResult<Vec<RemoteEntry>> {
+fn rclone_list(profile: &RemoteProfile, sub_path: &str) -> XolenResult<Vec<RemoteEntry>> {
     let remote = profile.host.trim_end_matches(':');
     let rel = sub_path.trim_start_matches('/');
     let target = format!("{remote}:{rel}");
     let out = Command::new("rclone")
         .args(["lsjson", &target])
         .output()
-        .map_err(|e| XplorarError::CommandFailed(format!("rclone not installed: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("rclone not installed: {e}")))?;
 
     if !out.status.success() {
-        return Err(XplorarError::CommandFailed(
+        return Err(XolenError::CommandFailed(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
         ));
     }

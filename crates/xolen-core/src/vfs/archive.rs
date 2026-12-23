@@ -14,7 +14,7 @@ use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::{AesMode, CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 use crate::vfs::local::sort_entries;
 use crate::vfs::{EntryKind, ListOptions, VfsCapabilities, VfsEntry, VfsProvider, VfsUri};
 
@@ -119,7 +119,7 @@ pub fn detect_archive_format(path: &Path) -> Option<ArchiveFormat> {
 }
 
 /// Splits `archive:///path/to/file.zip!inner/dir` into (`PathBuf("/path/to/file.zip")`, `"inner/dir"`).
-pub fn parse_archive_uri_path(raw_path: &str) -> XplorarResult<(PathBuf, String)> {
+pub fn parse_archive_uri_path(raw_path: &str) -> XolenResult<(PathBuf, String)> {
     if let Some((archive_part, inner)) = raw_path.split_once('!') {
         let normalized_inner = inner.trim_matches('/').to_string();
         Ok((PathBuf::from(archive_part), normalized_inner))
@@ -135,15 +135,15 @@ struct RawArchiveItem {
     is_dir: bool,
 }
 
-fn read_archive_index(archive_path: &Path) -> XplorarResult<Vec<RawArchiveItem>> {
+fn read_archive_index(archive_path: &Path) -> XolenResult<Vec<RawArchiveItem>> {
     let fmt = detect_archive_format(archive_path)
-        .ok_or_else(|| XplorarError::InvalidArgument(format!("Unsupported archive: {}", archive_path.display())))?;
+        .ok_or_else(|| XolenError::InvalidArgument(format!("Unsupported archive: {}", archive_path.display())))?;
 
     match fmt {
         ArchiveFormat::Zip => {
             let file = File::open(archive_path)?;
             let mut archive = ZipArchive::new(file)
-                .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Invalid ZIP: {e}")))?;
             let mut items = Vec::with_capacity(archive.len());
             for i in 0..archive.len() {
                 if let Ok(entry) = archive.by_index_raw(i) {
@@ -175,7 +175,7 @@ fn read_archive_index(archive_path: &Path) -> XplorarResult<Vec<RawArchiveItem>>
             let file = File::open(archive_path)?;
             let len = file.metadata()?.len();
             let reader = sevenz_rust::SevenZReader::new(file, len, sevenz_rust::Password::empty())
-                .map_err(|e| XplorarError::CommandFailed(format!("Invalid 7z: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Invalid 7z: {e}")))?;
             let items = reader
                 .archive()
                 .files
@@ -199,7 +199,7 @@ fn read_archive_index(archive_path: &Path) -> XplorarResult<Vec<RawArchiveItem>>
             #[cfg(target_os = "android")]
             {
                 let _ = archive_path;
-                Err(XplorarError::InvalidArgument(
+                Err(XolenError::InvalidArgument(
                     "RAR browsing requires unrar/7z CLI (unavailable on Android)".to_string(),
                 ))
             }
@@ -224,7 +224,7 @@ fn read_archive_index(archive_path: &Path) -> XplorarResult<Vec<RawArchiveItem>>
                         return Ok(items);
                     }
                 }
-                Err(XplorarError::CommandFailed(
+                Err(XolenError::CommandFailed(
                     "Cannot list RAR archive. Install 'unrar' to browse RAR files.".to_string(),
                 ))
             }
@@ -232,7 +232,7 @@ fn read_archive_index(archive_path: &Path) -> XplorarResult<Vec<RawArchiveItem>>
     }
 }
 
-fn collect_tar_items<R: Read>(archive: &mut tar::Archive<R>) -> XplorarResult<Vec<RawArchiveItem>> {
+fn collect_tar_items<R: Read>(archive: &mut tar::Archive<R>) -> XolenResult<Vec<RawArchiveItem>> {
     let mut items = Vec::new();
     for entry_res in archive.entries()? {
         let Ok(entry) = entry_res else { continue };
@@ -337,18 +337,18 @@ fn build_dir_entries(
     result
 }
 
-pub fn read_archive_entry_bytes(archive_path: &Path, inner_path: &str) -> XplorarResult<Vec<u8>> {
+pub fn read_archive_entry_bytes(archive_path: &Path, inner_path: &str) -> XolenResult<Vec<u8>> {
     let fmt = detect_archive_format(archive_path)
-        .ok_or_else(|| XplorarError::InvalidArgument("Unsupported archive format".to_string()))?;
+        .ok_or_else(|| XolenError::InvalidArgument("Unsupported archive format".to_string()))?;
 
     match fmt {
         ArchiveFormat::Zip => {
             let file = File::open(archive_path)?;
             let mut archive = ZipArchive::new(file)
-                .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Invalid ZIP: {e}")))?;
             let mut entry = archive
                 .by_name(inner_path)
-                .map_err(|_| XplorarError::NotFound(inner_path.to_string()))?;
+                .map_err(|_| XolenError::NotFound(inner_path.to_string()))?;
             let mut buf = Vec::with_capacity(entry.size() as usize);
             entry.read_to_end(&mut buf)?;
             Ok(buf)
@@ -379,16 +379,16 @@ pub fn read_archive_entry_bytes(archive_path: &Path, inner_path: &str) -> Xplora
                     Ok(true)
                 },
             )
-            .map_err(|e| XplorarError::CommandFailed(format!("7z read failed: {e}")))?;
-            found.ok_or_else(|| XplorarError::NotFound(inner_path.to_string()))
+            .map_err(|e| XolenError::CommandFailed(format!("7z read failed: {e}")))?;
+            found.ok_or_else(|| XolenError::NotFound(inner_path.to_string()))
         }
-        ArchiveFormat::Rar => Err(XplorarError::InvalidArgument(
+        ArchiveFormat::Rar => Err(XolenError::InvalidArgument(
             "Direct preview inside RAR is not supported. Extract the archive first.".to_string(),
         )),
     }
 }
 
-fn read_tar_entry<R: Read>(archive: &mut tar::Archive<R>, target: &str) -> XplorarResult<Vec<u8>> {
+fn read_tar_entry<R: Read>(archive: &mut tar::Archive<R>, target: &str) -> XolenResult<Vec<u8>> {
     for entry_res in archive.entries()? {
         let mut entry = entry_res?;
         let path = entry.path()?.to_string_lossy().trim_matches('/').to_string();
@@ -398,10 +398,10 @@ fn read_tar_entry<R: Read>(archive: &mut tar::Archive<R>, target: &str) -> Xplor
             return Ok(buf);
         }
     }
-    Err(XplorarError::NotFound(target.to_string()))
+    Err(XolenError::NotFound(target.to_string()))
 }
 
-pub fn create_zip_archive(sources: &[String], output_zip: &Path) -> XplorarResult<usize> {
+pub fn create_zip_archive(sources: &[String], output_zip: &Path) -> XolenResult<usize> {
     create_zip_archive_with_options(
         sources,
         output_zip,
@@ -417,7 +417,7 @@ pub fn create_archive(
     sources: &[String],
     output_path: &Path,
     opts: &ArchiveCreateOptions,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     if opts.format.eq_ignore_ascii_case("rar") {
         create_rar_archive(sources, output_path, opts)
     } else {
@@ -429,7 +429,7 @@ pub fn create_zip_archive_with_options(
     sources: &[String],
     output_zip: &Path,
     opts: &ArchiveCreateOptions,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     if let Some(parent) = output_zip.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -470,11 +470,11 @@ pub fn create_zip_archive_with_options(
                 if dent.file_type().is_dir() {
                     writer
                         .add_directory(format!("{rel}/"), options)
-                        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
                 } else if dent.file_type().is_file() {
                     writer
                         .start_file(&rel, options)
-                        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
                     let mut f = File::open(p)?;
                     io::copy(&mut f, &mut writer)?;
                     count += 1;
@@ -487,7 +487,7 @@ pub fn create_zip_archive_with_options(
                 .unwrap_or_else(|| "file".to_string());
             writer
                 .start_file(&name, options)
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
             let mut f = File::open(src)?;
             io::copy(&mut f, &mut writer)?;
             count += 1;
@@ -496,7 +496,7 @@ pub fn create_zip_archive_with_options(
 
     writer
         .finish()
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
     Ok(count)
 }
 
@@ -504,11 +504,11 @@ pub fn create_rar_archive(
     sources: &[String],
     output_rar: &Path,
     opts: &ArchiveCreateOptions,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     #[cfg(target_os = "android")]
     {
         let _ = (sources, output_rar, opts);
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Creating RAR archives requires the 'rar' CLI (not available on Android).".to_string(),
         ))
     }
@@ -533,13 +533,13 @@ pub fn create_rar_archive(
             cmd.arg(s);
         }
         let out = cmd.output().map_err(|e| {
-            XplorarError::CommandFailed(format!(
+            XolenError::CommandFailed(format!(
                 "Failed to launch 'rar' CLI ({e}). Install RAR or switch format to ZIP."
             ))
         })?;
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(XplorarError::CommandFailed(if stderr.is_empty() {
+            return Err(XolenError::CommandFailed(if stderr.is_empty() {
                 "rar command failed".to_string()
             } else {
                 stderr
@@ -553,7 +553,7 @@ pub fn extract_archive(
     archive_path: &Path,
     internal_prefix: Option<&str>,
     dest_dir: &Path,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     extract_archive_with_password(archive_path, internal_prefix, dest_dir, None)
 }
 
@@ -562,10 +562,10 @@ pub fn extract_archive_with_password(
     internal_prefix: Option<&str>,
     dest_dir: &Path,
     password: Option<&str>,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     fs::create_dir_all(dest_dir)?;
     let fmt = detect_archive_format(archive_path)
-        .ok_or_else(|| XplorarError::InvalidArgument("Unsupported archive format".to_string()))?;
+        .ok_or_else(|| XolenError::InvalidArgument("Unsupported archive format".to_string()))?;
 
     let prefix = internal_prefix
         .map(|s| s.trim_matches('/').to_string())
@@ -575,7 +575,7 @@ pub fn extract_archive_with_password(
         ArchiveFormat::Zip => {
             let file = File::open(archive_path)?;
             let mut archive = ZipArchive::new(file)
-                .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Invalid ZIP: {e}")))?;
             let pw = password.filter(|p| !p.is_empty());
             let mut extracted = 0usize;
             for i in 0..archive.len() {
@@ -589,9 +589,9 @@ pub fn extract_archive_with_password(
                                 || lower.contains("decrypt")
                                 || lower.contains("encrypted")
                             {
-                                XplorarError::CommandFailed(format!("PASSWORD_REQUIRED: {msg}"))
+                                XolenError::CommandFailed(format!("PASSWORD_REQUIRED: {msg}"))
                             } else {
-                                XplorarError::CommandFailed(msg)
+                                XolenError::CommandFailed(msg)
                             }
                         })?
                 } else {
@@ -602,11 +602,11 @@ pub fn extract_archive_with_password(
                             || lower.contains("decrypt")
                             || lower.contains("encrypted")
                         {
-                            XplorarError::CommandFailed(format!(
+                            XolenError::CommandFailed(format!(
                                 "PASSWORD_REQUIRED: This archive is password protected ({msg})"
                             ))
                         } else {
-                            XplorarError::CommandFailed(msg)
+                            XolenError::CommandFailed(msg)
                         }
                     })?
                 };
@@ -655,20 +655,20 @@ pub fn extract_archive_with_password(
         }
         ArchiveFormat::SevenZ => {
             if password.filter(|p| !p.is_empty()).is_some() {
-                return Err(XplorarError::CommandFailed(
+                return Err(XolenError::CommandFailed(
                     "Password-protected 7z extraction requires the '7z' CLI or enabling sevenz-rust aes256 feature."
                         .to_string(),
                 ));
             }
             sevenz_rust::decompress_file(archive_path, dest_dir)
-                .map_err(|e| XplorarError::CommandFailed(format!("7z extract failed: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("7z extract failed: {e}")))?;
             Ok(1)
         }
         ArchiveFormat::Rar => {
             #[cfg(target_os = "android")]
             {
                 let _ = password;
-                Err(XplorarError::InvalidArgument(
+                Err(XolenError::InvalidArgument(
                     "RAR extraction requires 'unrar' or '7z' CLI (not available on Android)."
                         .to_string(),
                 ))
@@ -709,11 +709,11 @@ pub fn extract_archive_with_password(
                         || lower.contains("password")
                         || lower.contains("encrypted")
                     {
-                        return Err(XplorarError::CommandFailed(format!(
+                        return Err(XolenError::CommandFailed(format!(
                             "PASSWORD_REQUIRED: {combined}"
                         )));
                     }
-                    return Err(XplorarError::CommandFailed(if combined.is_empty() {
+                    return Err(XolenError::CommandFailed(if combined.is_empty() {
                         "unrar extraction failed".to_string()
                     } else {
                         combined
@@ -732,7 +732,7 @@ pub fn extract_archive_with_password(
                 cmd.arg(archive_path)
                     .arg(format!("-o{}", dest_dir.to_string_lossy()));
                 let res = cmd.output().map_err(|_| {
-                    XplorarError::CommandFailed(
+                    XolenError::CommandFailed(
                         "Cannot extract RAR: neither 'unrar' nor '7z' CLI is installed. Install 'unrar' or 'p7zip-plugins' (Fedora) / 'p7zip-full' (Ubuntu)."
                             .to_string(),
                     )
@@ -750,11 +750,11 @@ pub fn extract_archive_with_password(
                         || lower.contains("wrong")
                         || lower.contains("encrypted")
                     {
-                        return Err(XplorarError::CommandFailed(format!(
+                        return Err(XolenError::CommandFailed(format!(
                             "PASSWORD_REQUIRED: {combined}"
                         )));
                     }
-                    return Err(XplorarError::CommandFailed(combined));
+                    return Err(XolenError::CommandFailed(combined));
                 }
                 Ok(1)
             }
@@ -766,9 +766,9 @@ pub fn change_archive_password(
     archive_path: &Path,
     old_password: Option<&str>,
     new_password: Option<&str>,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     let fmt = detect_archive_format(archive_path)
-        .ok_or_else(|| XplorarError::InvalidArgument("Unsupported archive format".to_string()))?;
+        .ok_or_else(|| XolenError::InvalidArgument("Unsupported archive format".to_string()))?;
 
     let old_pw = old_password.filter(|p| !p.is_empty());
     let new_pw = new_password.filter(|p| !p.is_empty());
@@ -777,10 +777,10 @@ pub fn change_archive_password(
         ArchiveFormat::Zip => {
             let tmp_path =
                 archive_path.with_extension(format!("zip.pw.tmp.{}", uuid::Uuid::new_v4()));
-            let result = (|| -> XplorarResult<usize> {
+            let result = (|| -> XolenResult<usize> {
                 let in_file = File::open(archive_path)?;
                 let mut archive = ZipArchive::new(in_file)
-                    .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+                    .map_err(|e| XolenError::CommandFailed(format!("Invalid ZIP: {e}")))?;
 
                 let out_file = File::create(&tmp_path)?;
                 let mut writer = ZipWriter::new(out_file);
@@ -798,22 +798,22 @@ pub fn change_archive_password(
                             .map_err(|e| {
                                 let msg = e.to_string();
                                 if msg.to_lowercase().contains("password") {
-                                    XplorarError::CommandFailed(format!(
+                                    XolenError::CommandFailed(format!(
                                         "PASSWORD_REQUIRED: {msg}"
                                     ))
                                 } else {
-                                    XplorarError::CommandFailed(msg)
+                                    XolenError::CommandFailed(msg)
                                 }
                             })?
                     } else {
                         archive.by_index(i).map_err(|e| {
                             let msg = e.to_string();
                             if msg.to_lowercase().contains("password") {
-                                XplorarError::CommandFailed(format!(
+                                XolenError::CommandFailed(format!(
                                     "PASSWORD_REQUIRED: {msg}"
                                 ))
                             } else {
-                                XplorarError::CommandFailed(msg)
+                                XolenError::CommandFailed(msg)
                             }
                         })?
                     };
@@ -822,11 +822,11 @@ pub fn change_archive_password(
                     if entry.is_dir() {
                         writer
                             .add_directory(&name, base_opts)
-                            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
                     } else {
                         writer
                             .start_file(&name, base_opts)
-                            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
                         io::copy(&mut entry, &mut writer)?;
                         count += 1;
                     }
@@ -834,7 +834,7 @@ pub fn change_archive_password(
 
                 writer
                     .finish()
-                    .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                    .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
                 Ok(count)
             })();
 
@@ -850,9 +850,9 @@ pub fn change_archive_password(
             }
         }
         ArchiveFormat::Rar => {
-            let tmp_dir = std::env::temp_dir().join(format!("xplorar-rar-pw-{}", uuid::Uuid::new_v4()));
+            let tmp_dir = std::env::temp_dir().join(format!("xolen-rar-pw-{}", uuid::Uuid::new_v4()));
             let tmp_rar = archive_path.with_extension(format!("rar.pw.tmp.{}", uuid::Uuid::new_v4()));
-            let res = (|| -> XplorarResult<usize> {
+            let res = (|| -> XolenResult<usize> {
                 fs::create_dir_all(&tmp_dir)?;
                 extract_archive_with_password(archive_path, None, &tmp_dir, old_pw)?;
                 let mut sources = Vec::new();
@@ -879,13 +879,13 @@ pub fn change_archive_password(
                 }
             }
         }
-        _ => Err(XplorarError::InvalidArgument(
+        _ => Err(XolenError::InvalidArgument(
             "Changing password is supported for ZIP and RAR archives only.".to_string(),
         )),
     }
 }
 
-pub fn delete_from_zip(archive_path: &Path, internal_paths: &[String]) -> XplorarResult<usize> {
+pub fn delete_from_zip(archive_path: &Path, internal_paths: &[String]) -> XolenResult<usize> {
     let remove_set: HashSet<String> = internal_paths
         .iter()
         .map(|s| s.trim_matches('/').to_string())
@@ -897,7 +897,7 @@ pub fn delete_from_zip(archive_path: &Path, internal_paths: &[String]) -> Xplora
     {
         let src_file = File::open(archive_path)?;
         let mut src = ZipArchive::new(src_file)
-            .map_err(|e| XplorarError::CommandFailed(format!("Invalid ZIP: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Invalid ZIP: {e}")))?;
 
         let dst_file = File::create(&tmp_path)?;
         let mut dst = ZipWriter::new(dst_file);
@@ -905,7 +905,7 @@ pub fn delete_from_zip(archive_path: &Path, internal_paths: &[String]) -> Xplora
         for i in 0..src.len() {
             let entry = src
                 .by_index(i)
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
             let clean = entry.name().trim_matches('/').to_string();
             let should_remove = remove_set
                 .iter()
@@ -915,11 +915,11 @@ pub fn delete_from_zip(archive_path: &Path, internal_paths: &[String]) -> Xplora
                 continue;
             }
             dst.raw_copy_file(entry)
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
         }
 
         dst.finish()
-            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
     }
 
     fs::rename(&tmp_path, archive_path)?;
@@ -929,7 +929,7 @@ pub fn delete_from_zip(archive_path: &Path, internal_paths: &[String]) -> Xplora
 pub fn search_inside_archive(
     archive_path: &Path,
     needle_lower: &str,
-) -> XplorarResult<Vec<VfsEntry>> {
+) -> XolenResult<Vec<VfsEntry>> {
     let items = read_archive_index(archive_path)?;
     let archive_str = archive_path.to_string_lossy();
     let mut hits = Vec::new();
@@ -985,7 +985,7 @@ impl VfsProvider for ArchiveVfsProvider {
         }
     }
 
-    async fn list_dir(&self, uri: &VfsUri, opts: &ListOptions) -> XplorarResult<Vec<VfsEntry>> {
+    async fn list_dir(&self, uri: &VfsUri, opts: &ListOptions) -> XolenResult<Vec<VfsEntry>> {
         let (archive_path, inner_prefix) = parse_archive_uri_path(&uri.path)?;
         let opts = opts.clone();
         tokio::task::spawn_blocking(move || {
@@ -993,17 +993,17 @@ impl VfsProvider for ArchiveVfsProvider {
             Ok(build_dir_entries(&archive_path, &inner_prefix, &items, &opts))
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn stat(&self, uri: &VfsUri) -> XplorarResult<VfsEntry> {
+    async fn stat(&self, uri: &VfsUri) -> XolenResult<VfsEntry> {
         let (archive_path, inner_path) = parse_archive_uri_path(&uri.path)?;
         tokio::task::spawn_blocking(move || {
             let items = read_archive_index(&archive_path)?;
             let found = items
                 .into_iter()
                 .find(|i| i.full_path == inner_path)
-                .ok_or_else(|| XplorarError::NotFound(inner_path.clone()))?;
+                .ok_or_else(|| XolenError::NotFound(inner_path.clone()))?;
             let name = found
                 .full_path
                 .rsplit('/')
@@ -1034,10 +1034,10 @@ impl VfsProvider for ArchiveVfsProvider {
             })
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn read_range(&self, uri: &VfsUri, offset: u64, len: usize) -> XplorarResult<Vec<u8>> {
+    async fn read_range(&self, uri: &VfsUri, offset: u64, len: usize) -> XolenResult<Vec<u8>> {
         let (archive_path, inner_path) = parse_archive_uri_path(&uri.path)?;
         tokio::task::spawn_blocking(move || {
             let data = read_archive_entry_bytes(&archive_path, &inner_path)?;
@@ -1046,32 +1046,32 @@ impl VfsProvider for ArchiveVfsProvider {
             Ok(data[start..end].to_vec())
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn create_dir(&self, _uri: &VfsUri) -> XplorarResult<()> {
-        Err(XplorarError::InvalidArgument(
+    async fn create_dir(&self, _uri: &VfsUri) -> XolenResult<()> {
+        Err(XolenError::InvalidArgument(
             "Creating directories directly inside archives is not supported yet".to_string(),
         ))
     }
 
-    async fn create_file(&self, _uri: &VfsUri) -> XplorarResult<()> {
-        Err(XplorarError::InvalidArgument(
+    async fn create_file(&self, _uri: &VfsUri) -> XolenResult<()> {
+        Err(XolenError::InvalidArgument(
             "Creating files directly inside archives is not supported yet".to_string(),
         ))
     }
 
-    async fn rename(&self, _from: &VfsUri, _to: &VfsUri) -> XplorarResult<()> {
-        Err(XplorarError::InvalidArgument(
+    async fn rename(&self, _from: &VfsUri, _to: &VfsUri) -> XolenResult<()> {
+        Err(XolenError::InvalidArgument(
             "Renaming inside archives is not supported yet".to_string(),
         ))
     }
 
-    async fn delete(&self, uri: &VfsUri, _permanent: bool) -> XplorarResult<()> {
+    async fn delete(&self, uri: &VfsUri, _permanent: bool) -> XolenResult<()> {
         let (archive_path, inner_path) = parse_archive_uri_path(&uri.path)?;
         tokio::task::spawn_blocking(move || {
             if detect_archive_format(&archive_path) != Some(ArchiveFormat::Zip) {
-                return Err(XplorarError::InvalidArgument(
+                return Err(XolenError::InvalidArgument(
                     "Deleting entries is only supported for ZIP archives".to_string(),
                 ));
             }
@@ -1079,6 +1079,6 @@ impl VfsProvider for ArchiveVfsProvider {
             Ok(())
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 }

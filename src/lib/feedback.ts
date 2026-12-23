@@ -2,7 +2,7 @@ export type FeedbackType = "bug" | "issue" | "feature" | "other";
 
 export const FEEDBACK_TITLE_MAX = 250;
 export const FEEDBACK_DESC_MAX = 1000;
-export const FEEDBACK_APP_BASE_NAME = "linux_xplorar";
+export const FEEDBACK_APP_BASE_NAME = "xolen";
 
 export function buildFeedbackApplicationName(platform: string): string {
   const normalized = platform

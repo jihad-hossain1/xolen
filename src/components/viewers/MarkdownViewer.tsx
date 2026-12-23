@@ -21,7 +21,7 @@ import {
   resolveRelativePosixPath,
   slugifyHeading,
 } from "../../lib/markdown";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { VfsEntry } from "../../types/vfs";
 
 interface MarkdownViewerProps {
@@ -88,7 +88,7 @@ const CodeBlock: React.FC<{ children?: React.ReactNode }> = ({ children }) => {
 };
 
 export const MarkdownViewer: React.FC<MarkdownViewerProps> = ({ entry, onSelectEntry }) => {
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const [content, setContent] = useState("");
   const [original, setOriginal] = useState("");

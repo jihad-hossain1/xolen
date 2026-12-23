@@ -1,12 +1,12 @@
 ---
 name: verify-and-release
 description: >-
-  Use this skill to verify builds and tests across Linux Xplorar (frontend, Vitest,
+  Use this skill to verify builds and tests across XOLEN (frontend, Vitest,
   Rust core tests, Tauri check), audit for dead code, and prepare or publish a
   versioned Linux release via GitHub Actions.
 ---
 
-# Verify & Release Linux Xplorar
+# Verify & Release XOLEN
 
 ## 1. Run Full Verification
 
@@ -19,8 +19,8 @@ bash .agents/skills/verify-and-release/scripts/verify.sh
 This runs, in order:
 1. `npm run build` (`tsc --noEmit && vite build`)
 2. `npm test` (`vitest run src`)
-3. `cargo test -p xplorar-core`
-4. `cargo check -p linux-xplorar`
+3. `cargo test -p xolen-core`
+4. `cargo check -p xolen`
 5. `VITE_*` environment variable parity audit (`src/` ↔ `.env.example` ↔ `.github/workflows/release-*.yml`)
 
 Fix every error and compiler warning before finishing.
@@ -39,7 +39,7 @@ When adding or removing IPC features:
    - `src-tauri/tauri.conf.json` (`"version"`)
 2. Run `bash .agents/skills/verify-and-release/scripts/verify.sh`.
 3. Commit the changes and let the user push/merge (never push unprompted):
-   - Merging or pushing to `main` triggers `.github/workflows/ci.yml` (`cargo test -p xplorar-core`, `npm run build`, `npm test`).
+   - Merging or pushing to `main` triggers `.github/workflows/ci.yml` (`cargo test -p xolen-core`, `npm run build`, `npm test`).
    - Linux releases are built **manually only** via `.github/workflows/release-linux.yml` (**Actions → Release Linux App (Manual) → Run workflow**):
      - Optionally accepts a `tag` input; if blank, uses `v<package.json version>` if unused or auto-increments the patch version from existing `v*` tags (no extra bot commits on `main`).
      - Runs `verify`, builds `.AppImage`, `.deb`, and `.rpm` bundles via `setups/linux/build.sh` on `ubuntu-22.04`, and publishes/updates the GitHub Release.

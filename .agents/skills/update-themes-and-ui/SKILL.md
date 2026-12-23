@@ -3,7 +3,7 @@ name: update-themes-and-ui
 description: >-
   Use this skill when adding or editing themes, Settings options, Dual-Pane vs
   Single-Pane layout behavior, ContextMenu items/submenus, or toast/error
-  notification UI in Linux Xplorar.
+  notification UI in XOLEN.
 ---
 
 # Update Themes, Layout & UI Controls
@@ -25,7 +25,7 @@ description: >-
 ## 2. Dual-Pane & Single-Pane Layout
 
 - Always read `config.dual_pane ?? true`.
-- Never destroy the hidden pane's state when toggling single-pane mode — keep both `panes.left` and `panes.right` inside `useXplorarStore`.
+- Never destroy the hidden pane's state when toggling single-pane mode — keep both `panes.left` and `panes.right` inside `useXolenStore`.
 - In `CenterToolbar.tsx` and `ContextMenu.tsx`:
   - `dualPane === true`: Copy/Move operate pane-to-pane (`transferToOtherPane`), Swap is visible.
   - `dualPane === false`: Copy/Cut/Paste operate via clipboard, Swap is hidden.

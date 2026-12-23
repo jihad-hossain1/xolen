@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use walkdir::WalkDir;
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 use crate::vfs::{EntryKind, VfsEntry};
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -34,11 +34,11 @@ pub struct SearchHit {
 pub async fn search_files(
     query: SearchQuery,
     cancel: CancellationToken,
-) -> XplorarResult<Vec<SearchHit>> {
+) -> XolenResult<Vec<SearchHit>> {
     tokio::task::spawn_blocking(move || {
         let root = PathBuf::from(&query.root_path);
         if !root.exists() {
-            return Err(XplorarError::NotFound(query.root_path.clone()));
+            return Err(XolenError::NotFound(query.root_path.clone()));
         }
 
         let name_regex = if !query.name_pattern.is_empty() && query.use_regex {
@@ -62,7 +62,7 @@ pub async fn search_files(
                 GlobBuilder::new(&pat)
                     .case_insensitive(!query.case_sensitive)
                     .build()
-                    .map_err(|e| XplorarError::InvalidArgument(e.to_string()))?
+                    .map_err(|e| XolenError::InvalidArgument(e.to_string()))?
                     .compile_matcher(),
             )
         } else {
@@ -99,7 +99,7 @@ pub async fn search_files(
             .flatten()
         {
             if cancel.is_cancelled() {
-                return Err(XplorarError::Cancelled);
+                return Err(XolenError::Cancelled);
             }
             if dent.depth() == 0 {
                 continue;
@@ -217,5 +217,5 @@ pub async fn search_files(
         Ok(hits)
     })
     .await
-    .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+    .map_err(|e| XolenError::CommandFailed(e.to_string()))?
 }

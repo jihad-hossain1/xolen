@@ -99,7 +99,7 @@ jobs:
         run: |
           npm run build
           npm test
-          cargo test -p xplorar-core
+          cargo test -p xolen-core
 
       - name: Build & package Windows x64 offline MSI, NSIS setup.exe, and portable zip
         shell: pwsh
@@ -115,9 +115,9 @@ jobs:
         run: |
           set -euo pipefail
           FILES=(
-            "dist-release/linux-xplorar-v${VERSION}-windows-x64.msi"
-            "dist-release/linux-xplorar-v${VERSION}-windows-x64-setup.exe"
-            "dist-release/linux-xplorar-v${VERSION}-windows-x64-portable.zip"
+            "dist-release/xolen-v${VERSION}-windows-x64.msi"
+            "dist-release/xolen-v${VERSION}-windows-x64-setup.exe"
+            "dist-release/xolen-v${VERSION}-windows-x64-portable.zip"
           )
           for f in "${FILES[@]}"; do
             if [ ! -f "$f" ]; then
@@ -131,7 +131,7 @@ jobs:
           else
             echo "Release $TAG does not exist yet; creating it with Windows artifacts..."
             gh release create "$TAG" "${FILES[@]}" \
-              --title "Linux Xplorar $TAG" \
+              --title "XOLEN $TAG" \
               --notes "Manual Windows x64 release (offline MSI + offline NSIS setup.exe with bundled WebView2 + slim portable ZIP)." \
               --target "${GITHUB_SHA}"
           fi

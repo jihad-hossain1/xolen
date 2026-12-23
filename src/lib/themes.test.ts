@@ -7,6 +7,7 @@ describe("theme utilities", () => {
     expect(normalizeThemeId(null)).toBe("system");
     expect(normalizeThemeId("unknown-theme")).toBe("system");
     expect(normalizeThemeId("dracula")).toBe("dracula");
+    expect(normalizeThemeId("xplore")).toBe("xolen");
   });
 
   it("resolves system theme based on OS dark preference", () => {
@@ -21,7 +22,7 @@ describe("theme utilities", () => {
       "system",
       "dark",
       "light",
-      "xplore",
+      "xolen",
       "nord",
       "dracula",
       "solarized-light",

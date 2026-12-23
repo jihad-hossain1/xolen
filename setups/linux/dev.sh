@@ -21,5 +21,5 @@ if [[ ! -d node_modules ]]; then
   npm ci
 fi
 
-echo "==> Launching Linux Xplorar in Tauri dev mode"
+echo "==> Launching XOLEN in Tauri dev mode"
 exec npx tauri dev "$@"

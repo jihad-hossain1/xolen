@@ -20,7 +20,7 @@ import {
   normalizeViewMode,
   VIEW_MODE_OPTIONS,
 } from "../../lib/viewModes";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { SortField, ViewModeStyle } from "../../types/vfs";
 
 const VIEW_ICONS: Record<ViewModeStyle, React.ReactNode> = {
@@ -42,14 +42,14 @@ const SORT_FIELDS: { id: SortField; label: string }[] = [
 ];
 
 export const ViewSortMenus: React.FC = () => {
-  const config = useXplorarStore((s) => s.config);
-  const setSort = useXplorarStore((s) => s.setSort);
-  const setViewModeStyle = useXplorarStore((s) => s.setViewModeStyle);
-  const setGroupBy = useXplorarStore((s) => s.setGroupBy);
-  const toggleCompactView = useXplorarStore((s) => s.toggleCompactView);
-  const toggleShowCheckboxes = useXplorarStore((s) => s.toggleShowCheckboxes);
-  const toggleShowExtensions = useXplorarStore((s) => s.toggleShowExtensions);
-  const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
+  const config = useXolenStore((s) => s.config);
+  const setSort = useXolenStore((s) => s.setSort);
+  const setViewModeStyle = useXolenStore((s) => s.setViewModeStyle);
+  const setGroupBy = useXolenStore((s) => s.setGroupBy);
+  const toggleCompactView = useXolenStore((s) => s.toggleCompactView);
+  const toggleShowCheckboxes = useXolenStore((s) => s.toggleShowCheckboxes);
+  const toggleShowExtensions = useXolenStore((s) => s.toggleShowExtensions);
+  const toggleShowHidden = useXolenStore((s) => s.toggleShowHidden);
 
   const [openMenu, setOpenMenu] = useState<"sort" | "view" | null>(null);
   const [showGroupSub, setShowGroupSub] = useState(false);

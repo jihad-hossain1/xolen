@@ -38,5 +38,5 @@ fi
 
 python3 .github/scripts/configure-android.py src-tauri/gen/android
 
-echo "==> Launching Linux Xplorar on Android device/emulator"
+echo "==> Launching XOLEN on Android device/emulator"
 exec npx tauri android dev "$@"

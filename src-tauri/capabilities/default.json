@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for Linux Xplorar",
+  "description": "Default capability for XOLEN",
   "windows": ["main"],
   "permissions": [
     "core:default"

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 use tokio_util::io::ReaderStream;
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LanServerStatus {
@@ -67,7 +67,11 @@ fn check_pin(state: &ServerInnerState, query_pin: Option<&str>, headers: &Header
     if query_pin == Some(expected.as_str()) {
         return true;
     }
-    if let Some(h) = headers.get("x-xplorar-pin").and_then(|v| v.to_str().ok()) {
+    if let Some(h) = headers
+        .get("x-xolen-pin")
+        .or_else(|| headers.get("x-xplorar-pin"))
+        .and_then(|v| v.to_str().ok())
+    {
         if h == expected {
             return true;
         }
@@ -231,9 +235,9 @@ impl LanServerManager {
         root_dir: PathBuf,
         port: u16,
         pin: Option<String>,
-    ) -> XplorarResult<LanServerStatus> {
+    ) -> XolenResult<LanServerStatus> {
         if !root_dir.is_dir() {
-            return Err(XplorarError::NotFound(root_dir.to_string_lossy().to_string()));
+            return Err(XolenError::NotFound(root_dir.to_string_lossy().to_string()));
         }
         self.stop();
 
@@ -299,7 +303,7 @@ const WEB_UI_HTML: &str = r##"<!doctype html>
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Linux Xplorar — LAN Web Access</title>
+<title>XOLEN — LAN Web Access</title>
 <style>
   body { font-family: system-ui, sans-serif; background:#09090b; color:#f4f4f5; margin:0; padding:16px; }
   header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; border-bottom:1px solid #27272a; padding-bottom:12px; margin-bottom:12px; }
@@ -314,7 +318,7 @@ const WEB_UI_HTML: &str = r##"<!doctype html>
 </head>
 <body>
 <header>
-  <h1>Linux Xplorar — WiFi / LAN Browser</h1>
+  <h1>XOLEN — WiFi / LAN Browser</h1>
   <div style="display:flex;gap:8px;align-items:center;">
     <input id="pin" type="password" placeholder="PIN (if required)" style="width:120px"/>
     <input id="uploadFile" type="file" multiple/>

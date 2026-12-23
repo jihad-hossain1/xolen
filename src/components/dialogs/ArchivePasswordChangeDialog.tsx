@@ -1,12 +1,12 @@
 import React, { useState } from "react";
 import { Eye, EyeOff, KeyRound, X } from "lucide-react";
 import { pathBaseName } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 
 export const ArchivePasswordChangeDialog: React.FC = () => {
-  const target = useXplorarStore((s) => s.archivePasswordChangeTarget);
-  const changeArchivePassword = useXplorarStore((s) => s.changeArchivePassword);
-  const closeChangeArchivePassword = useXplorarStore((s) => s.closeChangeArchivePassword);
+  const target = useXolenStore((s) => s.archivePasswordChangeTarget);
+  const changeArchivePassword = useXolenStore((s) => s.changeArchivePassword);
+  const closeChangeArchivePassword = useXolenStore((s) => s.closeChangeArchivePassword);
 
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");

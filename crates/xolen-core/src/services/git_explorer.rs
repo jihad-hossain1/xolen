@@ -5,7 +5,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitCommitInfo {
@@ -32,7 +32,7 @@ pub struct GitRepoSummary {
     pub commits: Vec<GitCommitInfo>,
 }
 
-fn run_git(dir: &Path, args: &[&str]) -> XplorarResult<String> {
+fn run_git(dir: &Path, args: &[&str]) -> XolenResult<String> {
     let mut cmd = Command::new("git");
     cmd.current_dir(dir)
         .env("GIT_OPTIONAL_LOCKS", "0")
@@ -44,16 +44,16 @@ fn run_git(dir: &Path, args: &[&str]) -> XplorarResult<String> {
     }
     let out = cmd
         .output()
-        .map_err(|e| XplorarError::CommandFailed(format!("Failed to run git: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Failed to run git: {e}")))?;
     if !out.status.success() {
-        return Err(XplorarError::CommandFailed(
+        return Err(XolenError::CommandFailed(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
         ));
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-pub fn inspect_git_repo(path: &Path) -> XplorarResult<GitRepoSummary> {
+pub fn inspect_git_repo(path: &Path) -> XolenResult<GitRepoSummary> {
     let repo_root = run_git(path, &["rev-parse", "--show-toplevel"])?
         .trim()
         .to_string();
@@ -123,14 +123,14 @@ pub fn inspect_git_repo(path: &Path) -> XplorarResult<GitRepoSummary> {
     })
 }
 
-pub fn git_commit_diff(repo_root: &Path, commit_hash: &str) -> XplorarResult<String> {
+pub fn git_commit_diff(repo_root: &Path, commit_hash: &str) -> XolenResult<String> {
     run_git(repo_root, &["show", "--stat", "--patch", commit_hash])
 }
 
-pub fn git_checkout_branch(repo_root: &Path, branch: &str) -> XplorarResult<()> {
+pub fn git_checkout_branch(repo_root: &Path, branch: &str) -> XolenResult<()> {
     let trimmed = branch.trim();
     if trimmed.is_empty() || trimmed.starts_with('-') {
-        return Err(XplorarError::InvalidArgument(format!(
+        return Err(XolenError::InvalidArgument(format!(
             "Invalid branch name: '{branch}'"
         )));
     }

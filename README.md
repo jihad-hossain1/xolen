@@ -1,4 +1,4 @@
-# Linux Xplorar
+# XOLEN
 
 A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Tauri v2 (Rust + React 19 + TypeScript + Tailwind CSS v4)**.
 
@@ -41,16 +41,16 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **PDF Viewer (`.pdf`):** Powered by `pdfjs-dist` with zoom controls and page navigation.
 - **Video Player:** HTML5 playback with auto-matched sibling `.srt` / `.vtt` subtitle loading (automatic SRT → WebVTT conversion).
 - **Audio Mini-Player:** Persistent bottom music bar with folder playlist queue, play/pause, prev/next, and seek bar.
-- **Thumbnail Cache:** Disk-cached JPEG thumbnail generator (`~/.cache/linux-xplorar/thumbnails`).
+- **Thumbnail Cache:** Disk-cached JPEG thumbnail generator (`~/.cache/xolen/thumbnails`).
 
 ### 5. Power Tools
 - **Disk Map:** Parallel Rust scanner (`rayon`) with interactive proportional treemap blocks, sorted size breakdown list, folder drill-down, open-in-pane, Move to Trash, **multi-tab & Minimize to Background** (shows a live status pill in the bottom Jobs bar and notifies when the scan finishes), plus desktop-only **Dev & Cache Cleaner** (`node_modules`, Rust `target`, Gradle/Android, Python, and browser/OS caches — Trash by default with optional permanent delete confirmation) and **Docker / Podman** image inspection, safe removal, and dangling-image pruning (Windows & Linux only; excluded on Android).
-- **Encrypted Vault:** Master-password-protected container using **Argon2id** key derivation + **AES-256-GCM** authenticated encryption for both file blobs and encrypted filename index (`~/.local/share/linux-xplorar/vault/`). Encrypt selected files, decrypt back to active pane, lock/unlock, or delete.
+- **Encrypted Vault:** Master-password-protected container using **Argon2id** key derivation + **AES-256-GCM** authenticated encryption for both file blobs and encrypted filename index (`~/.local/share/xolen/vault/`). Encrypt selected files, decrypt back to active pane, lock/unlock, or delete.
 - **Linux Application Manager:** Unified list of `.desktop` apps (user & system), **Flatpak** apps, and portable **AppImage** binaries — filter by source, launch, reveal path in pane, or uninstall Flatpaks.
 - **Git Repository Explorer:** Inspect branches, working-tree status, commit history, and syntax-highlighted **Markdown commit diff previews** (with **Preview / Raw** toggle and Copy) for any local Git repository — includes a built-in directory picker, **multi-tab support**, and **minimize-to-bottom-bar** tabs.
 
 ### 6. Network, Cloud, SSH & LAN Web Server
-- **Network & Cloud Manager:** Saved server profiles (`~/.config/linux-xplorar/remotes.json`) supporting:
+- **Network & Cloud Manager:** Saved server profiles (`~/.config/xolen/remotes.json`) supporting:
   - **FTP** (host/port normalization, timeouts, `CWD` + `LIST`, size parsing, and **Test Connection** button)
   - **SFTP** (via OpenSSH / `~/.ssh/config`)
   - **LAN / SMB** (`smbclient`)
@@ -66,7 +66,7 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
   - **Obsidian Dark** · **Paper Light** · **X-plore Classic** (slate-teal) · **Nord** · **Dracula** · **Solarized Light**
   - Switch via **Settings** (visual swatch cards) or the quick **Palette** dropdown in the **Top Bar**.
 - **Configurable Center Action Bar:** Show/hide individual toolbar buttons in Settings.
-- **Persistence:** App settings stored in `~/.config/linux-xplorar/config.json` (plus `localStorage` theme cache for flash-free startup).
+- **Persistence:** App settings stored in `~/.config/xolen/config.json` (plus `localStorage` theme cache for flash-free startup).
 
 ---
 
@@ -92,8 +92,8 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 ## Architecture
 
 ```text
-linux-xplorar/
-├── crates/xplorar-core/    # Headless Rust library (VFS, jobs, archives, vault, disk map, LAN server, remote)
+xolen/
+├── crates/xolen-core/    # Headless Rust library (VFS, jobs, archives, vault, disk map, LAN server, remote)
 ├── src-tauri/              # Tauri v2 IPC shell (63 registered commands) & Linux bundler config
 └── src/                    # React 19 + TypeScript + Tailwind CSS v4 frontend
     ├── components/
@@ -103,7 +103,7 @@ linux-xplorar/
     │   ├── tools/          # DiskMap, Vault, AppManager, GitExplorer, NetworkManager, SSH, WebServer
     │   └── dialogs/        # Settings, Properties, Search, BatchRename, Prompt
     ├── lib/                # IPC wrappers, themes, markdown & formatting utilities
-    └── store/              # Zustand state stores (useXplorarStore, useViewerStore)
+    └── store/              # Zustand state stores (useXolenStore, useViewerStore)
 ```
 
 ---
@@ -138,7 +138,7 @@ sudo dnf install -y \
 npm install
 
 # Run Rust core unit & integration tests
-cargo test -p xplorar-core
+cargo test -p xolen-core
 
 # Run frontend typecheck, build & unit tests
 npm run build
@@ -156,7 +156,7 @@ npm run tauri build
 Linux releases live in a **manual-only** workflow (`.github/workflows/release-linux.yml`), while `.github/workflows/ci.yml` runs automated tests on pushes and PRs to `main`:
 1. Open **Actions → Release Linux App (Manual) → Run workflow**.
 2. Optionally enter a `tag` (e.g. `v0.2.0`), or leave blank to use `v<package.json version>` if unused or auto-increment the latest patch version (`vX.Y.Z+1`) without extra commits on `main`.
-3. Runs `verify` (`cargo test -p xplorar-core`, `npm run build`, `npm test`), builds `.AppImage`, `.deb`, and `.rpm` via `setups/linux/build.sh` on `ubuntu-22.04`, and publishes/updates the GitHub Release.
+3. Runs `verify` (`cargo test -p xolen-core`, `npm run build`, `npm test`), builds `.AppImage`, `.deb`, and `.rpm` via `setups/linux/build.sh` on `ubuntu-22.04`, and publishes/updates the GitHub Release.
 
 ### Manual Android Release APK Workflow
 
@@ -174,7 +174,7 @@ Windows x64 (`x86_64-pc-windows-msvc`) builds are available both via a **manual-
 1. **GitHub Actions (Manual):**
    - Open **Actions → Release Windows App (Manual) → Run workflow**.
    - Optionally enter a release tag (defaults to the latest `v*` tag, or `v<package.json version>` if none exists).
-   - Runs tests, builds via `setups/windows/build.ps1` on `windows-latest`, and attaches `linux-xplorar-v<version>-windows-x64.msi` (offline MSI), `linux-xplorar-v<version>-windows-x64-setup.exe` (offline NSIS `.exe`), and `linux-xplorar-v<version>-windows-x64-portable.zip` (slim portable ZIP) to that GitHub Release.
+   - Runs tests, builds via `setups/windows/build.ps1` on `windows-latest`, and attaches `xolen-v<version>-windows-x64.msi` (offline MSI), `xolen-v<version>-windows-x64-setup.exe` (offline NSIS `.exe`), and `xolen-v<version>-windows-x64-portable.zip` (slim portable ZIP) to that GitHub Release.
 2. **Local Build on Windows (PowerShell):**
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/setup.ps1
@@ -199,7 +199,7 @@ To cut a specific minor/major release manually, bump `version` in `package.json`
 
 ## Connecting Google Drive & Cloud Storage
 
-Linux Xplorar integrates with `rclone` to browse and download from **Google Drive**, **OneDrive**, **Dropbox**, **Box**, and 40+ other cloud providers without manually managing OAuth client secrets.
+XOLEN integrates with `rclone` to browse and download from **Google Drive**, **OneDrive**, **Dropbox**, **Box**, and 40+ other cloud providers without manually managing OAuth client secrets.
 
 ### 1. Install `rclone`
 
@@ -229,10 +229,10 @@ rclone lsd gdrive:
 *(For other providers, run `rclone config create onedrive onedrive` or `rclone config create dropbox dropbox`.)*
 
 > **Note (`Error 403: rate_limit_exceeded`):** If `rclone`'s shared Google OAuth app hits Google's sign-in rate limit, you can either:
-> - **Option A (GNOME/Fedora — fastest):** Enable Google in **Settings → Online Accounts → Files**, then browse `/run/user/$(id -u)/gvfs/` directly in Linux Xplorar and pin it to **Favorites**.
+> - **Option A (GNOME/Fedora — fastest):** Enable Google in **Settings → Online Accounts → Files**, then browse `/run/user/$(id -u)/gvfs/` directly in XOLEN and pin it to **Favorites**.
 > - **Option B (Own `rclone` Client ID):** Create a free **Desktop app** OAuth Client ID in Google Cloud Console (with **Google Drive API** enabled) and pass `client_id="..." client_secret="..."` to `rclone config create gdrive drive`.
 
-### 3. Browse in Linux Xplorar
+### 3. Browse in XOLEN
 
 1. Click **Net** in the top toolbar to open **Network & Cloud Storage**.
 2. Your configured remote (**`gdrive:`**) appears automatically in the left sidebar under **Detected Cloud (rclone)** — click it to browse folders and download files directly into your active pane.

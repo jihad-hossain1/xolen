@@ -119,7 +119,7 @@ export type ThemeId =
   | "system"
   | "dark"
   | "light"
-  | "xplore"
+  | "xolen"
   | "nord"
   | "dracula"
   | "solarized-light";

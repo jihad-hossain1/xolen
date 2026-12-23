@@ -11,38 +11,38 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import { formatBytes, pathBaseName } from "../../lib/format";
 
 export const JobDrawer: React.FC = () => {
-  const jobsMap = useXplorarStore((s) => s.jobs);
-  const cancelJob = useXplorarStore((s) => s.cancelJob);
-  const clearFinishedJobs = useXplorarStore((s) => s.clearFinishedJobs);
-  const activePane = useXplorarStore((s) => s.activePane);
-  const pane = useXplorarStore((s) => s.panes[activePane]);
+  const jobsMap = useXolenStore((s) => s.jobs);
+  const cancelJob = useXolenStore((s) => s.cancelJob);
+  const clearFinishedJobs = useXolenStore((s) => s.clearFinishedJobs);
+  const activePane = useXolenStore((s) => s.activePane);
+  const pane = useXolenStore((s) => s.panes[activePane]);
 
-  const diskMapTabs = useXplorarStore((s) => s.diskMapTabs);
-  const activeDiskMapId = useXplorarStore((s) => s.activeDiskMapId);
-  const selectDiskMapTab = useXplorarStore((s) => s.selectDiskMapTab);
-  const closeDiskMapTab = useXplorarStore((s) => s.closeDiskMapTab);
+  const diskMapTabs = useXolenStore((s) => s.diskMapTabs);
+  const activeDiskMapId = useXolenStore((s) => s.activeDiskMapId);
+  const selectDiskMapTab = useXolenStore((s) => s.selectDiskMapTab);
+  const closeDiskMapTab = useXolenStore((s) => s.closeDiskMapTab);
 
-  const gitTabs = useXplorarStore((s) => s.gitTabs);
-  const activeGitTabId = useXplorarStore((s) => s.activeGitTabId);
-  const selectGitTab = useXplorarStore((s) => s.selectGitTab);
-  const closeGitTab = useXplorarStore((s) => s.closeGitTab);
+  const gitTabs = useXolenStore((s) => s.gitTabs);
+  const activeGitTabId = useXolenStore((s) => s.activeGitTabId);
+  const selectGitTab = useXolenStore((s) => s.selectGitTab);
+  const closeGitTab = useXolenStore((s) => s.closeGitTab);
 
-  const sshWorkspaces = useXplorarStore((s) => s.sshWorkspaces);
-  const activeSshWorkspaceId = useXplorarStore((s) => s.activeSshWorkspaceId);
-  const focusSshWorkspace = useXplorarStore((s) => s.focusSshWorkspace);
-  const closeSshWorkspace = useXplorarStore((s) => s.closeSshWorkspace);
+  const sshWorkspaces = useXolenStore((s) => s.sshWorkspaces);
+  const activeSshWorkspaceId = useXolenStore((s) => s.activeSshWorkspaceId);
+  const focusSshWorkspace = useXolenStore((s) => s.focusSshWorkspace);
+  const closeSshWorkspace = useXolenStore((s) => s.closeSshWorkspace);
 
-  const archiveQueue = useXplorarStore((s) => s.archiveQueue);
-  const dismissArchiveJob = useXplorarStore((s) => s.dismissArchiveJob);
+  const archiveQueue = useXolenStore((s) => s.archiveQueue);
+  const dismissArchiveJob = useXolenStore((s) => s.dismissArchiveJob);
 
-  const archiveViewerTabs = useXplorarStore((s) => s.archiveViewerTabs);
-  const activeArchiveTabId = useXplorarStore((s) => s.activeArchiveTabId);
-  const selectArchiveTab = useXplorarStore((s) => s.selectArchiveTab);
-  const closeArchiveTab = useXplorarStore((s) => s.closeArchiveTab);
+  const archiveViewerTabs = useXolenStore((s) => s.archiveViewerTabs);
+  const activeArchiveTabId = useXolenStore((s) => s.activeArchiveTabId);
+  const selectArchiveTab = useXolenStore((s) => s.selectArchiveTab);
+  const closeArchiveTab = useXolenStore((s) => s.closeArchiveTab);
 
   const [expanded, setExpanded] = useState(false);
 

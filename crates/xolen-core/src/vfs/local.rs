@@ -16,7 +16,7 @@ use std::time::UNIX_EPOCH;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 use crate::vfs::archive::detect_archive_format;
 use crate::vfs::{
     EntryKind, ListOptions, SortField, SortOrder, VfsCapabilities, VfsEntry, VfsProvider, VfsUri,
@@ -176,7 +176,7 @@ impl VfsProvider for LocalFsProvider {
         }
     }
 
-    async fn list_dir(&self, uri: &VfsUri, opts: &ListOptions) -> XplorarResult<Vec<VfsEntry>> {
+    async fn list_dir(&self, uri: &VfsUri, opts: &ListOptions) -> XolenResult<Vec<VfsEntry>> {
         let dir_path = uri.as_local_path()?;
         let opts = opts.clone();
 
@@ -184,11 +184,11 @@ impl VfsProvider for LocalFsProvider {
             let hidden_set: HashSet<String> = opts.hidden_paths.iter().cloned().collect();
             let read_dir = fs::read_dir(&dir_path).map_err(|e| {
                 if e.kind() == std::io::ErrorKind::PermissionDenied {
-                    XplorarError::PermissionDenied(dir_path.to_string_lossy().to_string())
+                    XolenError::PermissionDenied(dir_path.to_string_lossy().to_string())
                 } else if e.kind() == std::io::ErrorKind::NotFound {
-                    XplorarError::NotFound(dir_path.to_string_lossy().to_string())
+                    XolenError::NotFound(dir_path.to_string_lossy().to_string())
                 } else {
-                    XplorarError::Io(e)
+                    XolenError::Io(e)
                 }
             })?;
 
@@ -210,20 +210,20 @@ impl VfsProvider for LocalFsProvider {
             Ok(entries)
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn stat(&self, uri: &VfsUri) -> XplorarResult<VfsEntry> {
+    async fn stat(&self, uri: &VfsUri) -> XolenResult<VfsEntry> {
         let path = uri.as_local_path()?;
         tokio::task::spawn_blocking(move || {
             let meta = fs::symlink_metadata(&path)?;
             Ok(metadata_to_entry(&path, &meta))
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn read_range(&self, uri: &VfsUri, offset: u64, len: usize) -> XplorarResult<Vec<u8>> {
+    async fn read_range(&self, uri: &VfsUri, offset: u64, len: usize) -> XolenResult<Vec<u8>> {
         let path = uri.as_local_path()?;
         tokio::task::spawn_blocking(move || {
             let mut file = fs::File::open(&path)?;
@@ -234,14 +234,14 @@ impl VfsProvider for LocalFsProvider {
             Ok(buf)
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn create_dir(&self, uri: &VfsUri) -> XplorarResult<()> {
+    async fn create_dir(&self, uri: &VfsUri) -> XolenResult<()> {
         let path = uri.as_local_path()?;
         tokio::task::spawn_blocking(move || {
             if path.exists() {
-                return Err(XplorarError::AlreadyExists(
+                return Err(XolenError::AlreadyExists(
                     path.to_string_lossy().to_string(),
                 ));
             }
@@ -249,14 +249,14 @@ impl VfsProvider for LocalFsProvider {
             Ok(())
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn create_file(&self, uri: &VfsUri) -> XplorarResult<()> {
+    async fn create_file(&self, uri: &VfsUri) -> XolenResult<()> {
         let path = uri.as_local_path()?;
         tokio::task::spawn_blocking(move || {
             if path.exists() {
-                return Err(XplorarError::AlreadyExists(
+                return Err(XolenError::AlreadyExists(
                     path.to_string_lossy().to_string(),
                 ));
             }
@@ -267,20 +267,20 @@ impl VfsProvider for LocalFsProvider {
             Ok(())
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn rename(&self, from: &VfsUri, to: &VfsUri) -> XplorarResult<()> {
+    async fn rename(&self, from: &VfsUri, to: &VfsUri) -> XolenResult<()> {
         let from_path = from.as_local_path()?;
         let to_path = to.as_local_path()?;
         tokio::task::spawn_blocking(move || {
             if !from_path.exists() {
-                return Err(XplorarError::NotFound(
+                return Err(XolenError::NotFound(
                     from_path.to_string_lossy().to_string(),
                 ));
             }
             if to_path.exists() {
-                return Err(XplorarError::AlreadyExists(
+                return Err(XolenError::AlreadyExists(
                     to_path.to_string_lossy().to_string(),
                 ));
             }
@@ -288,14 +288,14 @@ impl VfsProvider for LocalFsProvider {
             Ok(())
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 
-    async fn delete(&self, uri: &VfsUri, permanent: bool) -> XplorarResult<()> {
+    async fn delete(&self, uri: &VfsUri, permanent: bool) -> XolenResult<()> {
         let path = uri.as_local_path()?;
         tokio::task::spawn_blocking(move || {
             if !path.exists() && fs::symlink_metadata(&path).is_err() {
-                return Err(XplorarError::NotFound(path.to_string_lossy().to_string()));
+                return Err(XolenError::NotFound(path.to_string_lossy().to_string()));
             }
             if permanent {
                 let meta = fs::symlink_metadata(&path)?;
@@ -307,11 +307,11 @@ impl VfsProvider for LocalFsProvider {
             } else {
                 #[cfg(not(target_os = "android"))]
                 {
-                    trash::delete(&path).map_err(|e| XplorarError::Trash(e.to_string()))?;
+                    trash::delete(&path).map_err(|e| XolenError::Trash(e.to_string()))?;
                 }
                 #[cfg(target_os = "android")]
                 {
-                    return Err(XplorarError::Trash(
+                    return Err(XolenError::Trash(
                         "Trash is not supported on Android. Use permanent delete (Shift+Delete) instead."
                             .to_string(),
                     ));
@@ -320,11 +320,11 @@ impl VfsProvider for LocalFsProvider {
             Ok(())
         })
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
     }
 }
 
-pub fn set_permissions(path: &Path, octal_mode: u32) -> XplorarResult<()> {
+pub fn set_permissions(path: &Path, octal_mode: u32) -> XolenResult<()> {
     #[cfg(unix)]
     {
         let perms = fs::Permissions::from_mode(octal_mode);
@@ -334,13 +334,13 @@ pub fn set_permissions(path: &Path, octal_mode: u32) -> XplorarResult<()> {
     #[cfg(not(unix))]
     {
         let _ = (path, octal_mode);
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "POSIX chmod permissions are only supported on Unix systems".to_string(),
         ))
     }
 }
 
-pub fn open_with_system_app(path: &Path) -> XplorarResult<()> {
+pub fn open_with_system_app(path: &Path) -> XolenResult<()> {
     #[cfg(target_os = "windows")]
     {
         const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -349,7 +349,7 @@ pub fn open_with_system_app(path: &Path) -> XplorarResult<()> {
             .arg(path)
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to open with Windows shell: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to open with Windows shell: {e}")))?;
         Ok(())
     }
     #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
@@ -357,21 +357,21 @@ pub fn open_with_system_app(path: &Path) -> XplorarResult<()> {
         Command::new("xdg-open")
             .arg(path)
             .spawn()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to launch xdg-open: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to launch xdg-open: {e}")))?;
         Ok(())
     }
     #[cfg(target_os = "android")]
     {
         let _ = path;
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Opening with external desktop app is not available on Android".to_string(),
         ))
     }
 }
 
 /// Opens a platform installer package (`.msi`/`.exe` on Windows, `.deb`/`.rpm` on Linux).
-/// On Android, `.apk` installation is triggered via the native `window.XplorarAndroid.installApk` bridge.
-pub fn open_installer(path: &Path) -> XplorarResult<()> {
+/// On Android, `.apk` installation is triggered via the native `window.XolenAndroid.installApk` bridge.
+pub fn open_installer(path: &Path) -> XolenResult<()> {
     #[cfg(target_os = "windows")]
     {
         const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -387,7 +387,7 @@ pub fn open_installer(path: &Path) -> XplorarResult<()> {
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .map_err(|e| {
-                    XplorarError::CommandFailed(format!("Failed to launch Windows Installer: {e}"))
+                    XolenError::CommandFailed(format!("Failed to launch Windows Installer: {e}"))
                 })?;
         } else {
             Command::new("cmd")
@@ -396,7 +396,7 @@ pub fn open_installer(path: &Path) -> XplorarResult<()> {
                 .creation_flags(CREATE_NO_WINDOW)
                 .spawn()
                 .map_err(|e| {
-                    XplorarError::CommandFailed(format!("Failed to launch installer: {e}"))
+                    XolenError::CommandFailed(format!("Failed to launch installer: {e}"))
                 })?;
         }
         Ok(())
@@ -434,7 +434,7 @@ pub fn open_installer(path: &Path) -> XplorarResult<()> {
                             .spawn()
                     })
                     .map_err(|e| {
-                        XplorarError::CommandFailed(format!(
+                        XolenError::CommandFailed(format!(
                             "No GUI installer found and pkexec fallback failed: {e}"
                         ))
                     })?;
@@ -452,7 +452,7 @@ pub fn open_installer(path: &Path) -> XplorarResult<()> {
                             .spawn()
                     })
                     .map_err(|e| {
-                        XplorarError::CommandFailed(format!(
+                        XolenError::CommandFailed(format!(
                             "No GUI installer found and pkexec fallback failed: {e}"
                         ))
                     })?;
@@ -464,7 +464,7 @@ pub fn open_installer(path: &Path) -> XplorarResult<()> {
     #[cfg(target_os = "android")]
     {
         let _ = path;
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Use the native Android package installer bridge for .apk files.".to_string(),
         ))
     }
@@ -476,14 +476,14 @@ pub struct MimeHandlerInfo {
     pub default_desktop_file: Option<String>,
 }
 
-pub fn query_default_app(path: &Path) -> XplorarResult<MimeHandlerInfo> {
+pub fn query_default_app(path: &Path) -> XolenResult<MimeHandlerInfo> {
     #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         let mime_out = Command::new("xdg-mime")
             .args(["query", "filetype"])
             .arg(path)
             .output()
-            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
 
         let mime_type = String::from_utf8_lossy(&mime_out.stdout).trim().to_string();
         if mime_type.is_empty() {
@@ -496,7 +496,7 @@ pub fn query_default_app(path: &Path) -> XplorarResult<MimeHandlerInfo> {
         let app_out = Command::new("xdg-mime")
             .args(["query", "default", &mime_type])
             .output()
-            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
 
         let desktop = String::from_utf8_lossy(&app_out.stdout).trim().to_string();
         Ok(MimeHandlerInfo {
@@ -518,7 +518,7 @@ pub fn query_default_app(path: &Path) -> XplorarResult<MimeHandlerInfo> {
     }
 }
 
-pub fn clear_default_app_handler(mime_type: &str) -> XplorarResult<bool> {
+pub fn clear_default_app_handler(mime_type: &str) -> XolenResult<bool> {
     #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         let Some(config_dir) = dirs::config_dir() else {
@@ -566,11 +566,11 @@ pub struct TrashEntry {
     pub deleted_at_secs: i64,
 }
 
-pub fn list_trash_entries() -> XplorarResult<Vec<TrashEntry>> {
+pub fn list_trash_entries() -> XolenResult<Vec<TrashEntry>> {
     #[cfg(not(target_os = "android"))]
     {
         let items =
-            trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+            trash::os_limited::list().map_err(|e| XolenError::Trash(e.to_string()))?;
         let mut result: Vec<TrashEntry> = items
             .into_iter()
             .map(|item| {
@@ -593,19 +593,19 @@ pub fn list_trash_entries() -> XplorarResult<Vec<TrashEntry>> {
     }
 }
 
-pub fn restore_trash_entries(ids: &[String]) -> XplorarResult<usize> {
+pub fn restore_trash_entries(ids: &[String]) -> XolenResult<usize> {
     #[cfg(not(target_os = "android"))]
     {
         let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
         let items =
-            trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+            trash::os_limited::list().map_err(|e| XolenError::Trash(e.to_string()))?;
         let to_restore: Vec<_> = items
             .into_iter()
             .filter(|item| id_set.contains(item.id.to_string_lossy().as_ref()))
             .collect();
         let count = to_restore.len();
         trash::os_limited::restore_all(to_restore)
-            .map_err(|e| XplorarError::Trash(e.to_string()))?;
+            .map_err(|e| XolenError::Trash(e.to_string()))?;
         Ok(count)
     }
     #[cfg(target_os = "android")]
@@ -615,19 +615,19 @@ pub fn restore_trash_entries(ids: &[String]) -> XplorarResult<usize> {
     }
 }
 
-pub fn purge_trash_entries(ids: &[String]) -> XplorarResult<usize> {
+pub fn purge_trash_entries(ids: &[String]) -> XolenResult<usize> {
     #[cfg(not(target_os = "android"))]
     {
         let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
         let items =
-            trash::os_limited::list().map_err(|e| XplorarError::Trash(e.to_string()))?;
+            trash::os_limited::list().map_err(|e| XolenError::Trash(e.to_string()))?;
         let to_purge: Vec<_> = items
             .into_iter()
             .filter(|item| id_set.contains(item.id.to_string_lossy().as_ref()))
             .collect();
         let count = to_purge.len();
         trash::os_limited::purge_all(to_purge)
-            .map_err(|e| XplorarError::Trash(e.to_string()))?;
+            .map_err(|e| XolenError::Trash(e.to_string()))?;
         Ok(count)
     }
     #[cfg(target_os = "android")]

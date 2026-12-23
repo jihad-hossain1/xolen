@@ -1,7 +1,7 @@
-use crate::error::XplorarResult;
+use crate::error::XolenResult;
 use crate::services::ssh_shell::SshHostExecOptions;
 #[cfg(not(target_os = "android"))]
-use crate::error::XplorarError;
+use crate::error::XolenError;
 #[cfg(not(target_os = "android"))]
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 #[cfg(not(target_os = "android"))]
@@ -48,7 +48,7 @@ impl PtyManager {
         cwd: Option<String>,
         on_data: F,
         on_exit: E,
-    ) -> XplorarResult<()>
+    ) -> XolenResult<()>
     where
         F: Fn(String) + Send + 'static,
         E: Fn(i32) + Send + 'static,
@@ -56,7 +56,7 @@ impl PtyManager {
         #[cfg(target_os = "android")]
         {
             let _ = (session_id, cols, rows, cwd, on_data, on_exit);
-            Err(crate::error::XplorarError::InvalidArgument(
+            Err(crate::error::XolenError::InvalidArgument(
                 "Local PTY terminal is not available on Android".to_string(),
             ))
         }
@@ -84,7 +84,7 @@ impl PtyManager {
         startup_command: Option<String>,
         on_data: F,
         on_exit: E,
-    ) -> XplorarResult<()>
+    ) -> XolenResult<()>
     where
         F: Fn(String) + Send + 'static,
         E: Fn(i32) + Send + 'static,
@@ -98,7 +98,7 @@ impl PtyManager {
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<RusshPtyCmd>();
             {
                 let mut map = self.android_sessions.lock().map_err(|_| {
-                    crate::error::XplorarError::CommandFailed("PTY session lock poisoned".to_string())
+                    crate::error::XolenError::CommandFailed("PTY session lock poisoned".to_string())
                 })?;
                 map.insert(session_id.clone(), tx);
             }
@@ -248,7 +248,7 @@ impl PtyManager {
         startup_command: Option<String>,
         on_data: F,
         on_exit: E,
-    ) -> XplorarResult<()>
+    ) -> XolenResult<()>
     where
         F: Fn(String) + Send + 'static,
         E: Fn(i32) + Send + 'static,
@@ -264,22 +264,22 @@ impl PtyManager {
                 pixel_width: 0,
                 pixel_height: 0,
             })
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to open PTY: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to open PTY: {e}")))?;
 
         let child = pair
             .slave
             .spawn_command(cmd)
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to spawn shell: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to spawn shell: {e}")))?;
         drop(pair.slave);
 
         let mut reader = pair
             .master
             .try_clone_reader()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to clone PTY reader: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to clone PTY reader: {e}")))?;
         let writer = Arc::new(Mutex::new(
             pair.master
                 .take_writer()
-                .map_err(|e| XplorarError::CommandFailed(format!("Failed to take PTY writer: {e}")))?,
+                .map_err(|e| XolenError::CommandFailed(format!("Failed to take PTY writer: {e}")))?,
         ));
 
         // Only run startup command immediately when we are NOT waiting to auto-send a password
@@ -299,7 +299,7 @@ impl PtyManager {
             let mut map = self
                 .sessions
                 .lock()
-                .map_err(|_| XplorarError::CommandFailed("PTY session lock poisoned".to_string()))?;
+                .map_err(|_| XolenError::CommandFailed("PTY session lock poisoned".to_string()))?;
             map.insert(
                 session_id.clone(),
                 PtySession {
@@ -393,7 +393,7 @@ impl PtyManager {
         Ok(())
     }
 
-    pub fn write(&self, session_id: &str, data: &str) -> XplorarResult<()> {
+    pub fn write(&self, session_id: &str, data: &str) -> XolenResult<()> {
         #[cfg(target_os = "android")]
         {
             if let Ok(map) = self.android_sessions.lock() {
@@ -409,22 +409,22 @@ impl PtyManager {
                 let map = self
                     .sessions
                     .lock()
-                    .map_err(|_| XplorarError::CommandFailed("PTY session lock poisoned".to_string()))?;
+                    .map_err(|_| XolenError::CommandFailed("PTY session lock poisoned".to_string()))?;
                 map.get(session_id).map(|s| Arc::clone(&s.writer))
             };
             if let Some(w_arc) = writer_arc {
                 let mut w = w_arc
                     .lock()
-                    .map_err(|_| XplorarError::CommandFailed("PTY writer lock poisoned".to_string()))?;
+                    .map_err(|_| XolenError::CommandFailed("PTY writer lock poisoned".to_string()))?;
                 w.write_all(data.as_bytes())
-                    .map_err(|e| XplorarError::CommandFailed(format!("PTY write failed: {e}")))?;
+                    .map_err(|e| XolenError::CommandFailed(format!("PTY write failed: {e}")))?;
                 let _ = w.flush();
             }
             Ok(())
         }
     }
 
-    pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> XplorarResult<()> {
+    pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> XolenResult<()> {
         #[cfg(target_os = "android")]
         {
             if let Ok(map) = self.android_sessions.lock() {
@@ -439,7 +439,7 @@ impl PtyManager {
             let map = self
                 .sessions
                 .lock()
-                .map_err(|_| XplorarError::CommandFailed("PTY session lock poisoned".to_string()))?;
+                .map_err(|_| XolenError::CommandFailed("PTY session lock poisoned".to_string()))?;
             if let Some(sess) = map.get(session_id) {
                 let _ = sess.master.resize(PtySize {
                     rows: rows.max(5),
@@ -452,7 +452,7 @@ impl PtyManager {
         }
     }
 
-    pub fn close(&self, session_id: &str) -> XplorarResult<()> {
+    pub fn close(&self, session_id: &str) -> XolenResult<()> {
         #[cfg(target_os = "android")]
         {
             if let Ok(mut map) = self.android_sessions.lock() {
@@ -467,7 +467,7 @@ impl PtyManager {
             let mut map = self
                 .sessions
                 .lock()
-                .map_err(|_| XplorarError::CommandFailed("PTY session lock poisoned".to_string()))?;
+                .map_err(|_| XolenError::CommandFailed("PTY session lock poisoned".to_string()))?;
             if let Some(mut sess) = map.remove(session_id) {
                 let _ = sess.child.kill();
             }

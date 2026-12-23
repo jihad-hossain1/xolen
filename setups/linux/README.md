@@ -1,6 +1,6 @@
 # Linux Desktop — Setup, Dev & Build Guide
 
-Build and run **Linux Xplorar** natively on Linux (Fedora, Ubuntu/Debian, Arch).
+Build and run **XOLEN** natively on Linux (Fedora, Ubuntu/Debian, Arch).
 
 ## Scripts in This Directory
 
@@ -8,7 +8,7 @@ Build and run **Linux Xplorar** natively on Linux (Fedora, Ubuntu/Debian, Arch).
 | :--- | :--- |
 | [`setup.sh`](./setup.sh) | Installs OS Tauri v2 dependencies (`dnf`/`apt`/`pacman`), Rust toolchain, verifies Node.js, and installs npm dependencies. |
 | [`dev.sh`](./dev.sh) | Runs `npx tauri dev` with live frontend hot-reload. |
-| [`build.sh`](./build.sh) | Runs tests (`npm run build`, `npm test`, `cargo test -p xplorar-core`), builds release bundles, and copies outputs to `dist-linux/`. |
+| [`build.sh`](./build.sh) | Runs tests (`npm run build`, `npm test`, `cargo test -p xolen-core`), builds release bundles, and copies outputs to `dist-linux/`. |
 
 ---
 
@@ -57,7 +57,7 @@ sudo pacman -S --needed --noconfirm \
 
 ### Optional Runtime CLI Integrations
 
-Linux Xplorar integrates with these optional system tools when present:
+XOLEN integrates with these optional system tools when present:
 - `git` — Git Repository Explorer
 - `openssh-clients` (`ssh` / `scp`) — SSH Shell & SFTP
 - `rclone` — Cloud Storage (Google Drive, OneDrive, Dropbox, etc.)
@@ -87,7 +87,7 @@ bash setups/linux/setup.sh --skip-npm
 # Start desktop app in dev mode
 bash setups/linux/dev.sh
 
-# Or run the full verification gate (frontend build + vitest + xplorar-core + tauri check)
+# Or run the full verification gate (frontend build + vitest + xolen-core + tauri check)
 bash .agents/skills/verify-and-release/scripts/verify.sh
 ```
 
@@ -107,9 +107,9 @@ bash setups/linux/build.sh --skip-tests
 ```
 
 Artifacts are copied to `dist-linux/`:
-- `dist-linux/linux-xplorar-v<version>-linux-x86_64.AppImage`
-- `dist-linux/linux-xplorar-v<version>-linux-amd64.deb`
-- `dist-linux/linux-xplorar-v<version>-linux-x86_64.rpm`
+- `dist-linux/xolen-v<version>-linux-x86_64.AppImage`
+- `dist-linux/xolen-v<version>-linux-amd64.deb`
+- `dist-linux/xolen-v<version>-linux-x86_64.rpm`
 
 ---
 

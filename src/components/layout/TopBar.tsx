@@ -23,7 +23,7 @@ import {
   Terminal,
   Wifi,
 } from "lucide-react";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import { normalizeThemeId, THEME_OPTIONS } from "../../lib/themes";
 import { ViewSortMenus } from "./ViewSortMenus";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
@@ -53,15 +53,15 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenWebServer,
   onOpenSettings,
 }) => {
-  const activePane = useXplorarStore((s) => s.activePane);
-  const pane = useXplorarStore((s) => s.panes[s.activePane]);
-  const config = useXplorarStore((s) => s.config);
-  const platform = useXplorarStore((s) => s.platform);
-  const navigateRoot = useXplorarStore((s) => s.navigateRoot);
-  const toggleShowHidden = useXplorarStore((s) => s.toggleShowHidden);
-  const toggleRootMode = useXplorarStore((s) => s.toggleRootMode);
-  const toggleDualPane = useXplorarStore((s) => s.toggleDualPane);
-  const setTheme = useXplorarStore((s) => s.setTheme);
+  const activePane = useXolenStore((s) => s.activePane);
+  const pane = useXolenStore((s) => s.panes[s.activePane]);
+  const config = useXolenStore((s) => s.config);
+  const platform = useXolenStore((s) => s.platform);
+  const navigateRoot = useXolenStore((s) => s.navigateRoot);
+  const toggleShowHidden = useXolenStore((s) => s.toggleShowHidden);
+  const toggleRootMode = useXolenStore((s) => s.toggleRootMode);
+  const toggleDualPane = useXolenStore((s) => s.toggleDualPane);
+  const setTheme = useXolenStore((s) => s.setTheme);
 
   const [pathInput, setPathInput] = useState(pane.rootPath);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
@@ -118,7 +118,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     <header className="flex flex-wrap items-center gap-1.5 border-b border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs md:flex-nowrap md:gap-2 md:px-3">
       <div className="flex shrink-0 items-center gap-1.5 font-semibold tracking-tight text-amber-400">
         <FolderKanban className="h-4 w-4" />
-        <span className="whitespace-nowrap">Linux Xplorar</span>
+        <span className="whitespace-nowrap">XOLEN</span>
       </div>
 
       {dualPane && (

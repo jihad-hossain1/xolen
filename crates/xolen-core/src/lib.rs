@@ -120,14 +120,14 @@ mod tests {
     #[tokio::test]
     async fn search_by_name_and_content() {
         let dir = TempDir::new().unwrap();
-        fs::write(dir.path().join("notes.md"), "Hello Linux Xplorar world").unwrap();
+        fs::write(dir.path().join("notes.md"), "Hello XOLEN world").unwrap();
         fs::write(dir.path().join("other.txt"), "Unrelated content").unwrap();
 
         let hits = search_files(
             SearchQuery {
                 root_path: dir.path().to_string_lossy().to_string(),
                 name_pattern: "*.md".to_string(),
-                content_query: Some("xplorar".to_string()),
+                content_query: Some("xolen".to_string()),
                 ..Default::default()
             },
             CancellationToken::new(),
@@ -137,7 +137,7 @@ mod tests {
 
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].entry.name, "notes.md");
-        assert!(hits[0].matched_line.as_deref().unwrap().contains("Xplorar"));
+        assert!(hits[0].matched_line.as_deref().unwrap().contains("XOLEN"));
     }
 
     #[tokio::test]
@@ -270,7 +270,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let vault_dir = dir.path().join("vault");
         let secret_file = dir.path().join("secret.txt");
-        fs::write(&secret_file, b"Top secret Linux Xplorar payload").unwrap();
+        fs::write(&secret_file, b"Top secret XOLEN payload").unwrap();
 
         let vault = VaultService::new(vault_dir.clone());
         assert!(!vault.status().initialized);
@@ -294,7 +294,7 @@ mod tests {
 
         let out_dir = dir.path().join("restored");
         let restored = vault.extract_file(&added[0].id, &out_dir).unwrap();
-        assert_eq!(fs::read(restored).unwrap(), b"Top secret Linux Xplorar payload");
+        assert_eq!(fs::read(restored).unwrap(), b"Top secret XOLEN payload");
 
         vault.delete_file(&added[0].id).unwrap();
         assert!(vault.list_entries().unwrap().is_empty());
@@ -403,6 +403,19 @@ mod tests {
         assert!(!session.is_unlocked());
         session.lock();
         assert!(!session.is_unlocked());
+    }
+
+    #[test]
+    fn legacy_config_dir_migrates_to_xolen() {
+        let tmp = TempDir::new().unwrap();
+        let legacy = tmp.path().join("linux-xplorar");
+        fs::create_dir_all(&legacy).unwrap();
+        fs::write(legacy.join("config.json"), "{}").unwrap();
+
+        let target = tmp.path().join("xolen");
+        crate::platform::migrate_legacy_dir_if_needed(&target);
+        assert!(target.join("config.json").exists());
+        assert!(!legacy.exists());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Save, WrapText } from "lucide-react";
 import { ipc } from "../../lib/ipc";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { VfsEntry } from "../../types/vfs";
 
 interface TextEditorProps {
@@ -9,7 +9,7 @@ interface TextEditorProps {
 }
 
 export const TextEditor: React.FC<TextEditorProps> = ({ entry }) => {
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const pushToast = useXolenStore((s) => s.pushToast);
   const [content, setContent] = useState("");
   const [original, setOriginal] = useState("");
   const [truncated, setTruncated] = useState(false);

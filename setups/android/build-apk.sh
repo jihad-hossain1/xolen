@@ -21,7 +21,7 @@ while [[ $# -gt 0 ]]; do
       cat <<'USAGE'
 Usage: bash setups/android/build-apk.sh [options]
 
-Build and sign Android ARM64 APK for Linux Xplorar.
+Build and sign Android ARM64 APK for XOLEN.
 
 Options:
   --out-dir <dir>   Output directory for signed APK (default: dist-android)
@@ -88,7 +88,7 @@ if [[ "$DEBUG_BUILD" -eq 1 ]]; then
     echo "Error: No debug APK found under src-tauri/gen/android/app/build/outputs/apk" >&2
     exit 1
   fi
-  OUT_APK="${OUT_DIR}/linux-xplorar-v${VERSION}-android-arm64-debug.apk"
+  OUT_APK="${OUT_DIR}/xolen-v${VERSION}-android-arm64-debug.apk"
   cp -f "$APK_RAW" "$OUT_APK"
   echo "==> Created debug APK: ${OUT_APK}"
   exit 0
@@ -108,7 +108,7 @@ trap 'rm -f "$TMP_ALIGNED"' EXIT
 "${BUILD_TOOLS}/zipalign" -f -p 4 "$APK_RAW" "$TMP_ALIGNED"
 
 if [[ -n "${ANDROID_KEYSTORE_PATH:-}" && -f "${ANDROID_KEYSTORE_PATH}" ]]; then
-  OUT_APK="${OUT_DIR}/linux-xplorar-v${VERSION}-android-arm64.apk"
+  OUT_APK="${OUT_DIR}/xolen-v${VERSION}-android-arm64.apk"
   "${BUILD_TOOLS}/apksigner" sign \
     --v1-signing-enabled true \
     --v2-signing-enabled true \
@@ -122,7 +122,7 @@ elif [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
   TMP_KS="$(mktemp --suffix=.keystore)"
   trap 'rm -f "$TMP_ALIGNED" "$TMP_KS"' EXIT
   echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$TMP_KS"
-  OUT_APK="${OUT_DIR}/linux-xplorar-v${VERSION}-android-arm64.apk"
+  OUT_APK="${OUT_DIR}/xolen-v${VERSION}-android-arm64.apk"
   "${BUILD_TOOLS}/apksigner" sign \
     --v1-signing-enabled true \
     --v2-signing-enabled true \
@@ -146,7 +146,7 @@ else
       -validity 10000 \
       -dname "CN=Android Debug,O=Android,C=US"
   fi
-  OUT_APK="${OUT_DIR}/linux-xplorar-v${VERSION}-android-arm64-devsigned.apk"
+  OUT_APK="${OUT_DIR}/xolen-v${VERSION}-android-arm64-devsigned.apk"
   "${BUILD_TOOLS}/apksigner" sign \
     --v1-signing-enabled true \
     --v2-signing-enabled true \

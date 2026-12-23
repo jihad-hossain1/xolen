@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::XplorarResult;
+use crate::error::XolenResult;
 use crate::vfs::{SortField, SortOrder};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,7 +158,7 @@ pub fn load_config() -> AppConfig {
     AppConfig::default()
 }
 
-pub fn save_config(cfg: &AppConfig) -> XplorarResult<()> {
+pub fn save_config(cfg: &AppConfig) -> XolenResult<()> {
     let path = config_file_path();
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;

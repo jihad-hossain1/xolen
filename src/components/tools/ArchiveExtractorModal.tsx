@@ -12,24 +12,24 @@ import {
 } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { formatBytes, joinPath, parentPath, pathBaseName } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import { detectViewerKind, useViewerStore } from "../../store/useViewerStore";
 import type { VfsEntry } from "../../types/vfs";
 
 export const ArchiveExtractorModal: React.FC = () => {
-  const archiveViewerTabs = useXplorarStore((s) => s.archiveViewerTabs);
-  const activeArchiveTabId = useXplorarStore((s) => s.activeArchiveTabId);
-  const dualPane = useXplorarStore((s) => s.config.dual_pane ?? true);
-  const selectArchiveTab = useXplorarStore((s) => s.selectArchiveTab);
-  const minimizeArchiveViewer = useXplorarStore((s) => s.minimizeArchiveViewer);
-  const closeArchiveTab = useXplorarStore((s) => s.closeArchiveTab);
+  const archiveViewerTabs = useXolenStore((s) => s.archiveViewerTabs);
+  const activeArchiveTabId = useXolenStore((s) => s.activeArchiveTabId);
+  const dualPane = useXolenStore((s) => s.config.dual_pane ?? true);
+  const selectArchiveTab = useXolenStore((s) => s.selectArchiveTab);
+  const minimizeArchiveViewer = useXolenStore((s) => s.minimizeArchiveViewer);
+  const closeArchiveTab = useXolenStore((s) => s.closeArchiveTab);
   const activeTab = archiveViewerTabs.find((t) => t.id === activeArchiveTabId) ?? null;
   const archivePath = activeTab?.archivePath ?? null;
   const archiveViewerMinimized = activeArchiveTabId === null;
-  const extractArchiveToDir = useXplorarStore((s) => s.extractArchiveToDir);
-  const extractArchiveToOtherPane = useXplorarStore((s) => s.extractArchiveToOtherPane);
-  const openArchiveExtractPicker = useXplorarStore((s) => s.openArchiveExtractPicker);
-  const openChangeArchivePassword = useXplorarStore((s) => s.openChangeArchivePassword);
+  const extractArchiveToDir = useXolenStore((s) => s.extractArchiveToDir);
+  const extractArchiveToOtherPane = useXolenStore((s) => s.extractArchiveToOtherPane);
+  const openArchiveExtractPicker = useXolenStore((s) => s.openArchiveExtractPicker);
+  const openChangeArchivePassword = useXolenStore((s) => s.openChangeArchivePassword);
   const openViewer = useViewerStore((s) => s.openViewer);
 
   const [innerPrefix, setInnerPrefix] = useState("");

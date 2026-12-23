@@ -4,7 +4,7 @@ use std::path::Path;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DiskNode {
@@ -94,13 +94,13 @@ fn scan_recursive(path: &Path, depth: usize, max_tree_depth: usize) -> DiskNode 
     }
 }
 
-pub async fn scan_disk_map(root_path: String, max_depth: usize) -> XplorarResult<DiskNode> {
+pub async fn scan_disk_map(root_path: String, max_depth: usize) -> XolenResult<DiskNode> {
     let root = std::path::PathBuf::from(&root_path);
     if !root.exists() {
-        return Err(XplorarError::NotFound(root_path));
+        return Err(XolenError::NotFound(root_path));
     }
     let clamped_depth = max_depth.clamp(1, 6);
     tokio::task::spawn_blocking(move || Ok(scan_recursive(&root, 0, clamped_depth)))
         .await
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
 }

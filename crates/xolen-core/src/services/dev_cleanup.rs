@@ -12,7 +12,7 @@ use std::process::Command;
 #[cfg(not(target_os = "android"))]
 use rayon::prelude::*;
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -280,11 +280,11 @@ fn known_cache_candidates() -> Vec<(PathBuf, CleanupCategory, &'static str, &'st
     items
 }
 
-pub fn scan_dev_cleanup(root_path: &Path) -> XplorarResult<Vec<CleanupItem>> {
+pub fn scan_dev_cleanup(root_path: &Path) -> XolenResult<Vec<CleanupItem>> {
     #[cfg(target_os = "android")]
     {
         let _ = root_path;
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Dev & cache cleanup is only available on Linux and Windows desktop.".to_string(),
         ))
     }
@@ -394,10 +394,10 @@ fn query_runtime_images(runtime: &str) -> (bool, Vec<ContainerImageInfo>) {
     (true, images)
 }
 
-pub fn list_container_images() -> XplorarResult<ContainerScanResult> {
+pub fn list_container_images() -> XolenResult<ContainerScanResult> {
     #[cfg(target_os = "android")]
     {
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Docker and Podman inspection is only available on Linux and Windows desktop."
                 .to_string(),
         ))
@@ -417,11 +417,11 @@ pub fn list_container_images() -> XplorarResult<ContainerScanResult> {
     }
 }
 
-pub fn remove_container_image(runtime: &str, image_id: &str) -> XplorarResult<String> {
+pub fn remove_container_image(runtime: &str, image_id: &str) -> XolenResult<String> {
     #[cfg(target_os = "android")]
     {
         let _ = (runtime, image_id);
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Docker/Podman is not available on Android.".to_string(),
         ))
     }
@@ -429,20 +429,20 @@ pub fn remove_container_image(runtime: &str, image_id: &str) -> XplorarResult<St
     #[cfg(not(target_os = "android"))]
     {
         if runtime != "docker" && runtime != "podman" {
-            return Err(XplorarError::InvalidArgument(format!(
+            return Err(XolenError::InvalidArgument(format!(
                 "Unsupported container runtime: {runtime}"
             )));
         }
         if image_id.trim().is_empty() || image_id.starts_with('-') {
-            return Err(XplorarError::InvalidArgument("Invalid image ID".to_string()));
+            return Err(XolenError::InvalidArgument("Invalid image ID".to_string()));
         }
         let out = new_cli_command(runtime)
             .args(["rmi", image_id.trim()])
             .output()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke {runtime}: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to invoke {runtime}: {e}")))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(XplorarError::CommandFailed(if err.is_empty() {
+            return Err(XolenError::CommandFailed(if err.is_empty() {
                 format!("{runtime} rmi failed")
             } else {
                 err
@@ -452,11 +452,11 @@ pub fn remove_container_image(runtime: &str, image_id: &str) -> XplorarResult<St
     }
 }
 
-pub fn prune_container_images(runtime: &str) -> XplorarResult<String> {
+pub fn prune_container_images(runtime: &str) -> XolenResult<String> {
     #[cfg(target_os = "android")]
     {
         let _ = runtime;
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Docker/Podman is not available on Android.".to_string(),
         ))
     }
@@ -464,17 +464,17 @@ pub fn prune_container_images(runtime: &str) -> XplorarResult<String> {
     #[cfg(not(target_os = "android"))]
     {
         if runtime != "docker" && runtime != "podman" {
-            return Err(XplorarError::InvalidArgument(format!(
+            return Err(XolenError::InvalidArgument(format!(
                 "Unsupported container runtime: {runtime}"
             )));
         }
         let out = new_cli_command(runtime)
             .args(["image", "prune", "-f"])
             .output()
-            .map_err(|e| XplorarError::CommandFailed(format!("Failed to invoke {runtime}: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to invoke {runtime}: {e}")))?;
         if !out.status.success() {
             let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(XplorarError::CommandFailed(if err.is_empty() {
+            return Err(XolenError::CommandFailed(if err.is_empty() {
                 format!("{runtime} image prune failed")
             } else {
                 err

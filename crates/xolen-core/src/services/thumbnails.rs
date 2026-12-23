@@ -8,13 +8,13 @@ use std::time::UNIX_EPOCH;
 use base64::Engine;
 use image::ImageFormat;
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 fn cache_dir() -> PathBuf {
     crate::platform::app_cache_dir().join("thumbnails")
 }
 
-pub fn get_image_thumbnail_data_uri(path: &Path, max_dim: u32) -> XplorarResult<String> {
+pub fn get_image_thumbnail_data_uri(path: &Path, max_dim: u32) -> XolenResult<String> {
     let meta = fs::metadata(path)?;
     let mtime = meta
         .modified()
@@ -36,13 +36,13 @@ pub fn get_image_thumbnail_data_uri(path: &Path, max_dim: u32) -> XplorarResult<
         fs::read(&cached)?
     } else {
         let img = image::open(path)
-            .map_err(|e| XplorarError::CommandFailed(format!("Image decode failed: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Image decode failed: {e}")))?;
         let thumb = img.thumbnail(max_dim.clamp(32, 512), max_dim.clamp(32, 512));
         let mut buf = Cursor::new(Vec::new());
         thumb
             .to_rgb8()
             .write_to(&mut buf, ImageFormat::Jpeg)
-            .map_err(|e| XplorarError::CommandFailed(format!("Thumbnail encode failed: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Thumbnail encode failed: {e}")))?;
         let data = buf.into_inner();
         let _ = fs::create_dir_all(&dir);
         let _ = fs::write(&cached, &data);

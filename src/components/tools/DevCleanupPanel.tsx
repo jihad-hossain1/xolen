@@ -16,7 +16,7 @@ import {
   matchesQuickFilter,
   type CleanupQuickFilterId,
 } from "../../lib/cleanupFilters";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { CleanupCategory, CleanupItem } from "../../types/vfs";
 
 interface DevCleanupPanelProps {
@@ -71,8 +71,8 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
   onOpenFolder,
   onLoadingChange,
 }) => {
-  const pushToast = useXplorarStore((s) => s.pushToast);
-  const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
+  const pushToast = useXolenStore((s) => s.pushToast);
+  const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
 
   const [items, setItems] = useState<CleanupItem[]>([]);
   const [scanned, setScanned] = useState(false);

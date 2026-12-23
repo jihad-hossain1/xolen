@@ -16,7 +16,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 
 interface CenterToolbarProps {
   onNewFolder: () => void;
@@ -37,17 +37,17 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
   onSearch,
   onFeedback,
 }) => {
-  const activePane = useXplorarStore((s) => s.activePane);
-  const platform = useXplorarStore((s) => s.platform);
-  const dualPane = useXplorarStore((s) => s.config.dual_pane ?? true);
-  const toolbarButtons = useXplorarStore((s) => s.config.toolbar_buttons);
-  const clipboard = useXplorarStore((s) => s.clipboard);
-  const transferToOtherPane = useXplorarStore((s) => s.transferToOtherPane);
-  const copyToClipboard = useXplorarStore((s) => s.copyToClipboard);
-  const pasteFromClipboard = useXplorarStore((s) => s.pasteFromClipboard);
-  const deleteSelected = useXplorarStore((s) => s.deleteSelected);
-  const swapPanes = useXplorarStore((s) => s.swapPanes);
-  const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
+  const activePane = useXolenStore((s) => s.activePane);
+  const platform = useXolenStore((s) => s.platform);
+  const dualPane = useXolenStore((s) => s.config.dual_pane ?? true);
+  const toolbarButtons = useXolenStore((s) => s.config.toolbar_buttons);
+  const clipboard = useXolenStore((s) => s.clipboard);
+  const transferToOtherPane = useXolenStore((s) => s.transferToOtherPane);
+  const copyToClipboard = useXolenStore((s) => s.copyToClipboard);
+  const pasteFromClipboard = useXolenStore((s) => s.pasteFromClipboard);
+  const deleteSelected = useXolenStore((s) => s.deleteSelected);
+  const swapPanes = useXolenStore((s) => s.swapPanes);
+  const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
 
   const has = (id: string) => toolbarButtons.length === 0 || toolbarButtons.includes(id);
   const arrow = activePane === "left" ? "→" : "←";

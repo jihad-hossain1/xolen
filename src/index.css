@@ -54,7 +54,7 @@
 }
 
 /* 3. X-plore Classic (Slate-Teal) */
-:root[data-theme="xplore"] {
+:root[data-theme="xolen"] {
   color-scheme: dark;
   --color-zinc-950: #0a151b;
   --color-zinc-900: #10212b;

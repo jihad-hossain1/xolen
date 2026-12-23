@@ -103,9 +103,12 @@ export function loadWindowRect(
   storageKey: string,
   viewportW: number,
   viewportH: number,
+  legacyStorageKey?: string,
 ): WindowRect {
   try {
-    const raw = window.localStorage.getItem(storageKey);
+    const raw =
+      window.localStorage.getItem(storageKey) ??
+      (legacyStorageKey ? window.localStorage.getItem(legacyStorageKey) : null);
     if (!raw) return getDefaultWindowRect(viewportW, viewportH);
     const parsed = JSON.parse(raw) as Partial<WindowRect>;
     if (

@@ -26,7 +26,7 @@ while [[ $# -gt 0 ]]; do
       cat <<'USAGE'
 Usage: bash setups/linux/build.sh [options]
 
-Build release Linux packages (AppImage, DEB, RPM) for Linux Xplorar.
+Build release Linux packages (AppImage, DEB, RPM) for XOLEN.
 
 Options:
   --out-dir <dir>    Output directory for copied bundles (default: dist-linux)
@@ -64,7 +64,7 @@ if [[ "$SKIP_TESTS" -eq 0 ]]; then
   echo "==> Running verification checks"
   npm run build
   npm test
-  cargo test -p xplorar-core
+  cargo test -p xolen-core
 fi
 
 BUILD_ARGS=()

@@ -1,6 +1,6 @@
 # Android (arm64) — Setup, Dev & APK Build Guide
 
-Initialize, develop, and build signed **Linux Xplorar** Android `.apk` packages (`aarch64-linux-android`) from either **Linux** or **Windows**.
+Initialize, develop, and build signed **XOLEN** Android `.apk` packages (`aarch64-linux-android`) from either **Linux** or **Windows**.
 
 ## Scripts in This Directory
 

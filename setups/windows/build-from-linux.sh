@@ -26,7 +26,7 @@ while [[ $# -gt 0 ]]; do
       cat <<'USAGE'
 Usage: bash setups/windows/build-from-linux.sh [options]
 
-Cross-compile Linux Xplorar for Windows x64 (x86_64-pc-windows-msvc) from Linux.
+Cross-compile XOLEN for Windows x64 (x86_64-pc-windows-msvc) from Linux.
 
 Options:
   --out-dir <dir>   Output directory for release artifacts (default: dist-windows)
@@ -75,7 +75,7 @@ if [[ -z "$VERSION" ]]; then
   exit 1
 fi
 
-echo "==> Building Linux Xplorar v${VERSION} for Windows (x86_64-pc-windows-msvc)"
+echo "==> Building XOLEN v${VERSION} for Windows (x86_64-pc-windows-msvc)"
 
 if ! rustup target list --installed | grep -qx "x86_64-pc-windows-msvc"; then
   echo "==> Adding Rust target x86_64-pc-windows-msvc"
@@ -92,7 +92,7 @@ if [[ "$SKIP_TESTS" -eq 0 ]]; then
   npm run build
   npm test
   echo "==> Running Rust core tests"
-  cargo test -p xplorar-core
+  cargo test -p xolen-core
 fi
 
 if [[ "$PORTABLE_ONLY" -eq 1 ]]; then
@@ -105,7 +105,7 @@ fi
 
 CARGO_TARGET_ROOT="${CARGO_TARGET_DIR:-target}"
 TARGET_RELEASE_DIR="${CARGO_TARGET_ROOT}/x86_64-pc-windows-msvc/release"
-EXE_PATH="${TARGET_RELEASE_DIR}/linux-xplorar.exe"
+EXE_PATH="${TARGET_RELEASE_DIR}/xolen.exe"
 if [[ ! -f "$EXE_PATH" ]]; then
   echo "Error: expected executable not found at ${EXE_PATH}" >&2
   exit 1
@@ -113,7 +113,7 @@ fi
 
 mkdir -p "$OUT_DIR"
 
-PORTABLE_ZIP="${OUT_DIR}/linux-xplorar-v${VERSION}-windows-x64-portable.zip"
+PORTABLE_ZIP="${OUT_DIR}/xolen-v${VERSION}-windows-x64-portable.zip"
 rm -f "$PORTABLE_ZIP"
 if command -v zip >/dev/null 2>&1; then
   zip -j -q "$PORTABLE_ZIP" "$EXE_PATH"
@@ -134,7 +134,7 @@ if [[ "$PORTABLE_ONLY" -eq 0 ]]; then
     echo "Error: NSIS installer (*-setup.exe) not found under ${TARGET_RELEASE_DIR}/bundle/nsis" >&2
     exit 1
   fi
-  OUT_SETUP="${OUT_DIR}/linux-xplorar-v${VERSION}-windows-x64-setup.exe"
+  OUT_SETUP="${OUT_DIR}/xolen-v${VERSION}-windows-x64-setup.exe"
   cp -f "$SETUP_EXE" "$OUT_SETUP"
   echo "==> Created NSIS installer: ${OUT_SETUP}"
 fi

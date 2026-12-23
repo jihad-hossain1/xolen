@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes, pathBaseName, splitPathBreadcrumbs } from "../../lib/format";
-import { useXplorarStore, type DiskMapMode } from "../../store/useXplorarStore";
+import { useXolenStore, type DiskMapMode } from "../../store/useXolenStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 import { DevCleanupPanel } from "./DevCleanupPanel";
 import { ContainerCleanupPanel } from "./ContainerCleanupPanel";
@@ -36,23 +36,23 @@ const TREEMAP_COLORS = [
 ];
 
 export const DiskMapView: React.FC = () => {
-  const activePane = useXplorarStore((s) => s.activePane);
-  const panes = useXplorarStore((s) => s.panes);
-  const platform = useXplorarStore((s) => s.platform);
-  const navigateRoot = useXplorarStore((s) => s.navigateRoot);
-  const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const activePane = useXolenStore((s) => s.activePane);
+  const panes = useXolenStore((s) => s.panes);
+  const platform = useXolenStore((s) => s.platform);
+  const navigateRoot = useXolenStore((s) => s.navigateRoot);
+  const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
-  const diskMapTabs = useXplorarStore((s) => s.diskMapTabs);
-  const activeDiskMapId = useXplorarStore((s) => s.activeDiskMapId);
-  const openDiskMap = useXplorarStore((s) => s.openDiskMap);
-  const selectDiskMapTab = useXplorarStore((s) => s.selectDiskMapTab);
-  const setDiskMapPath = useXplorarStore((s) => s.setDiskMapPath);
-  const runDiskMapScan = useXplorarStore((s) => s.runDiskMapScan);
-  const setDiskMapStack = useXplorarStore((s) => s.setDiskMapStack);
-  const setDiskMapMode = useXplorarStore((s) => s.setDiskMapMode);
-  const minimizeDiskMap = useXplorarStore((s) => s.minimizeDiskMap);
-  const closeDiskMapTab = useXplorarStore((s) => s.closeDiskMapTab);
+  const diskMapTabs = useXolenStore((s) => s.diskMapTabs);
+  const activeDiskMapId = useXolenStore((s) => s.activeDiskMapId);
+  const openDiskMap = useXolenStore((s) => s.openDiskMap);
+  const selectDiskMapTab = useXolenStore((s) => s.selectDiskMapTab);
+  const setDiskMapPath = useXolenStore((s) => s.setDiskMapPath);
+  const runDiskMapScan = useXolenStore((s) => s.runDiskMapScan);
+  const setDiskMapStack = useXolenStore((s) => s.setDiskMapStack);
+  const setDiskMapMode = useXolenStore((s) => s.setDiskMapMode);
+  const minimizeDiskMap = useXolenStore((s) => s.minimizeDiskMap);
+  const closeDiskMapTab = useXolenStore((s) => s.closeDiskMapTab);
 
   const [copiedPath, setCopiedPath] = useState(false);
   const [showPicker, setShowPicker] = useState(false);

@@ -4,67 +4,67 @@ use std::sync::Arc;
 use tauri::{Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
-use xplorar_core::config::store::{load_config, save_config, AppConfig};
-use xplorar_core::error::XplorarResult;
-use xplorar_core::jobs::manager::{ConflictStrategy, JobKind, JobManager, JobProgress};
-use xplorar_core::platform::{init_app_paths, AppPaths, PlatformCapabilities};
-use xplorar_core::services::app_manager::{
+use xolen_core::config::store::{load_config, save_config, AppConfig};
+use xolen_core::error::XolenResult;
+use xolen_core::jobs::manager::{ConflictStrategy, JobKind, JobManager, JobProgress};
+use xolen_core::platform::{init_app_paths, AppPaths, PlatformCapabilities};
+use xolen_core::services::app_manager::{
     launch_linux_app, list_apps_for_file, list_linux_apps, open_file_with_exec, uninstall_flatpak,
     DesktopAppMatch, LinuxAppInfo,
 };
-use xplorar_core::services::dev_cleanup::{
+use xolen_core::services::dev_cleanup::{
     list_container_images, prune_container_images, remove_container_image, scan_dev_cleanup,
     CleanupItem, ContainerScanResult,
 };
-use xplorar_core::services::disk_map::{scan_disk_map, DiskNode};
-use xplorar_core::services::file_viewer::{
+use xolen_core::services::disk_map::{scan_disk_map, DiskNode};
+use xolen_core::services::file_viewer::{
     load_subtitle_as_vtt, read_file_base64, read_hex_chunk, read_text_file, write_text_file,
     HexChunk, TextFileContent,
 };
-use xplorar_core::services::git_explorer::{
+use xolen_core::services::git_explorer::{
     git_checkout_branch, git_commit_diff, inspect_git_repo, GitRepoSummary,
 };
-use xplorar_core::services::lan_server::{LanServerManager, LanServerStatus};
-use xplorar_core::services::pty_manager::PtyManager;
-use xplorar_core::services::sftp_client::{
+use xolen_core::services::lan_server::{LanServerManager, LanServerStatus};
+use xolen_core::services::pty_manager::PtyManager;
+use xolen_core::services::sftp_client::{
     sftp_delete, sftp_download, sftp_list_dir, sftp_mkdir, sftp_upload, SftpListResult,
     SftpTransferSummary,
 };
-use xplorar_core::services::remote::{
+use xolen_core::services::remote::{
     discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
     remote_list_dir, remote_test_connection, save_remote_profiles, DlnaDevice, RemoteEntry,
     RemoteProfile,
 };
-use xplorar_core::services::sqlite_reader::{
+use xolen_core::services::sqlite_reader::{
     list_tables, query_table_page, SqlitePageResult, SqliteTableInfo,
 };
-use xplorar_core::services::ssh_shell::{
+use xolen_core::services::ssh_shell::{
     list_local_ssh_keys, load_ssh_workspace, open_external_ssh_terminal, run_local_command,
     run_ssh_command, run_ssh_host_command, save_ssh_workspace, SshExecResult,
     SshHostExecOptions, SshWorkspaceData,
 };
-use xplorar_core::services::thumbnails::get_image_thumbnail_data_uri;
-use xplorar_core::services::vault::{VaultEntry, VaultService, VaultStatus};
-use xplorar_core::tools::batch_rename::{
+use xolen_core::services::thumbnails::get_image_thumbnail_data_uri;
+use xolen_core::services::vault::{VaultEntry, VaultService, VaultStatus};
+use xolen_core::tools::batch_rename::{
     apply_batch_rename, preview_batch_rename, BatchRenamePreviewItem, BatchRenameRule,
 };
-use xplorar_core::tools::search::{search_files, SearchHit, SearchQuery};
-use xplorar_core::vfs::archive::{
+use xolen_core::tools::search::{search_files, SearchHit, SearchQuery};
+use xolen_core::vfs::archive::{
     change_archive_password, create_archive, delete_from_zip, detect_archive_tools,
     extract_archive_with_password, ArchiveCreateOptions, ArchiveToolStatus,
 };
-use xplorar_core::vfs::drives::{list_drives, unmount_drive, DriveInfo};
-use xplorar_core::vfs::local::{
+use xolen_core::vfs::drives::{list_drives, unmount_drive, DriveInfo};
+use xolen_core::vfs::local::{
     clear_default_app_handler, home_dir_path, list_trash_entries, open_installer,
     open_with_system_app,
     purge_trash_entries, query_default_app, restore_trash_entries, set_permissions,
     MimeHandlerInfo, TrashEntry,
 };
-use xplorar_core::vfs::root_helper::{
+use xolen_core::vfs::root_helper::{
     is_windows_admin, relaunch_as_admin, root_chmod, root_copy, root_delete, root_mkdir, root_move,
     RootSession,
 };
-use xplorar_core::vfs::{ListOptions, VfsEntry, VfsRouter};
+use xolen_core::vfs::{ListOptions, VfsEntry, VfsRouter};
 
 pub struct AppState {
     pub vfs: Arc<VfsRouter>,
@@ -81,11 +81,11 @@ fn root_status(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-async fn root_unlock(state: State<'_, AppState>, password: String) -> XplorarResult<()> {
+async fn root_unlock(state: State<'_, AppState>, password: String) -> XolenResult<()> {
     let root = Arc::clone(&state.root);
     tokio::task::spawn_blocking(move || root.unlock(password))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -103,7 +103,7 @@ fn is_app_elevated(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-fn relaunch_elevated(app: tauri::AppHandle) -> XplorarResult<()> {
+fn relaunch_elevated(app: tauri::AppHandle) -> XolenResult<()> {
     relaunch_as_admin()?;
     app.exit(0);
     Ok(())
@@ -124,12 +124,12 @@ async fn vfs_list_dir(
     state: State<'_, AppState>,
     uri: String,
     options: ListOptions,
-) -> XplorarResult<Vec<VfsEntry>> {
+) -> XolenResult<Vec<VfsEntry>> {
     state.vfs.list_dir(&uri, &options).await
 }
 
 #[tauri::command]
-async fn vfs_stat(state: State<'_, AppState>, uri: String) -> XplorarResult<VfsEntry> {
+async fn vfs_stat(state: State<'_, AppState>, uri: String) -> XolenResult<VfsEntry> {
     state.vfs.stat(&uri).await
 }
 
@@ -138,19 +138,19 @@ async fn vfs_create_dir(
     state: State<'_, AppState>,
     uri: String,
     use_root: Option<bool>,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     if use_root.unwrap_or(false) {
         let root = Arc::clone(&state.root);
         let path = uri.strip_prefix("file://").unwrap_or(&uri).to_string();
         return tokio::task::spawn_blocking(move || root_mkdir(&root, Path::new(&path)))
             .await
-            .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
+            .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?;
     }
     state.vfs.create_dir(&uri).await
 }
 
 #[tauri::command]
-async fn vfs_create_file(state: State<'_, AppState>, uri: String) -> XplorarResult<()> {
+async fn vfs_create_file(state: State<'_, AppState>, uri: String) -> XolenResult<()> {
     state.vfs.create_file(&uri).await
 }
 
@@ -160,7 +160,7 @@ async fn vfs_rename(
     from_uri: String,
     to_uri: String,
     use_root: Option<bool>,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     if use_root.unwrap_or(false) {
         let root = Arc::clone(&state.root);
         let src = from_uri.strip_prefix("file://").unwrap_or(&from_uri).to_string();
@@ -169,7 +169,7 @@ async fn vfs_rename(
             root_move(&root, Path::new(&src), Path::new(&dst))
         })
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?;
     }
     state.vfs.rename(&from_uri, &to_uri).await
 }
@@ -180,7 +180,7 @@ async fn vfs_delete(
     uris: Vec<String>,
     permanent: bool,
     use_root: Option<bool>,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     if use_root.unwrap_or(false) {
         let root = Arc::clone(&state.root);
         return tokio::task::spawn_blocking(move || {
@@ -191,7 +191,7 @@ async fn vfs_delete(
             Ok(())
         })
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?;
     }
     for uri in uris {
         state.vfs.delete(&uri, permanent).await?;
@@ -205,63 +205,63 @@ async fn vfs_set_permissions(
     path: String,
     octal_mode: String,
     use_root: Option<bool>,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     if use_root.unwrap_or(false) {
         let root = Arc::clone(&state.root);
         return tokio::task::spawn_blocking(move || {
             root_chmod(&root, Path::new(&path), &octal_mode)
         })
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?;
     }
     let parsed = u32::from_str_radix(octal_mode.trim_start_matches('0'), 8)
         .or_else(|_| u32::from_str_radix(&octal_mode, 8))
-        .map_err(|e| xplorar_core::error::XplorarError::InvalidArgument(e.to_string()))?;
+        .map_err(|e| xolen_core::error::XolenError::InvalidArgument(e.to_string()))?;
     set_permissions(Path::new(&path), parsed)
 }
 
 #[tauri::command]
-async fn vfs_open_system(path: String) -> XplorarResult<()> {
+async fn vfs_open_system(path: String) -> XolenResult<()> {
     open_with_system_app(Path::new(&path))
 }
 
 #[tauri::command]
-async fn vfs_open_installer(path: String) -> XplorarResult<()> {
+async fn vfs_open_installer(path: String) -> XolenResult<()> {
     open_installer(Path::new(&path))
 }
 
 #[tauri::command]
-async fn vfs_query_mime(path: String) -> XplorarResult<MimeHandlerInfo> {
+async fn vfs_query_mime(path: String) -> XolenResult<MimeHandlerInfo> {
     query_default_app(Path::new(&path))
 }
 
 #[tauri::command]
-async fn vfs_clear_default_app(mime_type: String) -> XplorarResult<bool> {
+async fn vfs_clear_default_app(mime_type: String) -> XolenResult<bool> {
     clear_default_app_handler(&mime_type)
 }
 
 #[tauri::command]
-async fn list_system_drives() -> XplorarResult<Vec<DriveInfo>> {
+async fn list_system_drives() -> XolenResult<Vec<DriveInfo>> {
     list_drives()
 }
 
 #[tauri::command]
-async fn unmount_system_drive(device_path: String) -> XplorarResult<()> {
+async fn unmount_system_drive(device_path: String) -> XolenResult<()> {
     unmount_drive(&device_path)
 }
 
 #[tauri::command]
-async fn trash_list() -> XplorarResult<Vec<TrashEntry>> {
+async fn trash_list() -> XolenResult<Vec<TrashEntry>> {
     list_trash_entries()
 }
 
 #[tauri::command]
-async fn trash_restore(ids: Vec<String>) -> XplorarResult<usize> {
+async fn trash_restore(ids: Vec<String>) -> XolenResult<usize> {
     restore_trash_entries(&ids)
 }
 
 #[tauri::command]
-async fn trash_purge(ids: Vec<String>) -> XplorarResult<usize> {
+async fn trash_purge(ids: Vec<String>) -> XolenResult<usize> {
     purge_trash_entries(&ids)
 }
 
@@ -274,7 +274,7 @@ async fn job_start_transfer(
     destination_dir: String,
     conflict: ConflictStrategy,
     use_root: Option<bool>,
-) -> XplorarResult<String> {
+) -> XolenResult<String> {
     if use_root.unwrap_or(false) {
         let root = Arc::clone(&state.root);
         return tokio::task::spawn_blocking(move || {
@@ -291,7 +291,7 @@ async fn job_start_transfer(
             Ok("root-op".to_string())
         })
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?;
     }
 
     let handle = app.clone();
@@ -326,7 +326,7 @@ fn job_clear_finished(state: State<'_, AppState>) {
 async fn tool_batch_rename_preview(
     paths: Vec<String>,
     rule: BatchRenameRule,
-) -> XplorarResult<Vec<BatchRenamePreviewItem>> {
+) -> XolenResult<Vec<BatchRenamePreviewItem>> {
     preview_batch_rename(&paths, &rule)
 }
 
@@ -334,12 +334,12 @@ async fn tool_batch_rename_preview(
 async fn tool_batch_rename_apply(
     paths: Vec<String>,
     rule: BatchRenameRule,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     apply_batch_rename(&paths, &rule)
 }
 
 #[tauri::command]
-async fn tool_search(query: SearchQuery) -> XplorarResult<Vec<SearchHit>> {
+async fn tool_search(query: SearchQuery) -> XolenResult<Vec<SearchHit>> {
     search_files(query, CancellationToken::new()).await
 }
 
@@ -349,7 +349,7 @@ async fn config_load() -> AppConfig {
 }
 
 #[tauri::command]
-async fn config_save(config: AppConfig) -> XplorarResult<()> {
+async fn config_save(config: AppConfig) -> XolenResult<()> {
     save_config(&config)
 }
 
@@ -365,10 +365,10 @@ async fn archive_create(
     sources: Vec<String>,
     output_path: String,
     options: ArchiveCreateOptions,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     tokio::task::spawn_blocking(move || create_archive(&sources, Path::new(&output_path), &options))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -377,7 +377,7 @@ async fn archive_extract(
     internal_prefix: Option<String>,
     dest_dir: String,
     password: Option<String>,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     tokio::task::spawn_blocking(move || {
         extract_archive_with_password(
             Path::new(&archive_path),
@@ -387,7 +387,7 @@ async fn archive_extract(
         )
     })
     .await
-    .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+    .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -395,7 +395,7 @@ async fn archive_change_password(
     archive_path: String,
     old_password: Option<String>,
     new_password: Option<String>,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     tokio::task::spawn_blocking(move || {
         change_archive_password(
             Path::new(&archive_path),
@@ -404,17 +404,17 @@ async fn archive_change_password(
         )
     })
     .await
-    .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+    .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
 async fn archive_delete_zip_entries(
     archive_path: String,
     internal_paths: Vec<String>,
-) -> XplorarResult<usize> {
+) -> XolenResult<usize> {
     tokio::task::spawn_blocking(move || delete_from_zip(Path::new(&archive_path), &internal_paths))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -422,12 +422,12 @@ async fn viewer_read_text(
     state: State<'_, AppState>,
     uri: String,
     max_bytes: Option<usize>,
-) -> XplorarResult<TextFileContent> {
+) -> XolenResult<TextFileContent> {
     read_text_file(&state.vfs, &uri, max_bytes.unwrap_or(2 * 1024 * 1024)).await
 }
 
 #[tauri::command]
-async fn viewer_write_text(path: String, content: String) -> XplorarResult<()> {
+async fn viewer_write_text(path: String, content: String) -> XolenResult<()> {
     write_text_file(Path::new(&path), &content)
 }
 
@@ -437,7 +437,7 @@ async fn viewer_read_hex_chunk(
     uri: String,
     offset: u64,
     length: usize,
-) -> XplorarResult<HexChunk> {
+) -> XolenResult<HexChunk> {
     read_hex_chunk(&state.vfs, &uri, offset, length).await
 }
 
@@ -446,20 +446,20 @@ async fn viewer_read_base64(
     state: State<'_, AppState>,
     uri: String,
     max_bytes: Option<usize>,
-) -> XplorarResult<String> {
+) -> XolenResult<String> {
     read_file_base64(&state.vfs, &uri, max_bytes.unwrap_or(50 * 1024 * 1024)).await
 }
 
 #[tauri::command]
-async fn viewer_load_subtitle_vtt(path: String) -> XplorarResult<String> {
+async fn viewer_load_subtitle_vtt(path: String) -> XolenResult<String> {
     load_subtitle_as_vtt(Path::new(&path))
 }
 
 #[tauri::command]
-async fn viewer_sqlite_tables(path: String) -> XplorarResult<Vec<SqliteTableInfo>> {
+async fn viewer_sqlite_tables(path: String) -> XolenResult<Vec<SqliteTableInfo>> {
     tokio::task::spawn_blocking(move || list_tables(Path::new(&path)))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -468,54 +468,54 @@ async fn viewer_sqlite_page(
     table: String,
     limit: i64,
     offset: i64,
-) -> XplorarResult<SqlitePageResult> {
+) -> XolenResult<SqlitePageResult> {
     tokio::task::spawn_blocking(move || query_table_page(Path::new(&path), &table, limit, offset))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn viewer_get_thumbnail(path: String, max_dim: Option<u32>) -> XplorarResult<String> {
+async fn viewer_get_thumbnail(path: String, max_dim: Option<u32>) -> XolenResult<String> {
     tokio::task::spawn_blocking(move || {
         get_image_thumbnail_data_uri(Path::new(&path), max_dim.unwrap_or(96))
     })
     .await
-    .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+    .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 // --- Phase 3: Disk Map, Encrypted Vault, App Manager, Git ---
 
 #[tauri::command]
-async fn tool_disk_map(root_path: String, max_depth: Option<usize>) -> XplorarResult<DiskNode> {
+async fn tool_disk_map(root_path: String, max_depth: Option<usize>) -> XolenResult<DiskNode> {
     scan_disk_map(root_path, max_depth.unwrap_or(4)).await
 }
 
 #[tauri::command]
-async fn cleanup_scan(root_path: String) -> XplorarResult<Vec<CleanupItem>> {
+async fn cleanup_scan(root_path: String) -> XolenResult<Vec<CleanupItem>> {
     tokio::task::spawn_blocking(move || scan_dev_cleanup(Path::new(&root_path)))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn container_list_images() -> XplorarResult<ContainerScanResult> {
+async fn container_list_images() -> XolenResult<ContainerScanResult> {
     tokio::task::spawn_blocking(list_container_images)
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn container_remove_image(runtime: String, image_id: String) -> XplorarResult<String> {
+async fn container_remove_image(runtime: String, image_id: String) -> XolenResult<String> {
     tokio::task::spawn_blocking(move || remove_container_image(&runtime, &image_id))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn container_prune_images(runtime: String) -> XplorarResult<String> {
+async fn container_prune_images(runtime: String) -> XolenResult<String> {
     tokio::task::spawn_blocking(move || prune_container_images(&runtime))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -524,12 +524,12 @@ fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 }
 
 #[tauri::command]
-async fn vault_init(state: State<'_, AppState>, password: String) -> XplorarResult<VaultStatus> {
+async fn vault_init(state: State<'_, AppState>, password: String) -> XolenResult<VaultStatus> {
     state.vault.init(&password)
 }
 
 #[tauri::command]
-async fn vault_unlock(state: State<'_, AppState>, password: String) -> XplorarResult<VaultStatus> {
+async fn vault_unlock(state: State<'_, AppState>, password: String) -> XolenResult<VaultStatus> {
     state.vault.unlock(&password)
 }
 
@@ -539,7 +539,7 @@ fn vault_lock(state: State<'_, AppState>) -> VaultStatus {
 }
 
 #[tauri::command]
-async fn vault_list(state: State<'_, AppState>) -> XplorarResult<Vec<VaultEntry>> {
+async fn vault_list(state: State<'_, AppState>) -> XolenResult<Vec<VaultEntry>> {
     state.vault.list_entries()
 }
 
@@ -548,11 +548,11 @@ async fn vault_add_files(
     state: State<'_, AppState>,
     paths: Vec<String>,
     delete_originals: bool,
-) -> XplorarResult<Vec<VaultEntry>> {
+) -> XolenResult<Vec<VaultEntry>> {
     let vault = Arc::clone(&state.vault);
     tokio::task::spawn_blocking(move || vault.add_files(&paths, delete_originals))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -560,15 +560,15 @@ async fn vault_extract_file(
     state: State<'_, AppState>,
     id: String,
     dest_dir: String,
-) -> XplorarResult<String> {
+) -> XolenResult<String> {
     let vault = Arc::clone(&state.vault);
     tokio::task::spawn_blocking(move || vault.extract_file(&id, Path::new(&dest_dir)))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn vault_delete_file(state: State<'_, AppState>, id: String) -> XplorarResult<()> {
+async fn vault_delete_file(state: State<'_, AppState>, id: String) -> XolenResult<()> {
     state.vault.delete_file(&id)
 }
 
@@ -580,48 +580,48 @@ async fn apps_list(include_system: bool) -> Vec<LinuxAppInfo> {
 }
 
 #[tauri::command]
-async fn apps_launch(app: LinuxAppInfo) -> XplorarResult<()> {
+async fn apps_launch(app: LinuxAppInfo) -> XolenResult<()> {
     launch_linux_app(&app)
 }
 
 #[tauri::command]
-async fn apps_uninstall_flatpak(app_id: String) -> XplorarResult<()> {
+async fn apps_uninstall_flatpak(app_id: String) -> XolenResult<()> {
     tokio::task::spawn_blocking(move || uninstall_flatpak(&app_id))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn apps_for_file(path: String) -> XplorarResult<Vec<DesktopAppMatch>> {
+async fn apps_for_file(path: String) -> XolenResult<Vec<DesktopAppMatch>> {
     tokio::task::spawn_blocking(move || list_apps_for_file(Path::new(&path)))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn apps_open_file_with(exec: String, path: String) -> XplorarResult<()> {
+async fn apps_open_file_with(exec: String, path: String) -> XolenResult<()> {
     open_file_with_exec(&exec, Path::new(&path))
 }
 
 #[tauri::command]
-async fn git_inspect(path: String) -> XplorarResult<GitRepoSummary> {
+async fn git_inspect(path: String) -> XolenResult<GitRepoSummary> {
     tokio::task::spawn_blocking(move || inspect_git_repo(Path::new(&path)))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn git_commit_diff_cmd(repo_root: String, commit_hash: String) -> XplorarResult<String> {
+async fn git_commit_diff_cmd(repo_root: String, commit_hash: String) -> XolenResult<String> {
     tokio::task::spawn_blocking(move || git_commit_diff(Path::new(&repo_root), &commit_hash))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
-async fn git_checkout_branch_cmd(repo_root: String, branch: String) -> XplorarResult<()> {
+async fn git_checkout_branch_cmd(repo_root: String, branch: String) -> XolenResult<()> {
     tokio::task::spawn_blocking(move || git_checkout_branch(Path::new(&repo_root), &branch))
         .await
-        .map_err(|e| xplorar_core::error::XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH Shell ---
@@ -637,7 +637,7 @@ async fn lan_server_start(
     root_dir: String,
     port: u16,
     pin: Option<String>,
-) -> XplorarResult<LanServerStatus> {
+) -> XolenResult<LanServerStatus> {
     state
         .lan_server
         .start(std::path::PathBuf::from(root_dir), port, pin)
@@ -655,17 +655,17 @@ async fn remote_profiles_load() -> Vec<RemoteProfile> {
 }
 
 #[tauri::command]
-async fn remote_profiles_save(profiles: Vec<RemoteProfile>) -> XplorarResult<()> {
+async fn remote_profiles_save(profiles: Vec<RemoteProfile>) -> XolenResult<()> {
     save_remote_profiles(&profiles)
 }
 
 #[tauri::command]
-async fn remote_browse(profile: RemoteProfile, sub_path: String) -> XplorarResult<Vec<RemoteEntry>> {
+async fn remote_browse(profile: RemoteProfile, sub_path: String) -> XolenResult<Vec<RemoteEntry>> {
     remote_list_dir(&profile, &sub_path).await
 }
 
 #[tauri::command]
-async fn remote_test(profile: RemoteProfile) -> XplorarResult<String> {
+async fn remote_test(profile: RemoteProfile) -> XolenResult<String> {
     remote_test_connection(&profile).await
 }
 
@@ -674,7 +674,7 @@ async fn remote_download_file(
     profile: RemoteProfile,
     remote_path: String,
     local_dest_dir: String,
-) -> XplorarResult<String> {
+) -> XolenResult<String> {
     remote_download(&profile, &remote_path, Path::new(&local_dest_dir)).await
 }
 
@@ -698,7 +698,7 @@ async fn ssh_exec_command(
     port: Option<u16>,
     username: Option<String>,
     command: String,
-) -> XplorarResult<SshExecResult> {
+) -> XolenResult<SshExecResult> {
     run_ssh_command(host, port, username, command).await
 }
 
@@ -708,7 +708,7 @@ fn ssh_workspace_load() -> SshWorkspaceData {
 }
 
 #[tauri::command]
-fn ssh_workspace_save(data: SshWorkspaceData) -> XplorarResult<()> {
+fn ssh_workspace_save(data: SshWorkspaceData) -> XolenResult<()> {
     save_ssh_workspace(&data)
 }
 
@@ -718,17 +718,17 @@ fn ssh_list_local_keys() -> Vec<String> {
 }
 
 #[tauri::command]
-async fn ssh_exec_host(opts: SshHostExecOptions) -> XplorarResult<SshExecResult> {
+async fn ssh_exec_host(opts: SshHostExecOptions) -> XolenResult<SshExecResult> {
     run_ssh_host_command(opts).await
 }
 
 #[tauri::command]
-async fn ssh_exec_local(command: String, cwd: Option<String>) -> XplorarResult<SshExecResult> {
+async fn ssh_exec_local(command: String, cwd: Option<String>) -> XolenResult<SshExecResult> {
     run_local_command(command, cwd).await
 }
 
 #[tauri::command]
-fn ssh_open_external(opts: SshHostExecOptions) -> XplorarResult<()> {
+fn ssh_open_external(opts: SshHostExecOptions) -> XolenResult<()> {
     open_external_ssh_terminal(&opts)
 }
 
@@ -752,7 +752,7 @@ fn pty_start_local(
     cols: u16,
     rows: u16,
     cwd: Option<String>,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     let sid_out = session_id.clone();
     let sid_exit = session_id.clone();
     let app_out = app.clone();
@@ -792,7 +792,7 @@ async fn pty_start_ssh(
     rows: u16,
     opts: SshHostExecOptions,
     startup_command: Option<String>,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     let sid_out = session_id.clone();
     let sid_exit = session_id.clone();
     let app_out = app.clone();
@@ -825,7 +825,7 @@ async fn pty_start_ssh(
 }
 
 #[tauri::command]
-fn pty_write(state: State<'_, AppState>, session_id: String, data: String) -> XplorarResult<()> {
+fn pty_write(state: State<'_, AppState>, session_id: String, data: String) -> XolenResult<()> {
     state.pty.write(&session_id, &data)
 }
 
@@ -835,12 +835,12 @@ fn pty_resize(
     session_id: String,
     cols: u16,
     rows: u16,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     state.pty.resize(&session_id, cols, rows)
 }
 
 #[tauri::command]
-fn pty_close(state: State<'_, AppState>, session_id: String) -> XplorarResult<()> {
+fn pty_close(state: State<'_, AppState>, session_id: String) -> XolenResult<()> {
     state.pty.close(&session_id)
 }
 
@@ -848,7 +848,7 @@ fn pty_close(state: State<'_, AppState>, session_id: String) -> XplorarResult<()
 async fn sftp_host_list(
     opts: SshHostExecOptions,
     remote_path: String,
-) -> XplorarResult<SftpListResult> {
+) -> XolenResult<SftpListResult> {
     sftp_list_dir(opts, remote_path).await
 }
 
@@ -858,7 +858,7 @@ async fn sftp_host_upload(
     opts: SshHostExecOptions,
     local_paths: Vec<String>,
     remote_dir: String,
-) -> XplorarResult<SftpTransferSummary> {
+) -> XolenResult<SftpTransferSummary> {
     sftp_upload(opts, local_paths, remote_dir, move |progress| {
         let _ = app.emit("sftp-progress", progress);
     })
@@ -871,7 +871,7 @@ async fn sftp_host_download(
     opts: SshHostExecOptions,
     remote_paths: Vec<String>,
     local_dir: String,
-) -> XplorarResult<SftpTransferSummary> {
+) -> XolenResult<SftpTransferSummary> {
     sftp_download(opts, remote_paths, local_dir, move |progress| {
         let _ = app.emit("sftp-progress", progress);
     })
@@ -879,7 +879,7 @@ async fn sftp_host_download(
 }
 
 #[tauri::command]
-async fn sftp_host_mkdir(opts: SshHostExecOptions, remote_path: String) -> XplorarResult<()> {
+async fn sftp_host_mkdir(opts: SshHostExecOptions, remote_path: String) -> XolenResult<()> {
     sftp_mkdir(opts, remote_path).await
 }
 
@@ -888,7 +888,7 @@ async fn sftp_host_delete(
     opts: SshHostExecOptions,
     remote_path: String,
     is_dir: bool,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     sftp_delete(opts, remote_path, is_dir).await
 }
 
@@ -897,7 +897,7 @@ pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let resolver = app.path();
-            let fallback_base = std::env::temp_dir().join("linux-xplorar");
+            let fallback_base = std::env::temp_dir().join("xolen");
             let config_dir = resolver
                 .app_config_dir()
                 .unwrap_or_else(|_| fallback_base.clone());
@@ -1028,5 +1028,5 @@ pub fn run() {
             sftp_host_delete,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Linux Xplorar");
+        .expect("error while running XOLEN");
 }

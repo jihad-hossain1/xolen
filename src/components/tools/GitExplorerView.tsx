@@ -17,25 +17,25 @@ import {
 } from "lucide-react";
 import { formatCommitDiffAsMarkdown } from "../../lib/gitMarkdown";
 import { pathBaseName } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 
 export const GitExplorerView: React.FC = () => {
-  const gitTabs = useXplorarStore((s) => s.gitTabs);
-  const activeGitTabId = useXplorarStore((s) => s.activeGitTabId);
-  const activePane = useXplorarStore((s) => s.activePane);
-  const panes = useXplorarStore((s) => s.panes);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const gitTabs = useXolenStore((s) => s.gitTabs);
+  const activeGitTabId = useXolenStore((s) => s.activeGitTabId);
+  const activePane = useXolenStore((s) => s.activePane);
+  const panes = useXolenStore((s) => s.panes);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
-  const openNewGitTab = useXplorarStore((s) => s.openNewGitTab);
-  const selectGitTab = useXplorarStore((s) => s.selectGitTab);
-  const minimizeGitModal = useXplorarStore((s) => s.minimizeGitModal);
-  const closeGitTab = useXplorarStore((s) => s.closeGitTab);
-  const setGitTabPathInput = useXplorarStore((s) => s.setGitTabPathInput);
-  const inspectGitTab = useXplorarStore((s) => s.inspectGitTab);
-  const selectGitTabCommit = useXplorarStore((s) => s.selectGitTabCommit);
-  const checkoutGitTabBranch = useXplorarStore((s) => s.checkoutGitTabBranch);
-  const setGitTabViewMode = useXplorarStore((s) => s.setGitTabViewMode);
+  const openNewGitTab = useXolenStore((s) => s.openNewGitTab);
+  const selectGitTab = useXolenStore((s) => s.selectGitTab);
+  const minimizeGitModal = useXolenStore((s) => s.minimizeGitModal);
+  const closeGitTab = useXolenStore((s) => s.closeGitTab);
+  const setGitTabPathInput = useXolenStore((s) => s.setGitTabPathInput);
+  const inspectGitTab = useXolenStore((s) => s.inspectGitTab);
+  const selectGitTabCommit = useXolenStore((s) => s.selectGitTabCommit);
+  const checkoutGitTabBranch = useXolenStore((s) => s.checkoutGitTabBranch);
+  const setGitTabViewMode = useXolenStore((s) => s.setGitTabViewMode);
 
   const [showPicker, setShowPicker] = useState(false);
   const [copied, setCopied] = useState(false);

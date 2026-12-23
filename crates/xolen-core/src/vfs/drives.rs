@@ -3,7 +3,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DriveInfo {
@@ -76,7 +76,7 @@ fn collect_devices(devs: &[LsblkDevice], parent_rm: bool, out: &mut Vec<DriveInf
     }
 }
 
-pub fn list_drives() -> XplorarResult<Vec<DriveInfo>> {
+pub fn list_drives() -> XolenResult<Vec<DriveInfo>> {
     #[cfg(target_os = "android")]
     {
         let mut drives = vec![DriveInfo {
@@ -173,31 +173,31 @@ pub fn list_drives() -> XplorarResult<Vec<DriveInfo>> {
     }
 }
 
-pub fn unmount_drive(device_path: &str) -> XplorarResult<()> {
+pub fn unmount_drive(device_path: &str) -> XolenResult<()> {
     #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
     {
         let out = Command::new("udisksctl")
             .args(["unmount", "-b", device_path])
             .output()
-            .map_err(|e| XplorarError::CommandFailed(format!("udisksctl failed: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("udisksctl failed: {e}")))?;
 
         if !out.status.success() {
             let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-            return Err(XplorarError::CommandFailed(stderr));
+            return Err(XolenError::CommandFailed(stderr));
         }
         Ok(())
     }
     #[cfg(target_os = "windows")]
     {
         let _ = device_path;
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Safely eject removable drives from the Windows taskbar notification area".to_string(),
         ))
     }
     #[cfg(target_os = "android")]
     {
         let _ = device_path;
-        Err(XplorarError::InvalidArgument(
+        Err(XolenError::InvalidArgument(
             "Unmounting drives must be done from Android Settings → Storage".to_string(),
         ))
     }

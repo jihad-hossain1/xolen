@@ -1,14 +1,14 @@
 import React, { useState } from "react";
 import { Lock, ShieldAlert, X } from "lucide-react";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 
 export const RootPasswordDialog: React.FC = () => {
-  const rootPromptOpen = useXplorarStore((s) => s.rootPromptOpen);
-  const rootPromptReason = useXplorarStore((s) => s.rootPromptReason);
-  const rootPromptError = useXplorarStore((s) => s.rootPromptError);
-  const rootUnlocking = useXplorarStore((s) => s.rootUnlocking);
-  const unlockRoot = useXplorarStore((s) => s.unlockRoot);
-  const closeRootPrompt = useXplorarStore((s) => s.closeRootPrompt);
+  const rootPromptOpen = useXolenStore((s) => s.rootPromptOpen);
+  const rootPromptReason = useXolenStore((s) => s.rootPromptReason);
+  const rootPromptError = useXolenStore((s) => s.rootPromptError);
+  const rootUnlocking = useXolenStore((s) => s.rootUnlocking);
+  const unlockRoot = useXolenStore((s) => s.unlockRoot);
+  const closeRootPrompt = useXolenStore((s) => s.closeRootPrompt);
 
   const [password, setPassword] = useState("");
 

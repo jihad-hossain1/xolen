@@ -76,12 +76,15 @@ export const BUILTIN_SSH_COMMANDS: string[] = [
   "vim ",
 ];
 
-const USAGE_STORAGE_KEY = "xplorar.ssh.commandUsage.v1";
+const USAGE_STORAGE_KEY = "xolen.ssh.commandUsage.v1";
+const LEGACY_USAGE_STORAGE_KEY = "xplorar.ssh.commandUsage.v1";
 const MAX_TRACKED_COMMANDS = 150;
 
 export function loadCommandUsage(): CommandUsageMap {
   try {
-    const raw = window.localStorage.getItem(USAGE_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(USAGE_STORAGE_KEY) ??
+      window.localStorage.getItem(LEGACY_USAGE_STORAGE_KEY);
     if (!raw) return {};
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object") return {};

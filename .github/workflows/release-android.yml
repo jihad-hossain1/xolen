@@ -138,14 +138,14 @@ jobs:
           ls -lh "$APK_RAW"
 
           BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          ALIGNED_APK="$RUNNER_TEMP/linux-xplorar-aligned.apk"
+          ALIGNED_APK="$RUNNER_TEMP/xolen-aligned.apk"
           "$BUILD_TOOLS/zipalign" -f -p 4 "$APK_RAW" "$ALIGNED_APK"
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "Signing release APK with configured release keystore..."
             KEYSTORE_FILE="$RUNNER_TEMP/release.keystore"
             echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
-            OUT_APK="linux-xplorar-v${RELEASE_VERSION}-android-arm64.apk"
+            OUT_APK="xolen-v${RELEASE_VERSION}-android-arm64.apk"
             "$BUILD_TOOLS/apksigner" sign \
               --v1-signing-enabled true \
               --v2-signing-enabled true \
@@ -170,7 +170,7 @@ jobs:
                 -validity 10000 \
                 -dname "CN=Android Debug,O=Android,C=US"
             fi
-            OUT_APK="linux-xplorar-v${RELEASE_VERSION}-android-arm64-devsigned.apk"
+            OUT_APK="xolen-v${RELEASE_VERSION}-android-arm64-devsigned.apk"
             "$BUILD_TOOLS/apksigner" sign \
               --v1-signing-enabled true \
               --v2-signing-enabled true \
@@ -192,9 +192,9 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          FILES=(linux-xplorar-v*.apk)
+          FILES=(xolen-v*.apk)
           if [ ${#FILES[@]} -eq 0 ]; then
-            echo "Error: no built APK matching linux-xplorar-v*.apk found" >&2
+            echo "Error: no built APK matching xolen-v*.apk found" >&2
             exit 1
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -203,7 +203,7 @@ jobs:
           else
             echo "Release $TAG does not exist yet; creating it with Android APK..."
             gh release create "$TAG" "${FILES[@]}" \
-              --title "Linux Xplorar $TAG" \
+              --title "XOLEN $TAG" \
               --notes "Manual Android arm64 release APK." \
               --target "${GITHUB_SHA}"
           fi

@@ -37,7 +37,7 @@ try {
         throw "Failed to read version from package.json"
     }
 
-    Write-Host "==> Building Linux Xplorar v$Version for Windows (x86_64-pc-windows-msvc)"
+    Write-Host "==> Building XOLEN v$Version for Windows (x86_64-pc-windows-msvc)"
 
     $InstalledTargets = & rustup target list --installed
     if ($LASTEXITCODE -ne 0) {
@@ -58,7 +58,7 @@ try {
         Invoke-Checked "npm" @("run", "build")
         Invoke-Checked "npm" @("test")
         Write-Host "==> Running Rust core tests"
-        Invoke-Checked "cargo" @("test", "-p", "xplorar-core")
+        Invoke-Checked "cargo" @("test", "-p", "xolen-core")
     }
 
     $WindowsConf = Join-Path $RootDir "src-tauri\tauri.windows.conf.json"
@@ -77,7 +77,7 @@ try {
         Join-Path $RootDir "target"
     }
     $TargetReleaseDir = Join-Path $CargoTargetDir "x86_64-pc-windows-msvc\release"
-    $ExePath = Join-Path $TargetReleaseDir "linux-xplorar.exe"
+    $ExePath = Join-Path $TargetReleaseDir "xolen.exe"
     if (-not (Test-Path $ExePath)) {
         throw "Expected built executable not found at $ExePath"
     }
@@ -95,14 +95,14 @@ try {
         Remove-Item -Recurse -Force $PortableStage
     }
     New-Item -ItemType Directory -Force -Path $PortableStage | Out-Null
-    Copy-Item -Force -Path $ExePath -Destination (Join-Path $PortableStage "linux-xplorar.exe")
+    Copy-Item -Force -Path $ExePath -Destination (Join-Path $PortableStage "xolen.exe")
 
     $ReadmeContent = @"
-Linux Xplorar v$Version — Windows x64 Portable
+XOLEN v$Version — Windows x64 Portable
 ===============================================
 
 How to run:
-  Double-click linux-xplorar.exe (no installation required).
+  Double-click xolen.exe (no installation required).
 
 Requirements:
   Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10).
@@ -110,11 +110,11 @@ Requirements:
   it bundles the offline WebView2 installer automatically.
 
 Data & settings:
-  Configuration and vault data are stored in your user profile (%APPDATA%\linux-xplorar).
+  Configuration and vault data are stored in your user profile (%APPDATA%\xolen).
 "@
     Set-Content -Path (Join-Path $PortableStage "README.txt") -Value $ReadmeContent -Encoding UTF8
 
-    $PortableZip = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-windows-x64-portable.zip"
+    $PortableZip = Join-Path $ResolvedOutDir "xolen-v$Version-windows-x64-portable.zip"
     if (Test-Path $PortableZip) {
         Remove-Item -Force $PortableZip
     }
@@ -128,7 +128,7 @@ Data & settings:
         if (-not $MsiFile) {
             throw "MSI installer (*.msi) not found under $MsiDir"
         }
-        $OutMsi = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-windows-x64.msi"
+        $OutMsi = Join-Path $ResolvedOutDir "xolen-v$Version-windows-x64.msi"
         Copy-Item -Force -Path $MsiFile.FullName -Destination $OutMsi
         Write-Host "==> Created offline MSI installer: $OutMsi"
 
@@ -137,7 +137,7 @@ Data & settings:
         if (-not $SetupExe) {
             throw "NSIS installer (*-setup.exe) not found under $NsisDir"
         }
-        $OutSetupExe = Join-Path $ResolvedOutDir "linux-xplorar-v$Version-windows-x64-setup.exe"
+        $OutSetupExe = Join-Path $ResolvedOutDir "xolen-v$Version-windows-x64-setup.exe"
         Copy-Item -Force -Path $SetupExe.FullName -Destination $OutSetupExe
         Write-Host "==> Created offline NSIS installer: $OutSetupExe"
     }

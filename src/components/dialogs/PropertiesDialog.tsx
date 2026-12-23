@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes, formatDate } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { MimeHandlerInfo, VfsEntry } from "../../types/vfs";
 
 interface PropertiesDialogProps {
@@ -11,10 +11,10 @@ interface PropertiesDialogProps {
 }
 
 export const PropertiesDialog: React.FC<PropertiesDialogProps> = ({ entry, onClose }) => {
-  const rootMode = useXplorarStore((s) => s.config.root_mode);
-  const platform = useXplorarStore((s) => s.platform);
-  const pushToast = useXplorarStore((s) => s.pushToast);
-  const refreshBothPanes = useXplorarStore((s) => s.refreshBothPanes);
+  const rootMode = useXolenStore((s) => s.config.root_mode);
+  const platform = useXolenStore((s) => s.platform);
+  const pushToast = useXolenStore((s) => s.pushToast);
+  const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
 
   const [octal, setOctal] = useState(entry.permissions_octal ?? "0644");
   const [mime, setMime] = useState<MimeHandlerInfo | null>(null);

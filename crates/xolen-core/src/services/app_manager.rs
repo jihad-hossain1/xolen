@@ -6,7 +6,7 @@ use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -92,7 +92,7 @@ fn mime_matches(pattern: &str, target: &str) -> bool {
     false
 }
 
-pub fn list_apps_for_file(file_path: &Path) -> XplorarResult<Vec<DesktopAppMatch>> {
+pub fn list_apps_for_file(file_path: &Path) -> XolenResult<Vec<DesktopAppMatch>> {
     #[cfg(any(target_os = "android", target_os = "windows"))]
     {
         let _ = file_path;
@@ -153,10 +153,10 @@ pub fn list_apps_for_file(file_path: &Path) -> XplorarResult<Vec<DesktopAppMatch
     }
 }
 
-pub fn open_file_with_exec(exec_raw: &str, file_path: &Path) -> XplorarResult<()> {
+pub fn open_file_with_exec(exec_raw: &str, file_path: &Path) -> XolenResult<()> {
     let tokens: Vec<&str> = exec_raw.split_whitespace().collect();
     let Some((prog, raw_args)) = tokens.split_first() else {
-        return Err(XplorarError::InvalidArgument("Empty Exec command".to_string()));
+        return Err(XolenError::InvalidArgument("Empty Exec command".to_string()));
     };
 
     let file_str = file_path.to_string_lossy().to_string();
@@ -186,7 +186,7 @@ pub fn open_file_with_exec(exec_raw: &str, file_path: &Path) -> XplorarResult<()
     Command::new(clean_prog)
         .args(&args)
         .spawn()
-        .map_err(|e| XplorarError::CommandFailed(format!("Failed to launch {clean_prog}: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Failed to launch {clean_prog}: {e}")))?;
     Ok(())
 }
 
@@ -358,23 +358,23 @@ pub fn list_linux_apps(include_system: bool) -> Vec<LinuxAppInfo> {
     }
 }
 
-pub fn launch_linux_app(app: &LinuxAppInfo) -> XplorarResult<()> {
+pub fn launch_linux_app(app: &LinuxAppInfo) -> XolenResult<()> {
     match app.source {
         AppSource::Flatpak => {
             Command::new("flatpak")
                 .args(["run", &app.id])
                 .spawn()
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
             Ok(())
         }
         AppSource::AppImage => {
             let p = app
                 .path
                 .as_deref()
-                .ok_or_else(|| XplorarError::InvalidArgument("Missing AppImage path".to_string()))?;
+                .ok_or_else(|| XolenError::InvalidArgument("Missing AppImage path".to_string()))?;
             Command::new(p)
                 .spawn()
-                .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
             Ok(())
         }
         AppSource::Desktop => {
@@ -388,25 +388,25 @@ pub fn launch_linux_app(app: &LinuxAppInfo) -> XplorarResult<()> {
                     Command::new(prog)
                         .args(args)
                         .spawn()
-                        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+                        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
                     return Ok(());
                 }
             }
-            Err(XplorarError::InvalidArgument("No executable command found".to_string()))
+            Err(XolenError::InvalidArgument("No executable command found".to_string()))
         }
-        AppSource::SystemPackage => Err(XplorarError::InvalidArgument(
+        AppSource::SystemPackage => Err(XolenError::InvalidArgument(
             "System packages cannot be launched directly".to_string(),
         )),
     }
 }
 
-pub fn uninstall_flatpak(app_id: &str) -> XplorarResult<()> {
+pub fn uninstall_flatpak(app_id: &str) -> XolenResult<()> {
     let out = Command::new("flatpak")
         .args(["uninstall", "-y", app_id])
         .output()
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
     if !out.status.success() {
-        return Err(XplorarError::CommandFailed(
+        return Err(XolenError::CommandFailed(
             String::from_utf8_lossy(&out.stderr).trim().to_string(),
         ));
     }

@@ -1,6 +1,6 @@
 # Windows Desktop (x64) — Setup, Dev & Build Guide
 
-Develop, run, and package **Linux Xplorar** for Windows 10/11 (`x86_64-pc-windows-msvc`), either **natively on Windows** or by **cross-compiling from Linux**.
+Develop, run, and package **XOLEN** for Windows 10/11 (`x86_64-pc-windows-msvc`), either **natively on Windows** or by **cross-compiling from Linux**.
 
 ## Scripts in This Directory
 
@@ -41,9 +41,9 @@ Develop, run, and package **Linux Xplorar** for Windows 10/11 (`x86_64-pc-window
    powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/build.ps1 -SkipTests
    powershell -NoProfile -ExecutionPolicy Bypass -File setups/windows/build.ps1 -PortableOnly
    ```
-   - `linux-xplorar-v<ver>-windows-x64.msi`: Offline MSI installer with bundled **WebView2 Offline Installer** (`offlineInstaller`, silent).
-   - `linux-xplorar-v<ver>-windows-x64-setup.exe`: Offline NSIS `.exe` installer with bundled **WebView2 Offline Installer** (`offlineInstaller`, silent).
-   - `linux-xplorar-v<ver>-windows-x64-portable.zip`: Slim, optimally compressed portable archive (`linux-xplorar.exe` + `README.txt`) that uses the system WebView2 runtime on Windows 10/11.
+   - `xolen-v<ver>-windows-x64.msi`: Offline MSI installer with bundled **WebView2 Offline Installer** (`offlineInstaller`, silent).
+   - `xolen-v<ver>-windows-x64-setup.exe`: Offline NSIS `.exe` installer with bundled **WebView2 Offline Installer** (`offlineInstaller`, silent).
+   - `xolen-v<ver>-windows-x64-portable.zip`: Slim, optimally compressed portable archive (`xolen.exe` + `README.txt`) that uses the system WebView2 runtime on Windows 10/11.
 
 ---
 

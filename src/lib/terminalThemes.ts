@@ -20,7 +20,7 @@ export const DEFAULT_TERMINAL_THEME_ID = "obsidian";
 export const TERMINAL_THEMES: TerminalThemeDef[] = [
   {
     id: "obsidian",
-    name: "Xplorar Obsidian",
+    name: "XOLEN Obsidian",
     theme: {
       background: "#09090b",
       foreground: "#f4f4f5",

@@ -4,7 +4,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SqliteTableInfo {
@@ -24,26 +24,26 @@ pub struct SqlitePageResult {
     pub limit: i64,
 }
 
-fn open_readonly(path: &Path) -> XplorarResult<Connection> {
+fn open_readonly(path: &Path) -> XolenResult<Connection> {
     Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-        .map_err(|e| XplorarError::CommandFailed(format!("SQLite open failed: {e}")))
+        .map_err(|e| XolenError::CommandFailed(format!("SQLite open failed: {e}")))
 }
 
 fn quote_ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-pub fn list_tables(path: &Path) -> XplorarResult<Vec<SqliteTableInfo>> {
+pub fn list_tables(path: &Path) -> XolenResult<Vec<SqliteTableInfo>> {
     let conn = open_readonly(path)?;
     let mut stmt = conn
         .prepare(
             "SELECT name, type, sql FROM sqlite_master WHERE type IN ('table', 'view') ORDER BY name",
         )
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
 
     let raw_rows: Vec<(String, String, Option<String>)> = stmt
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
         .filter_map(Result::ok)
         .collect();
 
@@ -68,7 +68,7 @@ pub fn query_table_page(
     table: &str,
     limit: i64,
     offset: i64,
-) -> XplorarResult<SqlitePageResult> {
+) -> XolenResult<SqlitePageResult> {
     let conn = open_readonly(path)?;
     let quoted = quote_ident(table);
     let safe_limit = limit.clamp(1, 500);
@@ -78,12 +78,12 @@ pub fn query_table_page(
         .query_row(&format!("SELECT COUNT(*) FROM {quoted}"), [], |r| {
             r.get::<_, i64>(0)
         })
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
 
     let query = format!("SELECT * FROM {quoted} LIMIT ?1 OFFSET ?2");
     let mut stmt = conn
         .prepare(&query)
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
 
     let col_count = stmt.column_count();
     let columns: Vec<String> = (0..col_count)
@@ -105,7 +105,7 @@ pub fn query_table_page(
             }
             Ok(vals)
         })
-        .map_err(|e| XplorarError::CommandFailed(e.to_string()))?
+        .map_err(|e| XolenError::CommandFailed(e.to_string()))?
         .filter_map(Result::ok)
         .collect();
 

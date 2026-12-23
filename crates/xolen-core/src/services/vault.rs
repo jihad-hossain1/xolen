@@ -10,9 +10,10 @@ use base64::Engine;
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 
-const VERIFIER_PLAINTEXT: &[u8] = b"LINUX_XPLORAR_VAULT_V1";
+const VERIFIER_PLAINTEXT: &[u8] = b"XOLEN_VAULT_V1";
+const LEGACY_VERIFIER_PLAINTEXT: &[u8] = b"LINUX_XPLORAR_VAULT_V1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VaultEntry {
@@ -67,15 +68,15 @@ impl VaultService {
         self.vault_dir.join("blobs")
     }
 
-    fn derive_key(password: &str, salt: &[u8]) -> XplorarResult<[u8; 32]> {
+    fn derive_key(password: &str, salt: &[u8]) -> XolenResult<[u8; 32]> {
         let mut key = [0u8; 32];
         Argon2::default()
             .hash_password_into(password.as_bytes(), salt, &mut key)
-            .map_err(|e| XplorarError::CommandFailed(format!("Key derivation failed: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Key derivation failed: {e}")))?;
         Ok(key)
     }
 
-    fn encrypt_bytes(key_bytes: &[u8; 32], plaintext: &[u8]) -> XplorarResult<Vec<u8>> {
+    fn encrypt_bytes(key_bytes: &[u8; 32], plaintext: &[u8]) -> XolenResult<Vec<u8>> {
         let key = Key::<Aes256Gcm>::from_slice(key_bytes);
         let cipher = Aes256Gcm::new(key);
         let mut nonce_bytes = [0u8; 12];
@@ -83,16 +84,16 @@ impl VaultService {
         let nonce = Nonce::from_slice(&nonce_bytes);
         let ciphertext = cipher
             .encrypt(nonce, plaintext)
-            .map_err(|e| XplorarError::CommandFailed(format!("Encryption failed: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Encryption failed: {e}")))?;
         let mut out = Vec::with_capacity(12 + ciphertext.len());
         out.extend_from_slice(&nonce_bytes);
         out.extend_from_slice(&ciphertext);
         Ok(out)
     }
 
-    fn decrypt_bytes(key_bytes: &[u8; 32], data: &[u8]) -> XplorarResult<Vec<u8>> {
+    fn decrypt_bytes(key_bytes: &[u8; 32], data: &[u8]) -> XolenResult<Vec<u8>> {
         if data.len() < 12 {
-            return Err(XplorarError::InvalidArgument(
+            return Err(XolenError::InvalidArgument(
                 "Corrupted encrypted payload".to_string(),
             ));
         }
@@ -101,17 +102,17 @@ impl VaultService {
         let nonce = Nonce::from_slice(&data[..12]);
         cipher
             .decrypt(nonce, &data[12..])
-            .map_err(|_| XplorarError::PermissionDenied("Invalid vault password or corrupted data".to_string()))
+            .map_err(|_| XolenError::PermissionDenied("Invalid vault password or corrupted data".to_string()))
     }
 
-    fn current_key(&self) -> XplorarResult<[u8; 32]> {
+    fn current_key(&self) -> XolenResult<[u8; 32]> {
         self.unlocked_key
             .lock()
             .unwrap()
-            .ok_or_else(|| XplorarError::PermissionDenied("Vault is locked".to_string()))
+            .ok_or_else(|| XolenError::PermissionDenied("Vault is locked".to_string()))
     }
 
-    fn read_index_with_key(&self, key: &[u8; 32]) -> XplorarResult<Vec<VaultEntry>> {
+    fn read_index_with_key(&self, key: &[u8; 32]) -> XolenResult<Vec<VaultEntry>> {
         let idx = self.index_path();
         if !idx.exists() {
             return Ok(Vec::new());
@@ -122,7 +123,7 @@ impl VaultService {
         Ok(entries)
     }
 
-    fn write_index_with_key(&self, key: &[u8; 32], entries: &[VaultEntry]) -> XplorarResult<()> {
+    fn write_index_with_key(&self, key: &[u8; 32], entries: &[VaultEntry]) -> XolenResult<()> {
         let plain = serde_json::to_vec(entries)?;
         let enc = Self::encrypt_bytes(key, &plain)?;
         fs::write(self.index_path(), enc)?;
@@ -144,14 +145,14 @@ impl VaultService {
         }
     }
 
-    pub fn init(&self, password: &str) -> XplorarResult<VaultStatus> {
+    pub fn init(&self, password: &str) -> XolenResult<VaultStatus> {
         if password.len() < 4 {
-            return Err(XplorarError::InvalidArgument(
+            return Err(XolenError::InvalidArgument(
                 "Vault password must be at least 4 characters".to_string(),
             ));
         }
         if self.meta_path().exists() {
-            return Err(XplorarError::AlreadyExists("Vault is already initialized".to_string()));
+            return Err(XolenError::AlreadyExists("Vault is already initialized".to_string()));
         }
         fs::create_dir_all(self.blobs_dir())?;
 
@@ -170,22 +171,22 @@ impl VaultService {
         Ok(self.status())
     }
 
-    pub fn unlock(&self, password: &str) -> XplorarResult<VaultStatus> {
+    pub fn unlock(&self, password: &str) -> XolenResult<VaultStatus> {
         if !self.meta_path().exists() {
-            return Err(XplorarError::NotFound("Vault has not been initialized yet".to_string()));
+            return Err(XolenError::NotFound("Vault has not been initialized yet".to_string()));
         }
         let meta: VaultMeta = serde_json::from_str(&fs::read_to_string(self.meta_path())?)?;
         let salt = base64::engine::general_purpose::STANDARD
             .decode(&meta.salt_b64)
-            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
         let verifier = base64::engine::general_purpose::STANDARD
             .decode(&meta.verifier_b64)
-            .map_err(|e| XplorarError::CommandFailed(e.to_string()))?;
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
 
         let key = Self::derive_key(password, &salt)?;
         let plain = Self::decrypt_bytes(&key, &verifier)?;
-        if plain != VERIFIER_PLAINTEXT {
-            return Err(XplorarError::PermissionDenied("Incorrect vault password".to_string()));
+        if plain != VERIFIER_PLAINTEXT && plain != LEGACY_VERIFIER_PLAINTEXT {
+            return Err(XolenError::PermissionDenied("Incorrect vault password".to_string()));
         }
         *self.unlocked_key.lock().unwrap() = Some(key);
         Ok(self.status())
@@ -196,12 +197,12 @@ impl VaultService {
         self.status()
     }
 
-    pub fn list_entries(&self) -> XplorarResult<Vec<VaultEntry>> {
+    pub fn list_entries(&self) -> XolenResult<Vec<VaultEntry>> {
         let key = self.current_key()?;
         self.read_index_with_key(&key)
     }
 
-    pub fn add_files(&self, paths: &[String], delete_originals: bool) -> XplorarResult<Vec<VaultEntry>> {
+    pub fn add_files(&self, paths: &[String], delete_originals: bool) -> XolenResult<Vec<VaultEntry>> {
         let key = self.current_key()?;
         fs::create_dir_all(self.blobs_dir())?;
         let mut index = self.read_index_with_key(&key)?;
@@ -242,13 +243,13 @@ impl VaultService {
         Ok(added)
     }
 
-    pub fn extract_file(&self, id: &str, dest_dir: &Path) -> XplorarResult<String> {
+    pub fn extract_file(&self, id: &str, dest_dir: &Path) -> XolenResult<String> {
         let key = self.current_key()?;
         let index = self.read_index_with_key(&key)?;
         let entry = index
             .iter()
             .find(|e| e.id == id)
-            .ok_or_else(|| XplorarError::NotFound(id.to_string()))?;
+            .ok_or_else(|| XolenError::NotFound(id.to_string()))?;
 
         let blob_path = self.blobs_dir().join(format!("{id}.enc"));
         let enc = fs::read(blob_path)?;
@@ -260,7 +261,7 @@ impl VaultService {
         Ok(out_path.to_string_lossy().to_string())
     }
 
-    pub fn delete_file(&self, id: &str) -> XplorarResult<()> {
+    pub fn delete_file(&self, id: &str) -> XolenResult<()> {
         let key = self.current_key()?;
         let mut index = self.read_index_with_key(&key)?;
         index.retain(|e| e.id != id);

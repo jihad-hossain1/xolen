@@ -8,7 +8,7 @@ use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use crate::error::{XplorarError, XplorarResult};
+use crate::error::{XolenError, XolenResult};
 use crate::services::ssh_shell::SshHostExecOptions;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,10 +158,10 @@ impl Handler for ClientHandler {
     }
 }
 
-pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XplorarResult<Handle<ClientHandler>> {
+pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XolenResult<Handle<ClientHandler>> {
     let host = opts.host.trim();
     if host.is_empty() {
-        return Err(XplorarError::InvalidArgument("SSH host address is required.".to_string()));
+        return Err(XolenError::InvalidArgument("SSH host address is required.".to_string()));
     }
     let port = opts.port.unwrap_or(22);
     let username = opts
@@ -181,8 +181,8 @@ pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XplorarResult<Han
         client::connect(Arc::new(config), (host, port), ClientHandler),
     )
     .await
-    .map_err(|_| XplorarError::CommandFailed(format!("SSH connection timed out ({host}:{port})")))?
-    .map_err(|e| XplorarError::CommandFailed(format!("SSH connect failed: {e}")))?;
+    .map_err(|_| XolenError::CommandFailed(format!("SSH connection timed out ({host}:{port})")))?
+    .map_err(|e| XolenError::CommandFailed(format!("SSH connect failed: {e}")))?;
 
     let mut authed = false;
 
@@ -204,7 +204,7 @@ pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XplorarResult<Han
                         PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
                     )
                     .await
-                    .map_err(|e| XplorarError::CommandFailed(format!("SSH key auth failed: {e}")))?;
+                    .map_err(|e| XolenError::CommandFailed(format!("SSH key auth failed: {e}")))?;
                 if matches!(res, AuthResult::Success) {
                     authed = true;
                 }
@@ -220,7 +220,7 @@ pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XplorarResult<Han
                     .authenticate_password(username, pw.as_str())
                     .await
                     .map_err(|e| {
-                        XplorarError::CommandFailed(format!("SSH password auth failed: {e}"))
+                        XolenError::CommandFailed(format!("SSH password auth failed: {e}"))
                     })?;
                 if matches!(res, AuthResult::Success) {
                     authed = true;
@@ -260,7 +260,7 @@ pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XplorarResult<Han
     }
 
     if !authed {
-        return Err(XplorarError::CommandFailed(format!(
+        return Err(XolenError::CommandFailed(format!(
             "Authentication failed for {username}@{host}:{port}. Check password or SSH key."
         )));
     }
@@ -268,20 +268,20 @@ pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XplorarResult<Han
     Ok(session)
 }
 
-async fn connect_sftp(opts: &SshHostExecOptions) -> XplorarResult<(Handle<ClientHandler>, SftpSession)> {
+async fn connect_sftp(opts: &SshHostExecOptions) -> XolenResult<(Handle<ClientHandler>, SftpSession)> {
     let session = connect_ssh_session(opts).await?;
     let channel = session
         .channel_open_session()
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("Failed to open SSH channel: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Failed to open SSH channel: {e}")))?;
     channel
         .request_subsystem(true, "sftp")
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("Failed to start SFTP subsystem: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Failed to start SFTP subsystem: {e}")))?;
 
     let sftp = SftpSession::new(channel.into_stream())
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("Failed to init SFTP session: {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Failed to init SFTP session: {e}")))?;
 
     Ok((session, sftp))
 }
@@ -299,7 +299,7 @@ fn expand_tilde(raw: &str) -> PathBuf {
 pub async fn sftp_list_dir(
     opts: SshHostExecOptions,
     remote_path: String,
-) -> XplorarResult<SftpListResult> {
+) -> XolenResult<SftpListResult> {
     let (_session, sftp) = connect_sftp(&opts).await?;
     let requested = if remote_path.trim().is_empty() || remote_path.trim() == "~" {
         ".".to_string()
@@ -314,7 +314,7 @@ pub async fn sftp_list_dir(
     let read_dir = sftp
         .read_dir(&resolved)
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("SFTP list failed ({resolved}): {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("SFTP list failed ({resolved}): {e}")))?;
 
     // Prefetch /etc/passwd over the same SFTP session for user dropdown & owner lookup
     let users = match sftp.read("/etc/passwd").await {
@@ -369,7 +369,7 @@ pub async fn sftp_list_dir(
     })
 }
 
-async fn ensure_remote_dir(sftp: &SftpSession, dir: &str) -> XplorarResult<()> {
+async fn ensure_remote_dir(sftp: &SftpSession, dir: &str) -> XolenResult<()> {
     let trimmed = dir.trim_end_matches('/');
     if trimmed.is_empty() || trimmed == "/" {
         return Ok(());
@@ -383,29 +383,29 @@ async fn ensure_remote_dir(sftp: &SftpSession, dir: &str) -> XplorarResult<()> {
         cur.push_str(part);
         if !sftp.try_exists(&cur).await.unwrap_or(false) {
             sftp.create_dir(&cur).await.map_err(|e| {
-                XplorarError::CommandFailed(format!("Failed to create remote dir {cur}: {e}"))
+                XolenError::CommandFailed(format!("Failed to create remote dir {cur}: {e}"))
             })?;
         }
     }
     Ok(())
 }
 
-pub async fn sftp_mkdir(opts: SshHostExecOptions, remote_path: String) -> XplorarResult<()> {
+pub async fn sftp_mkdir(opts: SshHostExecOptions, remote_path: String) -> XolenResult<()> {
     let (_session, sftp) = connect_sftp(&opts).await?;
     ensure_remote_dir(&sftp, &remote_path).await
 }
 
-async fn remove_remote_recursive(sftp: &SftpSession, path: &str, is_dir: bool) -> XplorarResult<()> {
+async fn remove_remote_recursive(sftp: &SftpSession, path: &str, is_dir: bool) -> XolenResult<()> {
     if !is_dir {
         sftp.remove_file(path)
             .await
-            .map_err(|e| XplorarError::CommandFailed(format!("Delete failed ({path}): {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Delete failed ({path}): {e}")))?;
         return Ok(());
     }
     let items = sftp
         .read_dir(path)
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("Read dir failed ({path}): {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Read dir failed ({path}): {e}")))?;
     let mut children = Vec::new();
     for item in items {
         let name = item.file_name();
@@ -419,7 +419,7 @@ async fn remove_remote_recursive(sftp: &SftpSession, path: &str, is_dir: bool) -
     }
     sftp.remove_dir(path)
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("Remove dir failed ({path}): {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Remove dir failed ({path}): {e}")))?;
     Ok(())
 }
 
@@ -427,7 +427,7 @@ pub async fn sftp_delete(
     opts: SshHostExecOptions,
     remote_path: String,
     is_dir: bool,
-) -> XplorarResult<()> {
+) -> XolenResult<()> {
     let (_session, sftp) = connect_sftp(&opts).await?;
     remove_remote_recursive(&sftp, &remote_path, is_dir).await
 }
@@ -437,7 +437,7 @@ pub async fn sftp_upload<F>(
     local_paths: Vec<String>,
     remote_dir: String,
     on_progress: F,
-) -> XplorarResult<SftpTransferSummary>
+) -> XolenResult<SftpTransferSummary>
 where
     F: Fn(SftpTransferProgress) + Send + Sync + 'static,
 {
@@ -515,22 +515,22 @@ where
 
         let mut lf = tokio::fs::File::open(&local_file)
             .await
-            .map_err(|e| XplorarError::CommandFailed(format!("Open local file failed: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Open local file failed: {e}")))?;
         let mut rf = sftp
             .create(&remote_file)
             .await
-            .map_err(|e| XplorarError::CommandFailed(format!("Create remote file failed ({remote_file}): {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Create remote file failed ({remote_file}): {e}")))?;
 
         loop {
             let n = lf
                 .read(&mut buf)
                 .await
-                .map_err(|e| XplorarError::CommandFailed(format!("Read local file failed: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Read local file failed: {e}")))?;
             if n == 0 {
                 break;
             }
             rf.write_all(&buf[..n]).await.map_err(|e| {
-                XplorarError::CommandFailed(format!("Write remote file failed ({remote_file}): {e}"))
+                XolenError::CommandFailed(format!("Write remote file failed ({remote_file}): {e}"))
             })?;
             bytes_done += n as u64;
             on_progress(SftpTransferProgress {
@@ -558,11 +558,11 @@ async fn collect_remote_files(
     local_base: &Path,
     out_files: &mut Vec<(String, PathBuf, u64)>,
     out_dirs: &mut Vec<PathBuf>,
-) -> XplorarResult<u64> {
+) -> XolenResult<u64> {
     let meta = sftp
         .metadata(remote_path)
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("Stat failed ({remote_path}): {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Stat failed ({remote_path}): {e}")))?;
     let name = remote_path
         .trim_end_matches('/')
         .rsplit('/')
@@ -581,7 +581,7 @@ async fn collect_remote_files(
     let items = sftp
         .read_dir(remote_path)
         .await
-        .map_err(|e| XplorarError::CommandFailed(format!("Read dir failed ({remote_path}): {e}")))?;
+        .map_err(|e| XolenError::CommandFailed(format!("Read dir failed ({remote_path}): {e}")))?;
     let mut children = Vec::new();
     for item in items {
         let cname = item.file_name();
@@ -608,7 +608,7 @@ pub async fn sftp_download<F>(
     remote_paths: Vec<String>,
     local_dir: String,
     on_progress: F,
-) -> XplorarResult<SftpTransferSummary>
+) -> XolenResult<SftpTransferSummary>
 where
     F: Fn(SftpTransferProgress) + Send + Sync + 'static,
 {
@@ -659,22 +659,22 @@ where
         let mut rf = sftp
             .open(&remote_file)
             .await
-            .map_err(|e| XplorarError::CommandFailed(format!("Open remote file failed ({remote_file}): {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Open remote file failed ({remote_file}): {e}")))?;
         let mut lf = tokio::fs::File::create(&local_file)
             .await
-            .map_err(|e| XplorarError::CommandFailed(format!("Create local file failed: {e}")))?;
+            .map_err(|e| XolenError::CommandFailed(format!("Create local file failed: {e}")))?;
 
         loop {
             let n = rf
                 .read(&mut buf)
                 .await
-                .map_err(|e| XplorarError::CommandFailed(format!("Read remote file failed ({remote_file}): {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Read remote file failed ({remote_file}): {e}")))?;
             if n == 0 {
                 break;
             }
             lf.write_all(&buf[..n])
                 .await
-                .map_err(|e| XplorarError::CommandFailed(format!("Write local file failed: {e}")))?;
+                .map_err(|e| XolenError::CommandFailed(format!("Write local file failed: {e}")))?;
             bytes_done += n as u64;
             on_progress(SftpTransferProgress {
                 current_file: label.clone(),

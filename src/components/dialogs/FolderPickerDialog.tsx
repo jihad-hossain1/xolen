@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { CornerLeftUp, Folder, HardDrive, Home, ShieldAlert, X } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { parentPath, splitPathBreadcrumbs } from "../../lib/format";
-import { useXplorarStore } from "../../store/useXplorarStore";
+import { useXolenStore } from "../../store/useXolenStore";
 import type { VfsEntry } from "../../types/vfs";
 
 interface FolderPickerDialogProps {
@@ -18,13 +18,13 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
   onSelect,
   onClose,
 }) => {
-  const homeDir = useXplorarStore((s) => s.homeDir);
-  const drives = useXplorarStore((s) => s.drives);
-  const panes = useXplorarStore((s) => s.panes);
-  const platform = useXplorarStore((s) => s.platform);
-  const showHidden = useXplorarStore((s) => s.config.show_hidden);
-  const openRootPrompt = useXplorarStore((s) => s.openRootPrompt);
-  const pushToast = useXplorarStore((s) => s.pushToast);
+  const homeDir = useXolenStore((s) => s.homeDir);
+  const drives = useXolenStore((s) => s.drives);
+  const panes = useXolenStore((s) => s.panes);
+  const platform = useXolenStore((s) => s.platform);
+  const showHidden = useXolenStore((s) => s.config.show_hidden);
+  const openRootPrompt = useXolenStore((s) => s.openRootPrompt);
+  const pushToast = useXolenStore((s) => s.pushToast);
 
   const [currentPath, setCurrentPath] = useState(initialPath || homeDir);
   const [folders, setFolders] = useState<VfsEntry[]>([]);
