@@ -304,10 +304,11 @@ const WEB_UI_HTML: &str = r##"<!doctype html>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>XOLEN — LAN Web Access</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' fill='none'%3E%3Cpath d='M16 14 H36 L66 50 L36 86 H16 L46 50 Z' fill='%2300D4FF'/%3E%3Cpath d='M24.5 21 H32.5 L57 50 L32.5 79 H24.5 L49 50 Z' fill='%23101820' opacity='0.18'/%3E%3Cpath d='M104 14 H84 L54 50 L84 86 H104 L74 50 Z' fill='%23101820'/%3E%3Cpath d='M95.5 21 H87.5 L63 50 L87.5 79 H95.5 L71 50 Z' fill='%23FFFFFF'/%3E%3C/svg%3E"/>
 <style>
   body { font-family: system-ui, sans-serif; background:#09090b; color:#f4f4f5; margin:0; padding:16px; }
   header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; border-bottom:1px solid #27272a; padding-bottom:12px; margin-bottom:12px; }
-  h1 { font-size:16px; margin:0; color:#fbbf24; }
+  h1 { font-size:16px; margin:0; color:#fbbf24; display:flex; align-items:center; gap:8px; }
   input, button { background:#18181b; color:#f4f4f5; border:1px solid #3f3f46; border-radius:6px; padding:6px 10px; font-size:13px; }
   button { cursor:pointer; }
   button.primary { background:#f59e0b; color:#09090b; font-weight:600; border:none; }
@@ -318,7 +319,7 @@ const WEB_UI_HTML: &str = r##"<!doctype html>
 </head>
 <body>
 <header>
-  <h1>XOLEN — WiFi / LAN Browser</h1>
+  <h1><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100" width="24" height="20" fill="none"><path d="M16 14 H36 L66 50 L36 86 H16 L46 50 Z" fill="#00D4FF"/><path d="M24.5 21 H32.5 L57 50 L32.5 79 H24.5 L49 50 Z" fill="#101820" opacity="0.18"/><path d="M104 14 H84 L54 50 L84 86 H104 L74 50 Z" fill="#101820"/><path d="M95.5 21 H87.5 L63 50 L87.5 79 H95.5 L71 50 Z" fill="#FFFFFF"/></svg><span>XOLEN — WiFi / LAN Browser</span></h1>
   <div style="display:flex;gap:8px;align-items:center;">
     <input id="pin" type="password" placeholder="PIN (if required)" style="width:120px"/>
     <input id="uploadFile" type="file" multiple/>

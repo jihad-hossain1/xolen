@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import pkg from "../../../package.json";
 import { useXolenStore } from "../../store/useXolenStore";
+import { XolenLogo } from "../common/XolenLogo";
 
 interface FeatureGroup {
   title: string;
@@ -155,8 +156,8 @@ export const AboutTab: React.FC = () => {
       {/* Header Card */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5">
         <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-amber-500/40 bg-amber-500/15 text-amber-400">
-            <FolderKanban className="h-5 w-5" />
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-900 p-1.5">
+            <XolenLogo className="h-6 w-auto" />
           </div>
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./xolen-logo.svg" alt="XOLEN Logo" width="96" />
+</p>
+
 # XOLEN
 
 A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Tauri v2 (Rust + React 19 + TypeScript + Tailwind CSS v4)**.

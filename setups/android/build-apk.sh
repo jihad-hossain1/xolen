@@ -75,6 +75,7 @@ if [[ ! -d src-tauri/gen/android ]]; then
   npx tauri android init --ci --skip-targets-install
 fi
 
+npx tauri icon src-tauri/icons/icon.png
 python3 .github/scripts/configure-android.py src-tauri/gen/android
 
 VERSION="$(node -e "const fs = require('fs'); console.log(JSON.parse(fs.readFileSync('package.json', 'utf8')).version.trim())")"

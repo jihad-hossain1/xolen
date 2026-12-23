@@ -90,6 +90,9 @@ try {
         Invoke-Checked "npx" @("tauri", "android", "init", "--ci", "--skip-targets-install")
     }
 
+    Write-Host "==> Generating Android launcher icons from src-tauri/icons/icon.png"
+    Invoke-Checked "npx" @("tauri", "icon", "src-tauri/icons/icon.png")
+
     Write-Host "==> Patching AndroidManifest.xml and MainActivity.kt"
     Invoke-Checked $PythonCmd @(".github/scripts/configure-android.py", "src-tauri/gen/android")
 

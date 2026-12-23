@@ -34,6 +34,9 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "tauri android init failed" }
     }
 
+    & npx tauri icon src-tauri/icons/icon.png
+    if ($LASTEXITCODE -ne 0) { throw "tauri icon failed" }
+
     $PythonCmd = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } else { "python" }
     & $PythonCmd .github/scripts/configure-android.py src-tauri/gen/android
     if ($LASTEXITCODE -ne 0) { throw "configure-android.py failed" }

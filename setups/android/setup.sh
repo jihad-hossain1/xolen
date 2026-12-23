@@ -142,6 +142,9 @@ if [[ ! -d src-tauri/gen/android ]]; then
   npx tauri android init --ci --skip-targets-install
 fi
 
+echo "==> Generating Android launcher icons from src-tauri/icons/icon.png"
+npx tauri icon src-tauri/icons/icon.png
+
 echo "==> Patching AndroidManifest.xml and MainActivity.kt"
 python3 .github/scripts/configure-android.py src-tauri/gen/android
 

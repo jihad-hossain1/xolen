@@ -46,6 +46,7 @@ try {
         Invoke-Checked "npx" @("tauri", "android", "init", "--ci", "--skip-targets-install")
     }
 
+    Invoke-Checked "npx" @("tauri", "icon", "src-tauri/icons/icon.png")
     $PythonCmd = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } else { "python" }
     Invoke-Checked $PythonCmd @(".github/scripts/configure-android.py", "src-tauri/gen/android")
 

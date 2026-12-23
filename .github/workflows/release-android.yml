@@ -116,6 +116,7 @@ jobs:
       - name: Initialize & configure Android project
         run: |
           npx tauri android init --ci --skip-targets-install
+          npx tauri icon src-tauri/icons/icon.png
           python3 .github/scripts/configure-android.py src-tauri/gen/android
 
       - name: Build optimized Android release APK (arm64)

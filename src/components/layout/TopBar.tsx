@@ -5,7 +5,6 @@ import {
   Columns2,
   Eye,
   EyeOff,
-  FolderKanban,
   FolderOpen,
   GitBranch,
   Globe,
@@ -28,6 +27,7 @@ import { normalizeThemeId, THEME_OPTIONS } from "../../lib/themes";
 import type { ToolPageId } from "../../lib/workspacePages";
 import { ViewSortMenus } from "./ViewSortMenus";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
+import { XolenLogo } from "../common/XolenLogo";
 
 interface TopBarProps {
   onOpenSearch: () => void;
@@ -136,7 +136,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         className="flex shrink-0 items-center gap-1.5 font-semibold tracking-tight text-amber-400 hover:text-amber-300"
         title="Show File Explorer"
       >
-        <FolderKanban className="h-4 w-4" />
+        <XolenLogo className="h-4 w-auto shrink-0" />
         <span className="whitespace-nowrap">XOLEN</span>
       </button>
 

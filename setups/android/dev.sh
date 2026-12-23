@@ -36,6 +36,7 @@ if [[ ! -d src-tauri/gen/android ]]; then
   npx tauri android init --ci --skip-targets-install
 fi
 
+npx tauri icon src-tauri/icons/icon.png
 python3 .github/scripts/configure-android.py src-tauri/gen/android
 
 echo "==> Launching XOLEN on Android device/emulator"
