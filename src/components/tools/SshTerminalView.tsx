@@ -941,11 +941,11 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     <div
       className={
         isActive
-          ? isAndroidSessionFullscreen
-            ? "fixed inset-0 z-50 flex flex-col bg-zinc-950"
-            : isAndroid
-              ? "fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4"
-              : "pointer-events-none fixed inset-0 z-50"
+          ? isAndroid
+            ? `fixed inset-0 z-50 flex flex-col ${
+                isAndroidSessionFullscreen ? "bg-zinc-950" : "bg-zinc-900"
+              }`
+            : "pointer-events-none fixed inset-0 z-50"
           : "hidden"
       }
     >
@@ -962,15 +962,15 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
             : undefined
         }
         className={
-          isAndroidSessionFullscreen
-            ? "relative flex h-full w-full flex-col overflow-hidden bg-zinc-950 text-zinc-100"
-            : isAndroid
-              ? "relative flex h-[88vh] w-full max-w-6xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl"
-              : isMaximized
-                ? "pointer-events-auto fixed inset-0 flex flex-col overflow-hidden border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl"
-                : `pointer-events-auto flex flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl ${
-                    isInteractingWindow ? "select-none" : ""
-                  }`
+          isAndroid
+            ? `relative flex h-full w-full flex-col overflow-hidden text-zinc-100 ${
+                isAndroidSessionFullscreen ? "bg-zinc-950" : "bg-zinc-900"
+              }`
+            : isMaximized
+              ? "pointer-events-auto fixed inset-0 flex flex-col overflow-hidden border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl"
+              : `pointer-events-auto flex flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 text-zinc-100 shadow-2xl ${
+                  isInteractingWindow ? "select-none" : ""
+                }`
         }
       >
         {/* 8-direction Mouse Resize Handles (Windows & Linux desktop only, when not maximized) */}
