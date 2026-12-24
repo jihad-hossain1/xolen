@@ -230,8 +230,8 @@ export const ipc = {
 
   appsLaunch: (app: LinuxAppInfo) => invoke<void>("apps_launch", { app }),
 
-  appsUninstallFlatpak: (appId: string) =>
-    invoke<void>("apps_uninstall_flatpak", { appId }),
+  appsUninstall: (app: LinuxAppInfo) =>
+    invoke<void>("apps_uninstall", { app }),
 
   appsForFile: (path: string) =>
     invoke<DesktopAppMatch[]>("apps_for_file", { path }),

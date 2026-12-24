@@ -259,7 +259,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               onClick={onOpenApps}
               className={desktopToolBtn("apps", "text-sky-300")}
-              title="Linux Application Manager"
+              title="Application Manager"
             >
               <Package className="h-3.5 w-3.5" />
               <span className="hidden lg:inline">Apps</span>

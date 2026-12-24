@@ -16,6 +16,8 @@ PERMISSIONS = [
     '<uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />',
     '<uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />',
     '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
+    '<uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />',
+    '<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />',
 ]
 
 
@@ -120,6 +122,8 @@ def patch_main_activity(android_root: pathlib.Path) -> None:
     desired = f"""package {pkg_name}
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.net.Uri
@@ -133,6 +137,8 @@ import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 class XolenAndroidBridge(private val activity: MainActivity) {{
@@ -164,6 +170,63 @@ class XolenAndroidBridge(private val activity: MainActivity) {{
       ""
     }} catch (e: Exception) {{
       e.message ?: "Failed to launch APK installer"
+    }}
+  }}
+
+  @JavascriptInterface
+  fun listInstalledApps(includeSystem: Boolean): String {{
+    return try {{
+      val pm = activity.packageManager
+      val arr = JSONArray()
+      @Suppress("DEPRECATION")
+      val pkgs = pm.getInstalledPackages(0)
+      for (pkg in pkgs) {{
+        val appInfo = pkg.applicationInfo ?: continue
+        val isSys = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+        if (!includeSystem && isSys) continue
+        val label = pm.getApplicationLabel(appInfo)?.toString()?.trim()
+        val obj = JSONObject()
+        obj.put("id", pkg.packageName)
+        obj.put("name", if (!label.isNullOrEmpty()) label else pkg.packageName)
+        obj.put("version", pkg.versionName ?: "")
+        obj.put("path", appInfo.sourceDir ?: "")
+        obj.put("comment", pkg.packageName)
+        obj.put("is_system", isSys)
+        arr.put(obj)
+      }}
+      arr.toString()
+    }} catch (e: Exception) {{
+      "[]"
+    }}
+  }}
+
+  @JavascriptInterface
+  fun launchApp(packageName: String): String {{
+    return try {{
+      val intent = activity.packageManager.getLaunchIntentForPackage(packageName)
+        ?: return "No launchable activity for $packageName"
+      intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      activity.runOnUiThread {{
+        activity.startActivity(intent)
+      }}
+      ""
+    }} catch (e: Exception) {{
+      e.message ?: "Failed to launch $packageName"
+    }}
+  }}
+
+  @JavascriptInterface
+  fun uninstallApp(packageName: String): String {{
+    return try {{
+      val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {{
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }}
+      activity.runOnUiThread {{
+        activity.startActivity(intent)
+      }}
+      ""
+    }} catch (e: Exception) {{
+      e.message ?: "Failed to open uninstall dialog for $packageName"
     }}
   }}
 }}

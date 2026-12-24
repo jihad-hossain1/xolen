@@ -233,7 +233,16 @@ export interface VaultStatus {
   vault_dir: string;
 }
 
-export type AppSource = "desktop" | "flatpak" | "app_image" | "system_package";
+export type AppSource =
+  | "desktop"
+  | "flatpak"
+  | "app_image"
+  | "deb"
+  | "rpm"
+  | "windows_exe"
+  | "windows_msi"
+  | "android_apk"
+  | "system_package";
 
 export interface LinuxAppInfo {
   id: string;
@@ -245,6 +254,8 @@ export interface LinuxAppInfo {
   version: string | null;
   categories: string[];
   is_system: boolean;
+  origin?: string | null;
+  uninstall_command?: string | null;
 }
 
 export interface DesktopAppMatch {

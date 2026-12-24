@@ -9,7 +9,7 @@ use xolen_core::error::XolenResult;
 use xolen_core::jobs::manager::{ConflictStrategy, JobKind, JobManager, JobProgress};
 use xolen_core::platform::{init_app_paths, AppPaths, PlatformCapabilities};
 use xolen_core::services::app_manager::{
-    launch_linux_app, list_apps_for_file, list_linux_apps, open_file_with_exec, uninstall_flatpak,
+    launch_linux_app, list_apps_for_file, list_linux_apps, open_file_with_exec, uninstall_app,
     DesktopAppMatch, LinuxAppInfo,
 };
 use xolen_core::services::dev_cleanup::{
@@ -585,8 +585,8 @@ async fn apps_launch(app: LinuxAppInfo) -> XolenResult<()> {
 }
 
 #[tauri::command]
-async fn apps_uninstall_flatpak(app_id: String) -> XolenResult<()> {
-    tokio::task::spawn_blocking(move || uninstall_flatpak(&app_id))
+async fn apps_uninstall(app: LinuxAppInfo) -> XolenResult<()> {
+    tokio::task::spawn_blocking(move || uninstall_app(&app))
         .await
         .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
@@ -1003,7 +1003,7 @@ pub fn run() {
             vault_delete_file,
             apps_list,
             apps_launch,
-            apps_uninstall_flatpak,
+            apps_uninstall,
             apps_for_file,
             apps_open_file_with,
             git_inspect,

@@ -419,6 +419,16 @@ mod tests {
     }
 
     #[test]
+    fn app_manager_classifies_low_level_system_packages() {
+        use crate::services::app_manager::is_low_level_system_package;
+        assert!(is_low_level_system_package("libssl3", "libs"));
+        assert!(is_low_level_system_package("kernel-core", "System Environment/Kernel"));
+        assert!(is_low_level_system_package("python3-urllib3", "python"));
+        assert!(!is_low_level_system_package("firefox", "web"));
+        assert!(!is_low_level_system_package("htop", "utils"));
+    }
+
+    #[test]
     fn encrypted_zip_roundtrip_and_rar_detection() {
         assert_eq!(
             crate::vfs::archive::detect_archive_format(std::path::Path::new("demo.rar")),

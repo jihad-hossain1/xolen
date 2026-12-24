@@ -1,5 +1,8 @@
 export interface XolenAndroidBridge {
   installApk: (path: string) => string;
+  listInstalledApps?: (includeSystem: boolean) => string;
+  launchApp?: (packageName: string) => string;
+  uninstallApp?: (packageName: string) => string;
 }
 
 declare global {
