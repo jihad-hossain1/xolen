@@ -365,7 +365,7 @@ mod tests {
             assert_eq!(caps.platform, "windows");
             assert!(caps.supports_trash);
             assert!(!caps.supports_root);
-            assert!(!caps.supports_app_manager);
+            assert!(caps.supports_app_manager);
         }
     }
 
