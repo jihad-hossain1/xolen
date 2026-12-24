@@ -448,4 +448,5 @@ button {
 .xterm .xterm-viewport {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  will-change: scroll-position;
 }

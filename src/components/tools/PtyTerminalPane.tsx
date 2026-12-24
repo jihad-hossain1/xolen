@@ -73,7 +73,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       fontFamily,
       theme: themeDef.theme,
       scrollback: 5000,
-      smoothScrollDuration: 120,
+      smoothScrollDuration: 0,
       scrollSensitivity: 1.5,
       fastScrollSensitivity: 5,
     });
@@ -199,7 +199,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
-  // Smooth kinetic touch scrolling for Android/iOS WebViews (where xterm.js native touch scroll often sticks)
+  // Silky 60/120fps pixel-level kinetic touch scrolling for Android/iOS WebViews
   useEffect(() => {
     const el = containerRef.current;
     if (!el || touchCursorMode) return;
@@ -208,10 +208,10 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     let dragging = false;
     let startY = 0;
     let lastY = 0;
-    let lastTime = 0;
-    let velocityPxPerMs = 0;
     let lineRemainder = 0;
     let rafId: number | null = null;
+    // Rolling recent touch samples (~90ms window) for accurate, jitter-free flick velocity
+    let samples: Array<{ y: number; t: number }> = [];
 
     const stopMomentum = () => {
       if (rafId !== null) {
@@ -219,6 +219,9 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
         rafId = null;
       }
     };
+
+    const getViewport = (): HTMLElement | null =>
+      el.querySelector(".xterm-viewport") as HTMLElement | null;
 
     const getCellHeight = (term: Terminal): number => {
       const screenEl = el.querySelector(".xterm-screen") as HTMLElement | null;
@@ -229,25 +232,43 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       return Math.max(14, (term.options.fontSize ?? 13) * 1.25);
     };
 
-    const applyDeltaPx = (deltaPx: number) => {
+    const scrollByPx = (deltaFingerY: number): boolean => {
       const term = termRef.current;
-      if (!term) return;
-      const cellH = getCellHeight(term);
-      // Finger moves up (deltaPx < 0) -> scroll down (positive lines)
-      // Finger moves down (deltaPx > 0) -> scroll up (negative lines)
-      lineRemainder += -deltaPx / cellH;
-      const wholeLines =
-        lineRemainder > 0 ? Math.floor(lineRemainder) : Math.ceil(lineRemainder);
-      if (wholeLines === 0) return;
-      lineRemainder -= wholeLines;
+      if (!term) return false;
 
       if (term.buffer.active.type === "alternate") {
-        const seq = wholeLines > 0 ? "\x1b[B" : "\x1b[A";
-        const count = Math.min(Math.abs(wholeLines), 5);
-        void ipc.ptyWrite(sessionId, seq.repeat(count));
-      } else {
+        const cellH = getCellHeight(term);
+        lineRemainder += -deltaFingerY / cellH;
+        const wholeLines =
+          lineRemainder > 0 ? Math.floor(lineRemainder) : Math.ceil(lineRemainder);
+        if (wholeLines !== 0) {
+          lineRemainder -= wholeLines;
+          const seq = wholeLines > 0 ? "\x1b[B" : "\x1b[A";
+          const count = Math.min(Math.abs(wholeLines), 5);
+          void ipc.ptyWrite(sessionId, seq.repeat(count));
+        }
+        return true;
+      }
+
+      const vp = getViewport();
+      if (vp && vp.scrollHeight > vp.clientHeight) {
+        const prev = vp.scrollTop;
+        const maxScroll = vp.scrollHeight - vp.clientHeight;
+        const next = Math.max(0, Math.min(maxScroll, prev - deltaFingerY));
+        vp.scrollTop = next;
+        return Math.abs(next - prev) > 0.05;
+      }
+
+      // Fallback if viewport hasn't overflowed yet
+      const cellH = getCellHeight(term);
+      lineRemainder += -deltaFingerY / cellH;
+      const wholeLines =
+        lineRemainder > 0 ? Math.floor(lineRemainder) : Math.ceil(lineRemainder);
+      if (wholeLines !== 0) {
+        lineRemainder -= wholeLines;
         term.scrollLines(wholeLines);
       }
+      return true;
     };
 
     const onTouchStart = (e: TouchEvent) => {
@@ -255,11 +276,12 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       stopMomentum();
       active = true;
       dragging = false;
-      startY = e.touches[0].clientY;
-      lastY = startY;
-      lastTime = performance.now();
-      velocityPxPerMs = 0;
+      const y = e.touches[0].clientY;
+      const now = performance.now();
+      startY = y;
+      lastY = y;
       lineRemainder = 0;
+      samples = [{ y, t: now }];
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -267,21 +289,18 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       const y = e.touches[0].clientY;
       const now = performance.now();
       if (!dragging) {
-        if (Math.abs(y - startY) < 6) return;
+        if (Math.abs(y - startY) < 3) return;
         dragging = true;
-        lastY = y;
-        lastTime = now;
-        return;
       }
       e.preventDefault();
       const dy = y - lastY;
-      const dt = Math.max(1, now - lastTime);
-      // Exponentially smoothed velocity for silky momentum glide
-      const instantV = dy / dt;
-      velocityPxPerMs = velocityPxPerMs * 0.55 + instantV * 0.45;
       lastY = y;
-      lastTime = now;
-      applyDeltaPx(dy);
+      samples.push({ y, t: now });
+      const cutoff = now - 90;
+      while (samples.length > 2 && samples[0].t < cutoff) {
+        samples.shift();
+      }
+      scrollByPx(dy);
     };
 
     const onTouchEnd = () => {
@@ -290,17 +309,22 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       if (!dragging) return;
       dragging = false;
 
-      // Launch smooth inertial glide if finger flicked
-      let v = velocityPxPerMs;
-      if (Math.abs(v) < 0.08) return;
+      if (samples.length < 2) return;
+      const first = samples[0];
+      const last = samples[samples.length - 1];
+      const elapsed = Math.max(1, last.t - first.t);
+      // Cap extreme velocity spikes while preserving crisp fast flicks
+      let v = Math.max(-4.5, Math.min(4.5, (last.y - first.y) / elapsed));
+      if (Math.abs(v) < 0.06) return;
+
       let prevFrame = performance.now();
       const step = (now: number) => {
         const dt = Math.min(32, Math.max(1, now - prevFrame));
         prevFrame = now;
-        applyDeltaPx(v * dt);
-        // Smooth exponential friction (~0.92 per 16ms frame)
-        v *= Math.pow(0.92, dt / 16);
-        if (Math.abs(v) > 0.03) {
+        const moved = scrollByPx(v * dt);
+        // Silky native-feel deceleration (~0.95 per 16ms frame)
+        v *= Math.pow(0.95, dt / 16);
+        if (moved && Math.abs(v) > 0.02) {
           rafId = window.requestAnimationFrame(step);
         } else {
           rafId = null;
