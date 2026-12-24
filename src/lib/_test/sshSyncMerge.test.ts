@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { SshWorkspaceData } from "../types/vfs";
+import type { SshWorkspaceData } from "../../types/vfs";
 import {
   buildSshExportBundle,
   mergeSshWorkspaces,
   parseSshImportJson,
-} from "./sshSyncMerge";
+} from "../sshSyncMerge";
 
 const LOCAL_WS: SshWorkspaceData = {
   groups: [{ id: "g1", name: "Production", default_port: 22 }],

@@ -1,13 +1,13 @@
 use std::fs;
 use std::path::PathBuf;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::{XolenError, XolenResult};
 use crate::platform::app_config_dir;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::platform::app_home_dir;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,11 +129,11 @@ pub fn save_ssh_workspace(data: &SshWorkspaceData) -> XolenResult<()> {
 }
 
 pub fn list_local_ssh_keys() -> Vec<String> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         Vec::new()
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let ssh_dir = app_home_dir().join(".ssh");
         let Ok(rd) = fs::read_dir(&ssh_dir) else {
@@ -206,14 +206,14 @@ pub async fn run_ssh_command(
 }
 
 pub async fn run_ssh_host_command(opts: SshHostExecOptions) -> XolenResult<SshExecResult> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = opts;
         Err(XolenError::InvalidArgument(
             "SSH shell CLI is not available on Android".to_string(),
         ))
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         tokio::task::spawn_blocking(move || {
             let target = match &opts.username {
@@ -267,14 +267,14 @@ pub async fn run_local_command(
     command: String,
     cwd: Option<String>,
 ) -> XolenResult<SshExecResult> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = (command, cwd);
         Err(XolenError::InvalidArgument(
             "Local terminal shell is not available on Android".to_string(),
         ))
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         tokio::task::spawn_blocking(move || {
             #[cfg(target_os = "windows")]
@@ -312,7 +312,7 @@ pub async fn run_local_command(
 }
 
 pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XolenResult<()> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = opts;
         Err(XolenError::InvalidArgument(
@@ -353,7 +353,7 @@ pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XolenResult<()> 
             .map_err(|e| XolenError::CommandFailed(format!("Failed to open Windows terminal: {e}")))?;
         Ok(())
     }
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
     {
         let mut ssh_args = vec!["ssh".to_string()];
         if let Some(p) = opts.port {

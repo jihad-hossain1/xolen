@@ -481,7 +481,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       paddingLeft: `${depth * (isMobileViewport ? 14 : 18) + 8}px`,
                     }}
                     onClick={() => {
-                      if (platform.platform === "android") {
+                      if (platform.platform === "android" || platform.platform === "ios") {
                         setFocused(paneId, entry.path);
                         handleOpenEntry(entry, true);
                       } else {
@@ -489,7 +489,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       }
                     }}
                     onDoubleClick={() => {
-                      if (platform.platform !== "android") {
+                      if (platform.platform !== "android" && platform.platform !== "ios") {
                         handleOpenEntry(entry, true);
                       }
                     }}
@@ -675,7 +675,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                         const commonHandlers = {
                           "data-entry-item": "true",
                           onClick: () => {
-                            if (platform.platform === "android") {
+                            if (platform.platform === "android" || platform.platform === "ios") {
                               setFocused(paneId, entry.path);
                               handleOpenEntry(entry, false);
                             } else {
@@ -683,7 +683,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                             }
                           },
                           onDoubleClick: () => {
-                            if (platform.platform !== "android") {
+                            if (platform.platform !== "android" && platform.platform !== "ios") {
                               handleOpenEntry(entry, false);
                             }
                           },

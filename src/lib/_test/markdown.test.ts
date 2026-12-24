@@ -5,7 +5,7 @@ import {
   isExternalUrl,
   resolveRelativePosixPath,
   slugifyHeading,
-} from "./markdown";
+} from "../markdown";
 
 describe("markdown utilities", () => {
   it("slugifies headings and deduplicates TOC entries while ignoring code fences", () => {

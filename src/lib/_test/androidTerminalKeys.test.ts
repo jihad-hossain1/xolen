@@ -8,7 +8,7 @@ import {
   pushRecentCommand,
   sanitizeAndroidTerminalPrefs,
   TERMINAL_KEY_MAP,
-} from "./androidTerminalKeys";
+} from "../androidTerminalKeys";
 
 describe("androidTerminalKeys helpers", () => {
   it("applies sticky Ctrl and Alt modifiers accurately", () => {

@@ -1,24 +1,24 @@
 use crate::error::XolenResult;
 use crate::services::ssh_shell::SshHostExecOptions;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::error::XolenError;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::collections::HashMap;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::io::{Read, Write};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::sync::{Arc, Mutex};
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 struct PtySession {
     master: Box<dyn MasterPty + Send>,
     writer: Arc<Mutex<Box<dyn Write + Send>>>,
     child: Box<dyn Child + Send + Sync>,
 }
 
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 enum RusshPtyCmd {
     Data(Vec<u8>),
     Resize(u16, u16),
@@ -27,9 +27,9 @@ enum RusshPtyCmd {
 
 #[derive(Default)]
 pub struct PtyManager {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     sessions: Arc<Mutex<HashMap<String, PtySession>>>,
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     android_sessions: std::sync::Arc<
         std::sync::Mutex<std::collections::HashMap<String, tokio::sync::mpsc::UnboundedSender<RusshPtyCmd>>>,
     >,
@@ -53,14 +53,14 @@ impl PtyManager {
         F: Fn(String) + Send + 'static,
         E: Fn(i32) + Send + 'static,
     {
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             let _ = (session_id, cols, rows, cwd, on_data, on_exit);
             Err(crate::error::XolenError::InvalidArgument(
                 "Local PTY terminal is not available on Android".to_string(),
             ))
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let mut cmd = build_local_shell_command();
             if let Some(dir) = cwd {
@@ -89,7 +89,7 @@ impl PtyManager {
         F: Fn(String) + Send + 'static,
         E: Fn(i32) + Send + 'static,
     {
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             use russh::ChannelMsg;
             use std::sync::Arc;
@@ -193,7 +193,7 @@ impl PtyManager {
 
             Ok(())
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let mut cmd = CommandBuilder::new("ssh");
             cmd.arg("-tt");
@@ -236,7 +236,7 @@ impl PtyManager {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[allow(clippy::too_many_arguments)]
     fn spawn_pty<F, E>(
         &self,
@@ -394,7 +394,7 @@ impl PtyManager {
     }
 
     pub fn write(&self, session_id: &str, data: &str) -> XolenResult<()> {
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             if let Ok(map) = self.android_sessions.lock() {
                 if let Some(tx) = map.get(session_id) {
@@ -403,7 +403,7 @@ impl PtyManager {
             }
             Ok(())
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let writer_arc = {
                 let map = self
@@ -425,7 +425,7 @@ impl PtyManager {
     }
 
     pub fn resize(&self, session_id: &str, cols: u16, rows: u16) -> XolenResult<()> {
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             if let Ok(map) = self.android_sessions.lock() {
                 if let Some(tx) = map.get(session_id) {
@@ -434,7 +434,7 @@ impl PtyManager {
             }
             Ok(())
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let map = self
                 .sessions
@@ -453,7 +453,7 @@ impl PtyManager {
     }
 
     pub fn close(&self, session_id: &str) -> XolenResult<()> {
-        #[cfg(target_os = "android")]
+        #[cfg(any(target_os = "android", target_os = "ios"))]
         {
             if let Ok(mut map) = self.android_sessions.lock() {
                 if let Some(tx) = map.remove(session_id) {
@@ -462,7 +462,7 @@ impl PtyManager {
             }
             Ok(())
         }
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             let mut map = self
                 .sessions
@@ -476,7 +476,7 @@ impl PtyManager {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn build_local_shell_command() -> CommandBuilder {
     #[cfg(target_os = "windows")]
     {

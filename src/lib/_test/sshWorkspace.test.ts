@@ -6,8 +6,8 @@ import {
   filterSshHosts,
   parseQuickConnectTarget,
   resolveEffectiveHostConfig,
-} from "./sshWorkspace";
-import type { SshGroup, SshHost, SshIdentity } from "../types/vfs";
+} from "../sshWorkspace";
+import type { SshGroup, SshHost, SshIdentity } from "../../types/vfs";
 
 describe("sshWorkspace helpers", () => {
   const groups: SshGroup[] = [

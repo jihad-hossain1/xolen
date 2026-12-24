@@ -31,7 +31,7 @@ Follow these checklists strictly so every feature addition or removal stays cons
    - Place modal tools in `src/components/tools/`, dialogs in `src/components/dialogs/`, viewers in `src/components/viewers/`.
    - Use theme tokens (`zinc-*`, `amber-*`) — never hardcode dark-only backgrounds/text.
    - Wire entry points consistently where applicable (`TopBar.tsx`, `CenterToolbar.tsx`, `ContextMenu.tsx`, `SettingsDialog.tsx`, `App.tsx`).
-   - Add pure helper unit tests in `src/lib/<helper>.test.ts` if creating utility functions.
+   - Add pure helper unit tests in `src/lib/_test/<helper>.test.ts` if creating utility functions.
 6. **Sync env vars, docs & verify**:
    - If the feature adds or changes any `VITE_*` environment variable in `src/`, add/update it in `.env.example` and all `.github/workflows/release-*.yml` workflows.
    - Update `README.md` (Feature List, Keyboard Shortcuts, Architecture if new files/folders).

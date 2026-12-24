@@ -909,6 +909,11 @@ pub fn run() {
                 .unwrap_or_else(|_| fallback_base);
             let home_dir = if cfg!(target_os = "android") {
                 std::path::PathBuf::from("/storage/emulated/0")
+            } else if cfg!(target_os = "ios") {
+                resolver
+                    .document_dir()
+                    .or_else(|_| resolver.app_data_dir())
+                    .unwrap_or_else(|_| std::env::temp_dir())
             } else {
                 resolver
                     .home_dir()

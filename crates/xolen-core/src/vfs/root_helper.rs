@@ -1,7 +1,7 @@
 use std::path::Path;
-#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+#[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
 use std::io::Write;
-#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+#[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
@@ -54,7 +54,7 @@ impl RootSession {
             ));
         }
 
-        #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
         {
             let mut child = Command::new("sudo")
                 .args(["-S", "-k", "-p", "", "-v"])
@@ -93,7 +93,7 @@ impl RootSession {
             Ok(())
         }
 
-        #[cfg(any(target_os = "android", target_os = "windows"))]
+        #[cfg(any(target_os = "android", target_os = "ios", target_os = "windows"))]
         {
             let _ = password;
             Err(XolenError::PermissionDenied(
@@ -103,7 +103,7 @@ impl RootSession {
     }
 
     fn run_elevated(&self, program: &str, args: &[&str]) -> XolenResult<String> {
-        #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+        #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
         {
             let pw_bytes = {
                 let guard = self.secret.lock().map_err(|_| {
@@ -152,7 +152,7 @@ impl RootSession {
             Ok(String::from_utf8_lossy(&out.stdout).to_string())
         }
 
-        #[cfg(any(target_os = "android", target_os = "windows"))]
+        #[cfg(any(target_os = "android", target_os = "ios", target_os = "windows"))]
         {
             let _ = (program, args);
             Err(XolenError::PermissionDenied(

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { VfsEntry } from "../types/vfs";
+import type { VfsEntry } from "../../types/vfs";
 import {
   formatEntryDisplayName,
   getEntryGroupKey,
@@ -7,7 +7,7 @@ import {
   groupEntries,
   normalizeGroupBy,
   normalizeViewMode,
-} from "./viewModes";
+} from "../viewModes";
 
 function makeEntry(overrides: Partial<VfsEntry>): VfsEntry {
   return {

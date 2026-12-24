@@ -137,7 +137,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
 }) => {
   const pushToast = useXolenStore((s) => s.pushToast);
   const platform = useXolenStore((s) => s.platform);
-  const isAndroid = platform.platform === "android";
+  const isAndroid = platform.platform === "android" || platform.platform === "ios";
   const sshWorkspaces = useXolenStore((s) => s.sshWorkspaces);
   const focusSshWorkspace = useXolenStore((s) => s.focusSshWorkspace);
   const openNewSshWorkspace = useXolenStore((s) => s.openNewSshWorkspace);

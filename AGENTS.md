@@ -22,7 +22,7 @@ Always follow these repository rules when adding, modifying, or removing any fea
 6. **Errors & Notifications**: Never set persistent `pane.error` for transient child-folder, archive, or action errors — use `pushToast("error", ...)` (auto-dismissing + `×` button) and remove failed child/archive paths from `expandedPaths`. Only set `pane.error` when `path === pane.rootPath`.
 7. **Zero Dead Code on Removal**: When removing a feature, delete its Rust service, `tauri::command` handler, `generate_handler![]` entry, `src/lib/ipc.ts` wrapper, `src/types/vfs.ts` types, store actions, UI triggers, unused npm/Cargo dependencies, and stale `README.md` entries.
 8. **Archive URI Safety**: Whenever handling a `VfsEntry`, check `entry.uri.startsWith("archive://")` before assuming local filesystem write, `xdg-open`, chmod, or delete support.
-9. **Android Cross-Platform Safety**: Never call `dirs::*` directly inside `crates/xolen-core/` — use `crate::platform::{app_home_dir, app_config_dir, app_data_dir, app_cache_dir}` (initialized from Tauri's `app.path()` in `.setup()`). Guard Linux-only crates/CLIs (`trash`, `xdg-open`, `xdg-mime`, `pkexec`, `lsblk`, `udisksctl`, `flatpak`, `smbclient`, `rclone`, `ssh`, `git`) with `#[cfg(not(target_os = "android"))]` and hide unsupported controls in React via `useXolenStore((s) => s.platform)`.
+9. **Mobile (Android & iOS) Cross-Platform Safety**: Never call `dirs::*` directly inside `crates/xolen-core/` — use `crate::platform::{app_home_dir, app_config_dir, app_data_dir, app_cache_dir}` (initialized from Tauri's `app.path()` in `.setup()`). Guard desktop-only crates/CLIs (`trash`, `portable-pty`, `xdg-open`, `xdg-mime`, `pkexec`, `lsblk`, `udisksctl`, `flatpak`, `smbclient`, `rclone`, `git`) with `#[cfg(not(any(target_os = "android", target_os = "ios")))]` and hide unsupported controls in React via `useXolenStore((s) => s.platform)`.
 10. **Environment Variable Parity (`VITE_*`)**: Whenever any `VITE_*` environment variable is added, renamed, or removed in `src/`, update `.env.example` and all `.github/workflows/release-*.yml` files in the same step (verified automatically by `verify.sh`).
 
 ## Mandatory Completion Gate
@@ -30,7 +30,7 @@ Always follow these repository rules when adding, modifying, or removing any fea
 Before claiming any feature addition, modification, or removal is complete:
 
 1. Run `.agents/skills/verify-and-release/scripts/verify.sh` (runs `npm run build`, `npm test`, `cargo test -p xolen-core`, and `cargo check -p xolen`).
-2. Add or update unit tests for new core logic (`crates/xolen-core/src/lib.rs`) and pure frontend helpers (`src/lib/*.test.ts`).
+2. Add or update unit tests for new core logic (`crates/xolen-core/src/lib.rs`) and pure frontend helpers (`src/lib/_test/*.test.ts`).
 3. Update `README.md` so the feature list, shortcuts, and architecture stay accurate.
 4. Confirm zero TypeScript errors, zero Rust compiler warnings, and zero orphaned IPC commands.
 

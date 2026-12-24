@@ -5,7 +5,7 @@ import {
   recordCommandUsage,
   shouldTabAcceptSuggestion,
   updateInputBuffer,
-} from "./terminalSuggestions";
+} from "../terminalSuggestions";
 
 describe("terminalSuggestions", () => {
   it("tracks typed input, backspace, Ctrl+W, Enter submission, and resets on Esc/Ctrl+C", () => {

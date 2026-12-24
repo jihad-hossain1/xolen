@@ -1,0 +1,188 @@
+name: Release iOS IPA (Manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "GitHub Release tag to attach the IPA to (leave blank for latest v* tag)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-ios
+  cancel-in-progress: false
+
+jobs:
+  build-ios:
+    name: Build & Attach iOS Release IPA (arm64)
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    env:
+      VITE_MEDIA_UPLOAD_URL: ${{ secrets.VITE_MEDIA_UPLOAD_URL || vars.VITE_MEDIA_UPLOAD_URL }}
+      VITE_FEEDBACK_API_URL: ${{ secrets.VITE_FEEDBACK_API_URL || vars.VITE_FEEDBACK_API_URL }}
+      VITE_FEEDBACK_API_KEY: ${{ secrets.VITE_FEEDBACK_API_KEY }}
+      VITE_SSH_SYNC_API_URL: ${{ secrets.VITE_SSH_SYNC_API_URL || vars.VITE_SSH_SYNC_API_URL }}
+      VITE_SSH_SYNC_API_KEY: ${{ secrets.VITE_SSH_SYNC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag & version
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$(git tag -l 'v*' --sort=-v:refname | head -n 1 || true)"
+          fi
+          if [ -z "$TAG" ]; then
+            BASE_VER="$(python3 -c 'import json, pathlib; print(json.loads(pathlib.Path("package.json").read_text())["version"].strip())')"
+            TAG="v${BASE_VER}"
+          fi
+          VERSION="${TAG#v}"
+          echo "Target tag: $TAG (version: $VERSION)"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Sync release version into manifests
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re
+          ver = os.environ["RELEASE_VERSION"]
+          for p in [pathlib.Path("package.json"), pathlib.Path("src-tauri/tauri.conf.json")]:
+              data = json.loads(p.read_text(encoding="utf-8"))
+              data["version"] = ver
+              p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          cargo = pathlib.Path("Cargo.toml")
+          txt, n = re.subn(
+              r'(?m)^version\s*=\s*"[^"]+"',
+              f'version = "{ver}"',
+              cargo.read_text(encoding="utf-8"),
+              count=1,
+          )
+          if n != 1:
+              raise SystemExit("Failed to update version in Cargo.toml")
+          cargo.write_text(txt, encoding="utf-8")
+          PY
+
+      - name: Initialize & configure iOS project
+        run: |
+          npx tauri ios init --ci --skip-targets-install
+          npx tauri icon src-tauri/icons/icon.png
+          python3 .github/scripts/configure-ios.py src-tauri/gen/apple
+
+      - name: Configure Apple code signing (when secrets are present)
+        id: signing
+        env:
+          APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "$APPLE_CERTIFICATE_BASE64" ] && [ -n "$APPLE_PROVISIONING_PROFILE_BASE64" ] && [ -n "$APPLE_TEAM_ID" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            KEYCHAIN_PATH="$RUNNER_TEMP/xolen-ios.keychain-db"
+            KEYCHAIN_PASS="$(uuidgen)"
+            security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+            echo "$APPLE_CERTIFICATE_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+            security list-keychain -d user -s "$KEYCHAIN_PATH"
+            mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+            echo "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/xolen.mobileprovision"
+            echo "APPLE_DEVELOPMENT_TEAM=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "No Apple signing secrets configured; will produce an unsigned sideloadable .ipa."
+          fi
+
+      - name: Build iOS release IPA (arm64)
+        env:
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+          IS_SIGNED: ${{ steps.signing.outputs.signed }}
+        run: |
+          set -euo pipefail
+          if [ "$IS_SIGNED" = "true" ]; then
+            npx tauri ios build --target aarch64
+            IPA_RAW=$(find src-tauri/gen/apple/build -type f -name "*.ipa" | sort | head -n 1 || true)
+            if [ -z "$IPA_RAW" ]; then
+              echo "No signed IPA found under src-tauri/gen/apple/build" >&2
+              exit 1
+            fi
+            OUT_IPA="xolen-v${RELEASE_VERSION}-ios-arm64.ipa"
+            cp "$IPA_RAW" "$OUT_IPA"
+          else
+            npm run build
+            cargo tauri ios build --target aarch64 -- --no-sign 2>/dev/null || \
+              xcodebuild \
+                -project "$(find src-tauri/gen/apple -maxdepth 1 -name '*.xcodeproj' | head -n 1)" \
+                -scheme "$(basename "$(find src-tauri/gen/apple -maxdepth 1 -name '*.xcodeproj' | head -n 1)" .xcodeproj)_iOS" \
+                -configuration release \
+                -sdk iphoneos \
+                -arch arm64 \
+                CODE_SIGNING_ALLOWED=NO \
+                CODE_SIGNING_REQUIRED=NO \
+                CODE_SIGN_IDENTITY="" \
+                CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/ios-build" \
+                build
+
+            APP_PATH=$(find "$RUNNER_TEMP/ios-build" src-tauri/gen/apple/build -type d -name "*.app" 2>/dev/null | head -n 1 || true)
+            if [ -z "$APP_PATH" ]; then
+              echo "No built .app bundle found" >&2
+              exit 1
+            fi
+            STAGE="$RUNNER_TEMP/ipa-stage"
+            rm -rf "$STAGE"
+            mkdir -p "$STAGE/Payload"
+            cp -R "$APP_PATH" "$STAGE/Payload/"
+            OUT_IPA="$PWD/xolen-v${RELEASE_VERSION}-ios-arm64-unsigned.ipa"
+            (cd "$STAGE" && zip -qry "$OUT_IPA" Payload)
+          fi
+          ls -lh xolen-v*.ipa
+
+      - name: Attach IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=(xolen-v*.ipa)
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "Error: no built IPA matching xolen-v*.ipa found" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "XOLEN $TAG" \
+              --notes "iOS arm64 IPA build for XOLEN $TAG (install via AltStore, SideStore, TrollStore, or Xcode)."
+          fi

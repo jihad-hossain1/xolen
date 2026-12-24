@@ -4,7 +4,7 @@ use std::io::{self, Read};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::process::Command;
 
 use async_trait::async_trait;
@@ -55,7 +55,7 @@ pub struct ArchiveCreateOptions {
     pub password: Option<String>,
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn new_cli_command(program: &str) -> Command {
     #[cfg(windows)]
     {
@@ -70,7 +70,7 @@ fn new_cli_command(program: &str) -> Command {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn cli_exists(program: &str) -> bool {
     new_cli_command(program)
         .arg("--help")
@@ -79,7 +79,7 @@ fn cli_exists(program: &str) -> bool {
 }
 
 pub fn detect_archive_tools() -> ArchiveToolStatus {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         ArchiveToolStatus {
             rar_available: false,
@@ -87,7 +87,7 @@ pub fn detect_archive_tools() -> ArchiveToolStatus {
             sevenz_available: false,
         }
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         ArchiveToolStatus {
             rar_available: cli_exists("rar"),
@@ -196,14 +196,14 @@ fn read_archive_index(archive_path: &Path) -> XolenResult<Vec<RawArchiveItem>> {
             Ok(items)
         }
         ArchiveFormat::Rar => {
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             {
                 let _ = archive_path;
                 Err(XolenError::InvalidArgument(
                     "RAR browsing requires unrar/7z CLI (unavailable on Android)".to_string(),
                 ))
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 let out = new_cli_command("unrar")
                     .args(["vb", "-p-"])
@@ -505,14 +505,14 @@ pub fn create_rar_archive(
     output_rar: &Path,
     opts: &ArchiveCreateOptions,
 ) -> XolenResult<usize> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = (sources, output_rar, opts);
         Err(XolenError::InvalidArgument(
             "Creating RAR archives requires the 'rar' CLI (not available on Android).".to_string(),
         ))
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if let Some(parent) = output_rar.parent() {
             fs::create_dir_all(parent)?;
@@ -665,7 +665,7 @@ pub fn extract_archive_with_password(
             Ok(1)
         }
         ArchiveFormat::Rar => {
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", target_os = "ios"))]
             {
                 let _ = password;
                 Err(XolenError::InvalidArgument(
@@ -673,7 +673,7 @@ pub fn extract_archive_with_password(
                         .to_string(),
                 ))
             }
-            #[cfg(not(target_os = "android"))]
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 let pw_arg = match password.filter(|p| !p.is_empty()) {
                     Some(pw) => format!("-p{pw}"),

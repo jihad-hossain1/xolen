@@ -136,9 +136,11 @@ export const AboutTab: React.FC = () => {
   const platformLabel =
     platform.platform === "android"
       ? "Android"
-      : platform.platform === "windows"
-        ? "Windows"
-        : "Linux";
+      : platform.platform === "ios"
+        ? "iOS"
+        : platform.platform === "windows"
+          ? "Windows"
+          : "Linux";
 
   const copyInfo = async () => {
     const text = `XOLEN v${version} (${platformLabel})\nTauri v2 · Rust · React 19 · TypeScript · Tailwind CSS v4`;

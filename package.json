@@ -21,6 +21,9 @@
     "dev:android": "bash setups/android/dev.sh",
     "build:android": "bash setups/android/build-apk.sh",
     "build:android:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File setups/android/build-apk.ps1",
+    "setup:ios": "bash setups/ios/setup.sh",
+    "dev:ios": "bash setups/ios/dev.sh",
+    "build:ios": "bash setups/ios/build-ipa.sh",
     "preview": "vite preview",
     "test": "vitest run src",
     "tauri": "tauri"

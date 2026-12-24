@@ -49,7 +49,13 @@ pub fn app_home_dir() -> PathBuf {
     {
         PathBuf::from("/storage/emulated/0")
     }
-    #[cfg(not(target_os = "android"))]
+    #[cfg(target_os = "ios")]
+    {
+        dirs::document_dir()
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(std::env::temp_dir)
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         dirs::home_dir().unwrap_or_else(std::env::temp_dir)
     }
@@ -137,7 +143,27 @@ impl PlatformCapabilities {
                 supports_dev_cleanup: true,
             }
         }
-        #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+        #[cfg(target_os = "ios")]
+        {
+            Self {
+                platform: "ios".to_string(),
+                supports_trash: false,
+                supports_root: false,
+                supports_drives: true,
+                supports_app_manager: false,
+                supports_git: false,
+                supports_ssh: true,
+                supports_system_open: false,
+                supports_smb: false,
+                supports_rclone: false,
+                supports_dev_cleanup: false,
+            }
+        }
+        #[cfg(all(
+            not(target_os = "android"),
+            not(target_os = "ios"),
+            not(target_os = "windows")
+        ))]
         {
             Self {
                 platform: "linux".to_string(),

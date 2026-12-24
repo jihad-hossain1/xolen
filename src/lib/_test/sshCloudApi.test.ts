@@ -5,7 +5,7 @@ import {
   extractAuthPayload,
   extractConfigPayload,
   getSshSyncApiBaseUrl,
-} from "./sshCloudApi";
+} from "../sshCloudApi";
 
 describe("sshCloudApi helpers", () => {
   it("builds Authorization and optional x-api-key headers", () => {

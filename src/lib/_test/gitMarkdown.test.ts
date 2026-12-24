@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCommitDiffAsMarkdown } from "./gitMarkdown";
+import { formatCommitDiffAsMarkdown } from "../gitMarkdown";
 
 const SAMPLE_SHOW = `commit f0c2afb74782e6d0e1b2871d3cec32086cd61a4d
 Author: jihad <dev@example.com>

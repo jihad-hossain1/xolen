@@ -25,6 +25,6 @@ description: >-
 5. **Register in `ContextMenu.tsx`**:
    - Add an entry inside the **Open with ▸ Built-in Viewers** submenu so users can force-open files with the viewer regardless of extension.
 6. **Add tests & verify**:
-   - Put pure parsing/formatting helpers in `src/lib/<viewer>.ts` with unit tests in `src/lib/<viewer>.test.ts`.
+   - Put pure parsing/formatting helpers in `src/lib/<viewer>.ts` with unit tests in `src/lib/_test/<viewer>.test.ts`.
    - Update `README.md` under **Built-in Viewers & Media Players**.
    - Run `bash .agents/skills/verify-and-release/scripts/verify.sh`.

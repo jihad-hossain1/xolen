@@ -443,6 +443,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
       applyThemeToDocument(normalizedTheme);
       const isNarrowMobile =
         platform.platform === "android" ||
+        platform.platform === "ios" ||
         (typeof window !== "undefined" && window.innerWidth < 768);
 
       set({

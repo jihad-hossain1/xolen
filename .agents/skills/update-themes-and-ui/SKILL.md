@@ -20,7 +20,7 @@ description: >-
 4. If it is a **light** theme:
    - Add it to the `isLight` check in `applyThemeToDocument()` (`src/lib/themes.ts`).
    - Add `:root[data-theme="<id>"] .text-zinc-950 { color: #ffffff; }` and tuned `.hljs-*` overrides in `src/index.css`.
-5. Update `src/lib/themes.test.ts` to cover the new theme ID.
+5. Update `src/lib/_test/themes.test.ts` to cover the new theme ID.
 
 ## 2. Dual-Pane & Single-Pane Layout
 

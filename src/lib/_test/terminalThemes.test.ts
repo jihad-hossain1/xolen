@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getTerminalTheme, TERMINAL_THEMES } from "./terminalThemes";
+import { getTerminalTheme, TERMINAL_THEMES } from "../terminalThemes";
 
 describe("terminalThemes", () => {
   it("contains all 15 expected themes with unique ids", () => {

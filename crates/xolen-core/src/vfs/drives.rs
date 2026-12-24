@@ -1,4 +1,4 @@
-#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+#[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
 use std::process::Command;
 
 use serde::{Deserialize, Serialize};
@@ -16,13 +16,13 @@ pub struct DriveInfo {
     pub is_removable: bool,
 }
 
-#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+#[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
 #[derive(Debug, Deserialize)]
 struct LsblkOutput {
     blockdevices: Vec<LsblkDevice>,
 }
 
-#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+#[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
 #[derive(Debug, Deserialize)]
 struct LsblkDevice {
     name: String,
@@ -35,7 +35,7 @@ struct LsblkDevice {
     children: Option<Vec<LsblkDevice>>,
 }
 
-#[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+#[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
 fn collect_devices(devs: &[LsblkDevice], parent_rm: bool, out: &mut Vec<DriveInfo>) {
     for dev in devs {
         let is_rm = dev.rm.unwrap_or(false) || parent_rm;
@@ -112,6 +112,21 @@ pub fn list_drives() -> XolenResult<Vec<DriveInfo>> {
         Ok(drives)
     }
 
+    #[cfg(target_os = "ios")]
+    {
+        let docs = crate::platform::app_home_dir();
+        let mp = docs.to_string_lossy().to_string();
+        Ok(vec![DriveInfo {
+            name: "documents".to_string(),
+            label: "XOLEN Files".to_string(),
+            device_path: mp.clone(),
+            mount_point: mp,
+            fs_type: Some("apfs".to_string()),
+            total_bytes: 0,
+            is_removable: false,
+        }])
+    }
+
     #[cfg(target_os = "windows")]
     {
         let mut drives = Vec::new();
@@ -144,7 +159,7 @@ pub fn list_drives() -> XolenResult<Vec<DriveInfo>> {
         Ok(drives)
     }
 
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
     {
         let output = Command::new("lsblk")
             .args(["-J", "-b", "-o", "NAME,LABEL,MOUNTPOINT,MOUNTPOINTS,SIZE,RM,FSTYPE"])
@@ -174,7 +189,7 @@ pub fn list_drives() -> XolenResult<Vec<DriveInfo>> {
 }
 
 pub fn unmount_drive(device_path: &str) -> XolenResult<()> {
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
     {
         let out = Command::new("udisksctl")
             .args(["unmount", "-b", device_path])
@@ -199,6 +214,13 @@ pub fn unmount_drive(device_path: &str) -> XolenResult<()> {
         let _ = device_path;
         Err(XolenError::InvalidArgument(
             "Unmounting drives must be done from Android Settings → Storage".to_string(),
+        ))
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = device_path;
+        Err(XolenError::InvalidArgument(
+            "External storage volumes are managed by the iOS Files app".to_string(),
         ))
     }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, joinPath, parentPath, pathBaseName, splitPathBreadcrumbs } from "./format";
+import { formatBytes, joinPath, parentPath, pathBaseName, splitPathBreadcrumbs } from "../format";
 
 describe("format utilities", () => {
   it("formats byte sizes cleanly", () => {

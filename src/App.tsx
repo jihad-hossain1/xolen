@@ -205,7 +205,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
+    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
       <TopBar
         onOpenSearch={() => toggleToolPage("search")}
         onOpenDiskMap={() => {

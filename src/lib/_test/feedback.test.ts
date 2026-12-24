@@ -6,7 +6,7 @@ import {
   FEEDBACK_DESC_MAX,
   FEEDBACK_TITLE_MAX,
   validateFeedbackInput,
-} from "./feedback";
+} from "../feedback";
 
 describe("feedback helpers", () => {
   it("validates required title and description limits", () => {

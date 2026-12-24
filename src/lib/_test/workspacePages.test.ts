@@ -4,7 +4,7 @@ import {
   openToolPageState,
   selectWorkspacePageState,
   toggleToolPageState,
-} from "./workspacePages";
+} from "../workspacePages";
 
 describe("workspacePages state helpers", () => {
   it("opens tool pages once and activates them", () => {

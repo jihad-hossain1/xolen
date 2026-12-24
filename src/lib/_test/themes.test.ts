@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeThemeId, resolveTheme, THEME_OPTIONS } from "./themes";
+import { normalizeThemeId, resolveTheme, THEME_OPTIONS } from "../themes";
 
 describe("theme utilities", () => {
   it("defaults invalid or missing theme IDs to system", () => {

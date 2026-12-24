@@ -88,6 +88,8 @@ impl Default for AppConfig {
             favorites.push(FavoriteItem {
                 label: if cfg!(target_os = "android") {
                     "Internal".to_string()
+                } else if cfg!(target_os = "ios") {
+                    "XOLEN Files".to_string()
                 } else {
                     "Home".to_string()
                 },

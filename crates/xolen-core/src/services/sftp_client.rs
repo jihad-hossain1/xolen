@@ -230,7 +230,7 @@ pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XolenResult<Handl
     }
 
     // 3. Fallback to default local SSH keys on desktop
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if !authed {
         let ssh_dir = crate::platform::app_home_dir().join(".ssh");
         for candidate in ["id_ed25519", "id_ecdsa", "id_rsa"] {

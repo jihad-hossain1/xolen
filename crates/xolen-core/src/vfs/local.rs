@@ -9,7 +9,7 @@ use std::os::windows::fs::MetadataExt;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::process::Command;
 use std::time::UNIX_EPOCH;
 
@@ -305,11 +305,11 @@ impl VfsProvider for LocalFsProvider {
                     fs::remove_file(&path)?;
                 }
             } else {
-                #[cfg(not(target_os = "android"))]
+                #[cfg(not(any(target_os = "android", target_os = "ios")))]
                 {
                     trash::delete(&path).map_err(|e| XolenError::Trash(e.to_string()))?;
                 }
-                #[cfg(target_os = "android")]
+                #[cfg(any(target_os = "android", target_os = "ios"))]
                 {
                     return Err(XolenError::Trash(
                         "Trash is not supported on Android. Use permanent delete (Shift+Delete) instead."
@@ -352,7 +352,7 @@ pub fn open_with_system_app(path: &Path) -> XolenResult<()> {
             .map_err(|e| XolenError::CommandFailed(format!("Failed to open with Windows shell: {e}")))?;
         Ok(())
     }
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
     {
         Command::new("xdg-open")
             .arg(path)
@@ -360,7 +360,7 @@ pub fn open_with_system_app(path: &Path) -> XolenResult<()> {
             .map_err(|e| XolenError::CommandFailed(format!("Failed to launch xdg-open: {e}")))?;
         Ok(())
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = path;
         Err(XolenError::InvalidArgument(
@@ -401,7 +401,7 @@ pub fn open_installer(path: &Path) -> XolenResult<()> {
         }
         Ok(())
     }
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
     {
         let ext = path
             .extension()
@@ -461,7 +461,7 @@ pub fn open_installer(path: &Path) -> XolenResult<()> {
             _ => open_with_system_app(path),
         }
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = path;
         Err(XolenError::InvalidArgument(
@@ -477,7 +477,7 @@ pub struct MimeHandlerInfo {
 }
 
 pub fn query_default_app(path: &Path) -> XolenResult<MimeHandlerInfo> {
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
     {
         let mime_out = Command::new("xdg-mime")
             .args(["query", "filetype"])
@@ -508,7 +508,7 @@ pub fn query_default_app(path: &Path) -> XolenResult<MimeHandlerInfo> {
             },
         })
     }
-    #[cfg(any(target_os = "android", target_os = "windows"))]
+    #[cfg(any(target_os = "android", target_os = "ios", target_os = "windows"))]
     {
         let _ = path;
         Ok(MimeHandlerInfo {
@@ -519,7 +519,7 @@ pub fn query_default_app(path: &Path) -> XolenResult<MimeHandlerInfo> {
 }
 
 pub fn clear_default_app_handler(mime_type: &str) -> XolenResult<bool> {
-    #[cfg(all(not(target_os = "android"), not(target_os = "windows")))]
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
     {
         let Some(config_dir) = dirs::config_dir() else {
             return Ok(false);
@@ -550,7 +550,7 @@ pub fn clear_default_app_handler(mime_type: &str) -> XolenResult<bool> {
         }
         Ok(removed)
     }
-    #[cfg(any(target_os = "android", target_os = "windows"))]
+    #[cfg(any(target_os = "android", target_os = "ios", target_os = "windows"))]
     {
         let _ = mime_type;
         Ok(false)
@@ -567,7 +567,7 @@ pub struct TrashEntry {
 }
 
 pub fn list_trash_entries() -> XolenResult<Vec<TrashEntry>> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let items =
             trash::os_limited::list().map_err(|e| XolenError::Trash(e.to_string()))?;
@@ -587,14 +587,14 @@ pub fn list_trash_entries() -> XolenResult<Vec<TrashEntry>> {
         result.sort_by(|a, b| b.deleted_at_secs.cmp(&a.deleted_at_secs));
         Ok(result)
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         Ok(Vec::new())
     }
 }
 
 pub fn restore_trash_entries(ids: &[String]) -> XolenResult<usize> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
         let items =
@@ -608,7 +608,7 @@ pub fn restore_trash_entries(ids: &[String]) -> XolenResult<usize> {
             .map_err(|e| XolenError::Trash(e.to_string()))?;
         Ok(count)
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = ids;
         Ok(0)
@@ -616,7 +616,7 @@ pub fn restore_trash_entries(ids: &[String]) -> XolenResult<usize> {
 }
 
 pub fn purge_trash_entries(ids: &[String]) -> XolenResult<usize> {
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let id_set: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
         let items =
@@ -630,7 +630,7 @@ pub fn purge_trash_entries(ids: &[String]) -> XolenResult<usize> {
             .map_err(|e| XolenError::Trash(e.to_string()))?;
         Ok(count)
     }
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = ids;
         Ok(0)

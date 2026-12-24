@@ -34,7 +34,7 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
   onClose,
 }) => {
   const platform = useXolenStore((s) => s.platform);
-  const isAndroid = platform.platform === "android";
+  const isAndroid = platform.platform === "android" || platform.platform === "ios";
   const sshWorkspaces = useXolenStore((s) => s.sshWorkspaces);
   const launchInSshWorkspace = useXolenStore((s) => s.launchInSshWorkspace);
   const focusSshWorkspace = useXolenStore((s) => s.focusSshWorkspace);

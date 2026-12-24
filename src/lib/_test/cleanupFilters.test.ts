@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchesQuickFilter } from "./cleanupFilters";
+import { matchesQuickFilter } from "../cleanupFilters";
 
 describe("matchesQuickFilter", () => {
   it("matches npm, bun, yarn, and pnpm caches accurately without cross-matching", () => {

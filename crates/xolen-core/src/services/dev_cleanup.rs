@@ -1,15 +1,15 @@
 use serde::{Deserialize, Serialize};
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::fs;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::Path;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::path::PathBuf;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::process::Command;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use rayon::prelude::*;
 
 use crate::error::{XolenError, XolenResult};
@@ -53,7 +53,7 @@ pub struct ContainerScanResult {
     pub images: Vec<ContainerImageInfo>,
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn new_cli_command(program: &str) -> Command {
     #[cfg(windows)]
     {
@@ -68,7 +68,7 @@ fn new_cli_command(program: &str) -> Command {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn dir_size_bytes(path: &Path) -> u64 {
     let Ok(meta) = fs::symlink_metadata(path) else {
         return 0;
@@ -87,7 +87,7 @@ fn dir_size_bytes(path: &Path) -> u64 {
         .sum()
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn has_sibling_with_ext(parent: &Path, exts: &[&str]) -> bool {
     let Ok(rd) = fs::read_dir(parent) else {
         return false;
@@ -103,7 +103,7 @@ fn has_sibling_with_ext(parent: &Path, exts: &[&str]) -> bool {
     false
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn classify_dev_dir(path: &Path) -> Option<(CleanupCategory, &'static str, &'static str)> {
     let name = path.file_name()?.to_str()?;
     let parent = path.parent()?;
@@ -193,7 +193,7 @@ fn classify_dev_dir(path: &Path) -> Option<(CleanupCategory, &'static str, &'sta
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn collect_dev_candidates(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<(PathBuf, CleanupCategory, &'static str, &'static str)>) {
     if depth > max_depth {
         return;
@@ -222,7 +222,7 @@ fn collect_dev_candidates(dir: &Path, depth: usize, max_depth: usize, out: &mut 
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn known_cache_candidates() -> Vec<(PathBuf, CleanupCategory, &'static str, &'static str)> {
     let mut items = Vec::new();
     let home = crate::platform::app_home_dir();
@@ -281,7 +281,7 @@ fn known_cache_candidates() -> Vec<(PathBuf, CleanupCategory, &'static str, &'st
 }
 
 pub fn scan_dev_cleanup(root_path: &Path) -> XolenResult<Vec<CleanupItem>> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = root_path;
         Err(XolenError::InvalidArgument(
@@ -289,7 +289,7 @@ pub fn scan_dev_cleanup(root_path: &Path) -> XolenResult<Vec<CleanupItem>> {
         ))
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let mut candidates = known_cache_candidates();
         if root_path.exists() && root_path.is_dir() {
@@ -327,7 +327,7 @@ pub fn scan_dev_cleanup(root_path: &Path) -> XolenResult<Vec<CleanupItem>> {
     }
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn parse_human_size_to_bytes(raw: &str) -> u64 {
     let s = raw.trim();
     if s.is_empty() {
@@ -353,7 +353,7 @@ fn parse_human_size_to_bytes(raw: &str) -> u64 {
     (num * mult) as u64
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn query_runtime_images(runtime: &str) -> (bool, Vec<ContainerImageInfo>) {
     let out = new_cli_command(runtime)
         .args([
@@ -395,7 +395,7 @@ fn query_runtime_images(runtime: &str) -> (bool, Vec<ContainerImageInfo>) {
 }
 
 pub fn list_container_images() -> XolenResult<ContainerScanResult> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         Err(XolenError::InvalidArgument(
             "Docker and Podman inspection is only available on Linux and Windows desktop."
@@ -403,7 +403,7 @@ pub fn list_container_images() -> XolenResult<ContainerScanResult> {
         ))
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let (docker_available, mut images) = query_runtime_images("docker");
         let (podman_available, podman_images) = query_runtime_images("podman");
@@ -418,7 +418,7 @@ pub fn list_container_images() -> XolenResult<ContainerScanResult> {
 }
 
 pub fn remove_container_image(runtime: &str, image_id: &str) -> XolenResult<String> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = (runtime, image_id);
         Err(XolenError::InvalidArgument(
@@ -426,7 +426,7 @@ pub fn remove_container_image(runtime: &str, image_id: &str) -> XolenResult<Stri
         ))
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if runtime != "docker" && runtime != "podman" {
             return Err(XolenError::InvalidArgument(format!(
@@ -453,7 +453,7 @@ pub fn remove_container_image(runtime: &str, image_id: &str) -> XolenResult<Stri
 }
 
 pub fn prune_container_images(runtime: &str) -> XolenResult<String> {
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         let _ = runtime;
         Err(XolenError::InvalidArgument(
@@ -461,7 +461,7 @@ pub fn prune_container_images(runtime: &str) -> XolenResult<String> {
         ))
     }
 
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         if runtime != "docker" && runtime != "podman" {
             return Err(XolenError::InvalidArgument(format!(

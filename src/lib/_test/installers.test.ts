@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getInstallerLabel, isAndroidApk, isInstallerFile } from "./installers";
+import { getInstallerLabel, isAndroidApk, isInstallerFile } from "../installers";
 
 describe("installer helpers", () => {
   it("detects platform-specific installer packages", () => {
