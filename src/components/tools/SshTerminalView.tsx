@@ -1983,7 +1983,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                   suggestions[0],
                 );
                 return (
-                  <div className="flex items-center gap-1.5 border-t border-zinc-800 bg-zinc-900/95 px-2 py-1 text-[11px]">
+                  <div className="flex shrink-0 items-center gap-1.5 border-t border-zinc-800 bg-zinc-900/95 px-2 py-1 text-[11px]">
                     <button
                       type="button"
                       onClick={() => setShowSuggestions((v) => !v)}

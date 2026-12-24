@@ -417,14 +417,18 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
 
   return (
     <div
-      ref={containerRef}
       style={{ backgroundColor: themeDef.theme.background }}
-      onTouchStart={touchCursorMode ? handleTouchStart : undefined}
-      onTouchMove={touchCursorMode ? handleTouchMove : undefined}
-      onTouchEnd={touchCursorMode ? handleTouchEnd : undefined}
-      className={`h-full w-full overflow-hidden p-1.5 ${
-        touchCursorMode ? "touch-none" : ""
-      }`}
-    />
+      className="h-full w-full overflow-hidden p-1.5"
+    >
+      <div
+        ref={containerRef}
+        onTouchStart={touchCursorMode ? handleTouchStart : undefined}
+        onTouchMove={touchCursorMode ? handleTouchMove : undefined}
+        onTouchEnd={touchCursorMode ? handleTouchEnd : undefined}
+        className={`h-full w-full overflow-hidden ${
+          touchCursorMode ? "touch-none" : ""
+        }`}
+      />
+    </div>
   );
 };
