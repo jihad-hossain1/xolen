@@ -41,6 +41,7 @@ type PromptState =
 
 export const App: React.FC = () => {
   const init = useXolenStore((s) => s.init);
+  const platformName = useXolenStore((s) => s.platform.platform);
   const currentTheme = useXolenStore((s) => normalizeThemeId(s.config.theme));
   const dualPane = useXolenStore((s) => s.config.dual_pane ?? true);
   const activePane = useXolenStore((s) => s.activePane);
@@ -206,7 +207,13 @@ export const App: React.FC = () => {
   };
 
   return (
-    <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+    <div
+      className={`flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 ${
+        platformName === "ios"
+          ? "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+          : ""
+      }`}
+    >
       <AppSplashScreen />
       <TopBar
         onOpenSearch={() => toggleToolPage("search")}
