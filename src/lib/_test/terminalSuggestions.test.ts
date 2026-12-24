@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  computeCursorPopoverPosition,
   getTerminalSuggestions,
   isPathLikeInput,
   recordCommandUsage,
@@ -68,5 +69,41 @@ describe("terminalSuggestions", () => {
     expect(isPathLikeInput("cd /etc/ng")).toBe(true);
     expect(isPathLikeInput("cat ./README")).toBe(true);
     expect(shouldTabAcceptSuggestion("cd /etc/ng", matches[0])).toBe(false);
+  });
+
+  it("positions mobile cursor popover below cursor and flips above near bottom", () => {
+    const base = {
+      cursorX: 8,
+      cursorY: 3,
+      cellWidth: 10,
+      cellHeight: 20,
+      offsetLeft: 6,
+      offsetTop: 6,
+      containerWidth: 360,
+      containerHeight: 400,
+    };
+    const below = computeCursorPopoverPosition(base, 2, 180, 140);
+    expect(below.placement).toBe("below");
+    expect(below.left).toBe(66); // offsetLeft 6 + (8 - 2) * 10
+    expect(below.top).toBe(92); // offsetTop 6 + (3 + 1) * 20 + 6
+
+    // Near bottom of terminal -> flips above cursor row
+    const nearBottom = computeCursorPopoverPosition(
+      { ...base, cursorY: 16 },
+      2,
+      180,
+      140,
+    );
+    expect(nearBottom.placement).toBe("above");
+    expect(nearBottom.top).toBe(180); // 6 + 16 * 20 - 140 - 6
+
+    // Clamps horizontally so it never overflows the right edge
+    const rightEdge = computeCursorPopoverPosition(
+      { ...base, cursorX: 34 },
+      2,
+      180,
+      140,
+    );
+    expect(rightEdge.left).toBe(172); // 360 - 180 - 8
   });
 });

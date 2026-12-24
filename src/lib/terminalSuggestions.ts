@@ -17,8 +17,9 @@ export interface TerminalSuggestion {
 }
 
 export const BUILTIN_SSH_COMMANDS: string[] = [
-  "ls -la",
   "ls -lh",
+  "ls -a",
+  "ls -la",
   "cd ..",
   "pwd",
   "clear",
@@ -289,4 +290,62 @@ export function shouldTabAcceptSuggestion(
   if (!topSuggestion.remainder) return false;
   if (isPathLikeInput(buffer)) return false;
   return true;
+}
+
+export interface TerminalCursorMetrics {
+  cursorX: number;
+  cursorY: number;
+  cellWidth: number;
+  cellHeight: number;
+  offsetLeft: number;
+  offsetTop: number;
+  containerWidth: number;
+  containerHeight: number;
+}
+
+export interface CursorPopoverPlacement {
+  left: number;
+  top: number;
+  placement: "below" | "above";
+}
+
+/**
+ * Compute pixel coordinates for a cursor-anchored vertical suggestion card inside a terminal pane.
+ * Aligns horizontally with the start of the typed command and flips above the cursor near the bottom.
+ */
+export function computeCursorPopoverPosition(
+  metrics: TerminalCursorMetrics,
+  typedLength: number,
+  popoverWidth: number,
+  popoverHeight: number,
+  gap = 6,
+): CursorPopoverPlacement {
+  const startCol = Math.max(0, metrics.cursorX - Math.max(0, typedLength));
+  const rawLeft = metrics.offsetLeft + startCol * metrics.cellWidth;
+  const maxLeft = Math.max(8, metrics.containerWidth - popoverWidth - 8);
+  const left = Math.max(8, Math.min(rawLeft, maxLeft));
+
+  const belowTop =
+    metrics.offsetTop + (metrics.cursorY + 1) * metrics.cellHeight + gap;
+  const aboveTop =
+    metrics.offsetTop + metrics.cursorY * metrics.cellHeight - popoverHeight - gap;
+
+  if (belowTop + popoverHeight <= metrics.containerHeight - 8 || aboveTop < 8) {
+    return {
+      left: Math.round(left),
+      top: Math.round(
+        Math.max(
+          8,
+          Math.min(belowTop, Math.max(8, metrics.containerHeight - popoverHeight - 8)),
+        ),
+      ),
+      placement: "below",
+    };
+  }
+
+  return {
+    left: Math.round(left),
+    top: Math.round(Math.max(8, aboveTop)),
+    placement: "above",
+  };
 }

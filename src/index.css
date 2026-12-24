@@ -431,3 +431,16 @@ body,
 button {
   cursor: pointer;
 }
+
+@keyframes xolen-splash-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.xolen-splash-bar {
+  animation: xolen-splash-slide 1.1s ease-in-out infinite;
+}

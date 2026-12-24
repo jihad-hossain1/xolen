@@ -122,6 +122,8 @@ export interface ArchiveViewerTab {
 
 interface XolenStore {
   initialized: boolean;
+  startupReady: boolean;
+  startupStatus: string;
   platform: PlatformCapabilities;
   homeDir: string;
   activePane: PaneId;
@@ -388,6 +390,8 @@ const DEFAULT_PLATFORM: PlatformCapabilities = {
 
 export const useXolenStore = create<XolenStore>((set, get) => ({
   initialized: false,
+  startupReady: false,
+  startupStatus: "Starting XOLEN...",
   platform: DEFAULT_PLATFORM,
   homeDir: "/",
   activePane: "left",
@@ -428,9 +432,10 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
     if (get().initialized) return;
     applyThemeToDocument(readCachedTheme());
     if (!isTauriRuntime()) {
-      set({ initialized: true });
+      set({ initialized: true, startupReady: true, startupStatus: "Ready" });
       return;
     }
+    set({ startupStatus: "Loading settings & drives..." });
     try {
       const [platform, home, cfg, drives] = await Promise.all([
         ipc.getPlatformCapabilities().catch(() => DEFAULT_PLATFORM),
@@ -448,6 +453,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
 
       set({
         initialized: true,
+        startupStatus: "Opening workspace...",
         platform,
         homeDir: home,
         config: {
@@ -468,6 +474,8 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
         get().loadDirectory("right", home),
       ]);
 
+      set({ startupStatus: "Ready" });
+
       await ipc.onJobProgress((progress) => {
         get().upsertJob(progress);
         if (progress.status === "completed") {
@@ -476,6 +484,8 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
       });
     } catch (err) {
       get().pushToast("error", `Initialization failed: ${String(err)}`);
+    } finally {
+      set({ initialized: true, startupReady: true, startupStatus: "Ready" });
     }
   },
 

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { TopBar } from "./components/layout/TopBar";
 import { WorkspaceTabBar } from "./components/layout/WorkspaceTabBar";
+import { AppSplashScreen } from "./components/layout/AppSplashScreen";
 import { CenterToolbar } from "./components/layout/CenterToolbar";
 import { JobDrawer } from "./components/layout/JobDrawer";
 import { TreePane } from "./components/pane/TreePane";
@@ -206,6 +207,7 @@ export const App: React.FC = () => {
 
   return (
     <div className="flex h-dvh w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
+      <AppSplashScreen />
       <TopBar
         onOpenSearch={() => toggleToolPage("search")}
         onOpenDiskMap={() => {

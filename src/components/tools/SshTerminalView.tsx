@@ -51,6 +51,7 @@ import {
   type AndroidTerminalPrefs,
 } from "../../lib/androidTerminalKeys";
 import {
+  computeCursorPopoverPosition,
   getTerminalSuggestions,
   loadCommandUsage,
   recordCommandUsage,
@@ -58,6 +59,7 @@ import {
   shouldTabAcceptSuggestion,
   updateInputBuffer,
   type CommandUsageMap,
+  type TerminalCursorMetrics,
   type TerminalSuggestion,
 } from "../../lib/terminalSuggestions";
 import { AndroidTerminalDock } from "./AndroidTerminalDock";
@@ -220,6 +222,12 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     loadCommandUsage(),
   );
   const [inputBufferMap, setInputBufferMap] = useState<Record<string, string>>({});
+  const [cursorMetricsMap, setCursorMetricsMap] = useState<
+    Record<string, TerminalCursorMetrics>
+  >({});
+  const [popoverDismissedBufMap, setPopoverDismissedBufMap] = useState<
+    Record<string, string>
+  >({});
   const [showSuggestions, setShowSuggestions] = useState(true);
   const [showCloudSyncModal, setShowCloudSyncModal] = useState(false);
   const cloudSync = useSshCloudSync();
@@ -366,6 +374,10 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     void ipc.ptyWrite(session.activePaneId, suggestion.remainder);
     inputBufferMapRef.current[session.id] = suggestion.text;
     setInputBufferMap((prev) => ({ ...prev, [session.id]: suggestion.text }));
+    setPopoverDismissedBufMap((prev) => ({
+      ...prev,
+      [session.id]: suggestion.text,
+    }));
     paneFocusMapRef.current[session.activePaneId]?.();
   };
 
@@ -1707,6 +1719,27 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                         onRegisterFocus={(fn) => {
                           paneFocusMapRef.current[pane.id] = fn;
                         }}
+                        onCursorPositionChange={
+                          isAndroid
+                            ? (metrics) => {
+                                setCursorMetricsMap((prev) => {
+                                  const cur = prev[pane.id];
+                                  if (
+                                    cur &&
+                                    cur.cursorX === metrics.cursorX &&
+                                    cur.cursorY === metrics.cursorY &&
+                                    Math.abs(cur.cellWidth - metrics.cellWidth) < 0.5 &&
+                                    Math.abs(cur.cellHeight - metrics.cellHeight) < 0.5 &&
+                                    cur.containerWidth === metrics.containerWidth &&
+                                    cur.containerHeight === metrics.containerHeight
+                                  ) {
+                                    return prev;
+                                  }
+                                  return { ...prev, [pane.id]: metrics };
+                                });
+                              }
+                            : undefined
+                        }
                         sshOpts={session.sshOpts}
                         startupCommand={session.startupCommand}
                         onExit={(exitCode) => {
@@ -1729,13 +1762,103 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                         }}
                         onError={(msg) => pushToast("error", msg)}
                       />
+
+                      {/* Mobile (Android & iOS) Cursor-Anchored Vertical Command Suggestion Popover */}
+                      {isAndroid &&
+                        pane.id === session.activePaneId &&
+                        showSuggestions &&
+                        (() => {
+                          const currentBuf = inputBufferMap[session.id] ?? "";
+                          if (
+                            !currentBuf.trim() ||
+                            popoverDismissedBufMap[session.id] === currentBuf
+                          ) {
+                            return null;
+                          }
+                          const suggestions = getTerminalSuggestions(
+                            currentBuf,
+                            commandUsage,
+                            workspace.snippets,
+                            5,
+                          );
+                          const metrics = cursorMetricsMap[pane.id];
+                          if (suggestions.length === 0 || !metrics) return null;
+
+                          const ROW_H = 44;
+                          const popoverHeight = Math.min(suggestions.length, 5) * ROW_H + 2;
+                          const popoverWidth = Math.min(
+                            200,
+                            Math.max(140, metrics.containerWidth - 16),
+                          );
+                          const pos = computeCursorPopoverPosition(
+                            metrics,
+                            currentBuf.length,
+                            popoverWidth,
+                            popoverHeight,
+                          );
+
+                          return (
+                            <>
+                              <div
+                                className="absolute inset-0 z-20"
+                                onPointerDown={() => {
+                                  setPopoverDismissedBufMap((prev) => ({
+                                    ...prev,
+                                    [session.id]: currentBuf,
+                                  }));
+                                }}
+                              />
+                              <div
+                                role="listbox"
+                                aria-label="Command suggestions"
+                                style={{
+                                  left: `${pos.left}px`,
+                                  top: `${pos.top}px`,
+                                  width: `${popoverWidth}px`,
+                                }}
+                                onPointerDown={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }}
+                                className="absolute z-30 overflow-hidden rounded-xl border border-zinc-300 bg-zinc-100 text-zinc-950 shadow-2xl"
+                              >
+                                <div className="max-h-56 divide-y divide-zinc-300 overflow-y-auto">
+                                  {suggestions.map((sug) => {
+                                    const matchedPrefix = sug.text.slice(
+                                      0,
+                                      sug.text.length - sug.remainder.length,
+                                    );
+                                    return (
+                                      <button
+                                        key={`${sug.source}-${sug.text}`}
+                                        type="button"
+                                        role="option"
+                                        onClick={() => handleApplySuggestion(session, sug)}
+                                        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left font-mono text-sm active:bg-zinc-200"
+                                      >
+                                        <span className="truncate">
+                                          <span className="font-semibold text-zinc-950">
+                                            {matchedPrefix}
+                                          </span>
+                                          <span className="text-zinc-500">
+                                            {sug.remainder}
+                                          </span>
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </>
+                          );
+                        })()}
                     </div>
                   );
                 })}
               </div>
 
-              {/* Live Keyword & Most-Used Command Suggestion Bar (All Platforms) */}
-              {(() => {
+              {/* Live Keyword & Most-Used Command Suggestion Bar (Desktop; Mobile uses cursor-anchored popover above) */}
+              {!isAndroid && (() => {
                 const currentBuf = inputBufferMap[session.id] ?? "";
                 const suggestions = showSuggestions
                   ? getTerminalSuggestions(

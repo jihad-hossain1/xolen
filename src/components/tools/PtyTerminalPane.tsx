@@ -5,6 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { ipc } from "../../lib/ipc";
 import { getTerminalTheme } from "../../lib/terminalThemes";
 import { applyStickyModifiers } from "../../lib/androidTerminalKeys";
+import type { TerminalCursorMetrics } from "../../lib/terminalSuggestions";
 import type { SshHostExecOptions } from "../../types/vfs";
 
 export interface StickyModifierState {
@@ -24,6 +25,7 @@ interface PtyTerminalPaneProps {
   interceptDataRef?: React.MutableRefObject<((data: string) => string) | null>;
   touchCursorMode?: boolean;
   onRegisterFocus?: (focusFn: () => void) => void;
+  onCursorPositionChange?: (metrics: TerminalCursorMetrics) => void;
   cwd?: string | null;
   sshOpts?: SshHostExecOptions;
   startupCommand?: string | null;
@@ -45,6 +47,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   interceptDataRef,
   touchCursorMode = false,
   onRegisterFocus,
+  onCursorPositionChange,
   cwd,
   sshOpts,
   startupCommand,
@@ -56,6 +59,8 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   const fitRef = useRef<FitAddon | null>(null);
   const startedRef = useRef(false);
   const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const onCursorChangeRef = useRef(onCursorPositionChange);
+  onCursorChangeRef.current = onCursorPositionChange;
   const themeDef = getTerminalTheme(themeId);
 
   useEffect(() => {
@@ -79,6 +84,28 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     fitRef.current = fit;
     onRegisterFocus?.(() => term.focus());
 
+    const emitCursor = () => {
+      const cb = onCursorChangeRef.current;
+      if (!cb || disposed) return;
+      const screenEl = el.querySelector(".xterm-screen") as HTMLElement | null;
+      if (!screenEl || !term.cols || !term.rows) return;
+      const containerRect = el.getBoundingClientRect();
+      const screenRect = screenEl.getBoundingClientRect();
+      if (!screenRect.width || !screenRect.height) return;
+      cb({
+        cursorX: term.buffer.active.cursorX,
+        cursorY: term.buffer.active.cursorY,
+        cellWidth: screenRect.width / term.cols,
+        cellHeight: screenRect.height / term.rows,
+        offsetLeft: screenRect.left - containerRect.left,
+        offsetTop: screenRect.top - containerRect.top,
+        containerWidth: containerRect.width,
+        containerHeight: containerRect.height,
+      });
+    };
+
+    const cursorDisp = term.onCursorMove(() => emitCursor());
+
     let unlistenOut: (() => void) | null = null;
     let unlistenExit: (() => void) | null = null;
     let disposed = false;
@@ -86,7 +113,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     const setup = async () => {
       unlistenOut = await ipc.onPtyOutput((payload) => {
         if (!disposed && payload.session_id === sessionId) {
-          term.write(payload.data);
+          term.write(payload.data, () => emitCursor());
         }
       });
 
@@ -147,6 +174,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       try {
         fit.fit();
         void ipc.ptyResize(sessionId, term.cols, term.rows);
+        emitCursor();
       } catch {
         // Ignore transient resize errors
       }
@@ -156,6 +184,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     return () => {
       disposed = true;
       ro.disconnect();
+      cursorDisp.dispose();
       dataDisp.dispose();
       unlistenOut?.();
       unlistenExit?.();

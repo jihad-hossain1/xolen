@@ -9,6 +9,7 @@ Initialize, develop, and build signed **XOLEN** Android `.apk` packages (`aarch6
 | [`setup.sh`](./setup.sh) | Linux | Installs/verifies Java 17, Android SDK 34 + NDK `26.3.11579264`, Rust `aarch64-linux-android`, `npm ci`, and runs `tauri android init` + `configure-android.py`. |
 | [`dev.sh`](./dev.sh) | Linux | Re-applies `configure-android.py` and launches `npx tauri android dev` on a connected device/emulator. |
 | [`build-apk.sh`](./build-apk.sh) | Linux | Builds the `aarch64` APK, runs `zipalign` + `apksigner` (release keystore or debug fallback) + verify, into `dist-android/`. |
+| [`emulator-debug.sh`](./emulator-debug.sh) | Linux | Starts an Android emulator (if none running), auto-detects its ABI (`x86_64` / `arm64-v8a`), builds the debug APK, installs it via `adb`, and launches XOLEN. |
 | [`setup.ps1`](./setup.ps1) | Windows 10/11 | Installs/verifies Java 17 (Temurin), Android SDK 34 + NDK `26.3.11579264`, Rust `aarch64-linux-android`, `npm ci`, and runs `tauri android init` + `configure-android.py`. |
 | [`dev.ps1`](./dev.ps1) | Windows 10/11 | Re-applies `configure-android.py` and launches `npx tauri android dev` on Windows. |
 | [`build-apk.ps1`](./build-apk.ps1) | Windows 10/11 | Builds the `aarch64` APK, runs `zipalign` + `apksigner`, verifies signature, and outputs into `dist-android/`. |
