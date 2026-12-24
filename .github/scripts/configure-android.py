@@ -47,6 +47,22 @@ def patch_manifest(manifest_path: pathlib.Path) -> None:
         return tag
 
     text = re.sub(r"<application\b[^>]*>", add_app_attr, text, count=1)
+
+    # Ensure soft keyboard resizes the WebView so bottom toolbars (e.g. AndroidTerminalDock) stay above the keyboard
+    def add_activity_attr(match: re.Match) -> str:
+        tag = match.group(0)
+        if re.search(r'android:windowSoftInputMode="[^"]*"', tag):
+            tag = re.sub(
+                r'android:windowSoftInputMode="[^"]*"',
+                'android:windowSoftInputMode="adjustResize"',
+                tag,
+                count=1,
+            )
+        else:
+            tag = tag[:-1] + ' android:windowSoftInputMode="adjustResize">'
+        return tag
+
+    text = re.sub(r"<activity\b[^>]*>", add_activity_attr, text, count=1)
     manifest_path.write_text(text, encoding="utf-8")
     print(f"Patched {manifest_path}")
 
@@ -174,7 +190,7 @@ class MainActivity : TauriActivity() {{
     val content = findViewById<android.view.View>(android.R.id.content)
     content.setBackgroundColor(barColor)
     ViewCompat.setOnApplyWindowInsetsListener(content) {{ v, insets ->
-      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
       v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       insets
     }}

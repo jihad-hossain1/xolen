@@ -388,6 +388,34 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   const isAndroidSessionFullscreen =
     isAndroid && activeTab !== "vaults" && activeTab !== "sftp";
 
+  // Keep mobile fullscreen SSH terminal & AndroidTerminalDock pinned cleanly above the soft keyboard
+  const [mobileViewport, setMobileViewport] = useState<{
+    top: number;
+    height: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isAndroidSessionFullscreen || typeof window === "undefined") {
+      setMobileViewport(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      setMobileViewport({
+        top: Math.max(0, Math.round(vv.offsetTop)),
+        height: Math.max(200, Math.round(vv.height)),
+      });
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+    };
+  }, [isAndroidSessionFullscreen]);
+
   useEffect(() => {
     if (!initializedFromProp || !initialSession) return;
     const paneId = makeId(initialSession.kind);
@@ -847,10 +875,19 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
 
   return (
     <div
+      style={
+        isActive && isAndroidSessionFullscreen && mobileViewport
+          ? {
+              top: `${mobileViewport.top}px`,
+              height: `${mobileViewport.height}px`,
+            }
+          : undefined
+      }
       className={
         isActive
           ? isAndroidSessionFullscreen
-            ? "fixed inset-0 z-50 flex flex-col overflow-hidden bg-zinc-950 text-zinc-100"
+            ? "fixed inset-x-0 top-0 z-50 flex flex-col overflow-hidden bg-zinc-950 text-zinc-100" +
+              (mobileViewport ? "" : " bottom-0")
             : "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900 text-zinc-100"
           : "hidden"
       }

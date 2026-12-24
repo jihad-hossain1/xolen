@@ -444,3 +444,8 @@ button {
 .xolen-splash-bar {
   animation: xolen-splash-slide 1.1s ease-in-out infinite;
 }
+
+.xterm .xterm-viewport {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}

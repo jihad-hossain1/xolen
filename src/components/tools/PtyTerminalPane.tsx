@@ -73,6 +73,9 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       fontFamily,
       theme: themeDef.theme,
       scrollback: 5000,
+      smoothScrollDuration: 120,
+      scrollSensitivity: 1.5,
+      fastScrollSensitivity: 5,
     });
 
     const fit = new FitAddon();
@@ -195,6 +198,130 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     // Intentionally initialize PTY once per sessionId
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
+
+  // Smooth kinetic touch scrolling for Android/iOS WebViews (where xterm.js native touch scroll often sticks)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || touchCursorMode) return;
+
+    let active = false;
+    let dragging = false;
+    let startY = 0;
+    let lastY = 0;
+    let lastTime = 0;
+    let velocityPxPerMs = 0;
+    let lineRemainder = 0;
+    let rafId: number | null = null;
+
+    const stopMomentum = () => {
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
+
+    const getCellHeight = (term: Terminal): number => {
+      const screenEl = el.querySelector(".xterm-screen") as HTMLElement | null;
+      if (screenEl && term.rows > 0) {
+        const h = screenEl.getBoundingClientRect().height / term.rows;
+        if (h > 4) return h;
+      }
+      return Math.max(14, (term.options.fontSize ?? 13) * 1.25);
+    };
+
+    const applyDeltaPx = (deltaPx: number) => {
+      const term = termRef.current;
+      if (!term) return;
+      const cellH = getCellHeight(term);
+      // Finger moves up (deltaPx < 0) -> scroll down (positive lines)
+      // Finger moves down (deltaPx > 0) -> scroll up (negative lines)
+      lineRemainder += -deltaPx / cellH;
+      const wholeLines =
+        lineRemainder > 0 ? Math.floor(lineRemainder) : Math.ceil(lineRemainder);
+      if (wholeLines === 0) return;
+      lineRemainder -= wholeLines;
+
+      if (term.buffer.active.type === "alternate") {
+        const seq = wholeLines > 0 ? "\x1b[B" : "\x1b[A";
+        const count = Math.min(Math.abs(wholeLines), 5);
+        void ipc.ptyWrite(sessionId, seq.repeat(count));
+      } else {
+        term.scrollLines(wholeLines);
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      stopMomentum();
+      active = true;
+      dragging = false;
+      startY = e.touches[0].clientY;
+      lastY = startY;
+      lastTime = performance.now();
+      velocityPxPerMs = 0;
+      lineRemainder = 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!active || e.touches.length !== 1) return;
+      const y = e.touches[0].clientY;
+      const now = performance.now();
+      if (!dragging) {
+        if (Math.abs(y - startY) < 6) return;
+        dragging = true;
+        lastY = y;
+        lastTime = now;
+        return;
+      }
+      e.preventDefault();
+      const dy = y - lastY;
+      const dt = Math.max(1, now - lastTime);
+      // Exponentially smoothed velocity for silky momentum glide
+      const instantV = dy / dt;
+      velocityPxPerMs = velocityPxPerMs * 0.55 + instantV * 0.45;
+      lastY = y;
+      lastTime = now;
+      applyDeltaPx(dy);
+    };
+
+    const onTouchEnd = () => {
+      if (!active) return;
+      active = false;
+      if (!dragging) return;
+      dragging = false;
+
+      // Launch smooth inertial glide if finger flicked
+      let v = velocityPxPerMs;
+      if (Math.abs(v) < 0.08) return;
+      let prevFrame = performance.now();
+      const step = (now: number) => {
+        const dt = Math.min(32, Math.max(1, now - prevFrame));
+        prevFrame = now;
+        applyDeltaPx(v * dt);
+        // Smooth exponential friction (~0.92 per 16ms frame)
+        v *= Math.pow(0.92, dt / 16);
+        if (Math.abs(v) > 0.03) {
+          rafId = window.requestAnimationFrame(step);
+        } else {
+          rafId = null;
+        }
+      };
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchmove", onTouchMove, { passive: false });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    el.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      stopMomentum();
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchmove", onTouchMove);
+      el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [sessionId, touchCursorMode]);
 
   useEffect(() => {
     const term = termRef.current;

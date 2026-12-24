@@ -22,6 +22,7 @@
     "build:android": "bash setups/android/build-apk.sh",
     "build:android:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File setups/android/build-apk.ps1",
     "android:emulator:debug": "bash setups/android/emulator-debug.sh",
+    "android:adb:release": "bash setups/android/adb-install-release.sh",
     "setup:ios": "bash setups/ios/setup.sh",
     "dev:ios": "bash setups/ios/dev.sh",
     "build:ios": "bash setups/ios/build-ipa.sh",
