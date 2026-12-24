@@ -3,6 +3,7 @@ import {
   ArrowRight,
   ExternalLink,
   FolderOpen,
+  Loader2,
   Search,
   Server,
   Shield,
@@ -45,6 +46,8 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
   const [loading, setLoading] = useState(true);
   const [quickInput, setQuickInput] = useState("");
   const [quickError, setQuickError] = useState<string | null>(null);
+  const [connectingId, setConnectingId] = useState<string | null>(null);
+  const [hostError, setHostError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
@@ -97,36 +100,51 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
     return [...base, ...groupMatches];
   }, [workspace.hosts, searchQuery, groupNameMap]);
 
-  const handleQuickConnect = (e: React.FormEvent) => {
+  const handleQuickConnect = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (connectingId) return;
     const parsed = parseQuickConnectTarget(quickInput);
     if (!parsed) {
       setQuickError("Enter a valid target such as user@host or user@host:2222.");
       return;
     }
+    const sshOpts = {
+      host: parsed.host,
+      port: parsed.port,
+      username: parsed.username,
+      password: null,
+      key_path: null,
+      agent_forwarding: false,
+      jump_host: null,
+      command: "",
+    };
     setQuickError(null);
+    setHostError(null);
+    setConnectingId("quick");
+    try {
+      await ipc.sshTestConnection(sshOpts);
+    } catch (err) {
+      const msg = String(err);
+      setQuickError(msg);
+      pushToast("error", `Quick Connect failed: ${msg}`);
+      return;
+    } finally {
+      setConnectingId(null);
+    }
     launchInSshWorkspace({
       kind: "session",
       session: {
         kind: "ssh",
         title: parsed.label,
-        sshOpts: {
-          host: parsed.host,
-          port: parsed.port,
-          username: parsed.username,
-          password: null,
-          key_path: null,
-          agent_forwarding: false,
-          jump_host: null,
-          command: "",
-        },
+        sshOpts,
         colorTheme: workspace.default_terminal_theme ?? null,
       },
     });
     onClose();
   };
 
-  const handleConnectHost = (host: SshHost) => {
+  const handleConnectHost = async (host: SshHost) => {
+    if (connectingId) return;
     const eff = resolveEffectiveHostConfig(
       host,
       workspace.groups,
@@ -135,6 +153,30 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
     const startupSnippet = host.startup_snippet_id
       ? workspace.snippets.find((sn) => sn.id === host.startup_snippet_id)
       : undefined;
+    const sshOpts = {
+      host: host.address,
+      port: eff.port,
+      username: eff.username,
+      password: eff.password,
+      key_path: eff.keyPath,
+      agent_forwarding: eff.agentForwarding,
+      jump_host: eff.jumpHost,
+      command: "",
+    };
+
+    setHostError(null);
+    setQuickError(null);
+    setConnectingId(host.id);
+    try {
+      await ipc.sshTestConnection(sshOpts);
+    } catch (err) {
+      const msg = String(err);
+      setHostError(`${host.label || host.address}: ${msg}`);
+      pushToast("error", `Failed to connect to ${host.label || host.address}: ${msg}`);
+      return;
+    } finally {
+      setConnectingId(null);
+    }
 
     launchInSshWorkspace({
       kind: "session",
@@ -142,16 +184,7 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
         kind: "ssh",
         title: host.label || host.address,
         host,
-        sshOpts: {
-          host: host.address,
-          port: eff.port,
-          username: eff.username,
-          password: eff.password,
-          key_path: eff.keyPath,
-          agent_forwarding: eff.agentForwarding,
-          jump_host: eff.jumpHost,
-          command: "",
-        },
+        sshOpts,
         startupCommand: startupSnippet?.command ?? null,
         colorTheme: host.color_theme ?? workspace.default_terminal_theme ?? null,
       },
@@ -249,11 +282,20 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
             />
             <button
               type="submit"
-              disabled={!quickInput.trim()}
+              disabled={!quickInput.trim() || connectingId !== null}
               className="flex shrink-0 items-center gap-1 rounded bg-amber-500 px-3 py-1.5 text-xs font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-40"
             >
-              <span>Connect</span>
-              <ArrowRight className="h-3.5 w-3.5" />
+              {connectingId === "quick" ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Connecting...</span>
+                </>
+              ) : (
+                <>
+                  <span>Connect</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </>
+              )}
             </button>
           </div>
           {quickError && (
@@ -310,6 +352,19 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
             </span>
           </div>
 
+          {hostError && (
+            <div className="mb-2 flex items-center justify-between gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
+              <span className="break-words">{hostError}</span>
+              <button
+                type="button"
+                onClick={() => setHostError(null)}
+                className="shrink-0 rounded p-0.5 text-rose-300 hover:bg-rose-500/20"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+
           {workspace.hosts.length > 0 && (
             <div className="relative mb-2">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-500" />
@@ -352,24 +407,38 @@ export const SshQuickLaunchDialog: React.FC<SshQuickLaunchDialogProps> = ({
                     ? groupNameMap.get(host.group_id)
                     : undefined;
                   const targetStr = `${eff.username ? `${eff.username}@` : ""}${host.address}${eff.port !== 22 ? `:${eff.port}` : ""}`;
+                  const isConnecting = connectingId === host.id;
 
                   return (
                     <div
                       key={host.id}
-                      onClick={() => handleConnectHost(host)}
-                      className="group flex cursor-pointer items-center justify-between gap-2 rounded-md border border-zinc-800 bg-zinc-950/50 px-2.5 py-2 transition hover:border-amber-500/50 hover:bg-zinc-800/70"
+                      onClick={() => void handleConnectHost(host)}
+                      className={`group flex cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-2 transition ${
+                        isConnecting
+                          ? "border-amber-500/60 bg-amber-500/10"
+                          : "border-zinc-800 bg-zinc-950/50 hover:border-amber-500/50 hover:bg-zinc-800/70"
+                      }`}
                     >
                       <div className="flex min-w-0 flex-1 items-center gap-2.5">
                         <span
                           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded border font-mono text-[10px] font-bold ${badge.colorClass}`}
                         >
-                          {badge.label}
+                          {isConnecting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                          ) : (
+                            badge.label
+                          )}
                         </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
                             <span className="truncate text-xs font-medium text-zinc-100 group-hover:text-amber-300">
                               {host.label || host.address}
                             </span>
+                            {isConnecting && (
+                              <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
+                                Connecting...
+                              </span>
+                            )}
                             {groupName && (
                               <span className="shrink-0 rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-400">
                                 {groupName}

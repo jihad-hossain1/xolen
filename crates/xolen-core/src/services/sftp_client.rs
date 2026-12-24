@@ -268,6 +268,76 @@ pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XolenResult<Handl
     Ok(session)
 }
 
+/// Pre-flight SSH connection check (10s timeout) used before opening a terminal tab.
+/// - When credentials (password or explicit key) are configured — or on mobile (Android/iOS),
+///   where interactive terminal password prompts are unavailable — verifies full TCP + SSH
+///   handshake + authentication.
+/// - On desktop with no saved password/key (interactive password login), verifies TCP + SSH
+///   handshake reachability so unreachable/refused/timed-out hosts fail cleanly before opening
+///   a terminal.
+pub async fn test_ssh_connection(opts: &SshHostExecOptions) -> XolenResult<()> {
+    let host = opts.host.trim();
+    if host.is_empty() {
+        return Err(XolenError::InvalidArgument(
+            "SSH host address is empty".to_string(),
+        ));
+    }
+    let port = opts.port.unwrap_or(22);
+
+    let has_password = opts.password.as_deref().is_some_and(|p| !p.is_empty());
+    let has_key = opts
+        .key_path
+        .as_deref()
+        .is_some_and(|k| !k.trim().is_empty());
+    let has_jump = opts
+        .jump_host
+        .as_deref()
+        .is_some_and(|j| !j.trim().is_empty());
+
+    // On desktop with ProxyJump (-J), OpenSSH handles tunneling through the jump host.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if has_jump {
+        return Ok(());
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = has_jump;
+
+    let require_auth =
+        cfg!(any(target_os = "android", target_os = "ios")) || has_password || has_key;
+
+    let check = async {
+        if require_auth {
+            let session = connect_ssh_session(opts).await?;
+            let _ = session
+                .disconnect(russh::Disconnect::ByApplication, "", "en")
+                .await;
+            Ok(())
+        } else {
+            let config = Config {
+                inactivity_timeout: Some(Duration::from_secs(10)),
+                ..<_>::default()
+            };
+            let session = client::connect(Arc::new(config), (host, port), ClientHandler)
+                .await
+                .map_err(|e| {
+                    XolenError::CommandFailed(format!("SSH connect failed ({host}:{port}): {e}"))
+                })?;
+            let _ = session
+                .disconnect(russh::Disconnect::ByApplication, "", "en")
+                .await;
+            Ok(())
+        }
+    };
+
+    tokio::time::timeout(Duration::from_secs(10), check)
+        .await
+        .map_err(|_| {
+            XolenError::CommandFailed(format!(
+                "SSH connection timed out after 10s ({host}:{port})"
+            ))
+        })?
+}
+
 async fn connect_sftp(opts: &SshHostExecOptions) -> XolenResult<(Handle<ClientHandler>, SftpSession)> {
     let session = connect_ssh_session(opts).await?;
     let channel = session

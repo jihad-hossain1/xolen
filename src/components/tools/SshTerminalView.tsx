@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertCircle,
   Check,
   Cloud,
   Code2,
@@ -13,6 +14,7 @@ import {
   Folder,
   FolderOpen,
   KeyRound,
+  Loader2,
   MoreVertical,
   Palette,
   Plus,
@@ -189,6 +191,11 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     host: SshHost;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [connectingHostId, setConnectingHostId] = useState<string | null>(null);
+  const [connectError, setConnectError] = useState<{
+    host: SshHost;
+    message: string;
+  } | null>(null);
 
   // Keychain form
   const [idLabel, setIdLabel] = useState("");
@@ -676,8 +683,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     setActiveTab(id);
   };
 
-  const openSshSession = (host: SshHost) => {
-    const id = makeId("ssh");
+  const openSshSession = async (host: SshHost) => {
+    if (connectingHostId === host.id) return;
     const startupSnippet = host.startup_snippet_id
       ? workspace.snippets.find((sn) => sn.id === host.startup_snippet_id)
       : undefined;
@@ -687,21 +694,37 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       workspace.identities,
     );
 
+    const sshOpts: SshHostExecOptions = {
+      host: host.address,
+      port: eff.port,
+      username: eff.username,
+      password: eff.password,
+      key_path: eff.keyPath,
+      agent_forwarding: eff.agentForwarding,
+      jump_host: eff.jumpHost,
+      command: "",
+    };
+
+    setConnectingHostId(host.id);
+    setConnectError(null);
+    try {
+      await ipc.sshTestConnection(sshOpts);
+    } catch (err) {
+      const msg = String(err);
+      setConnectError({ host, message: msg });
+      pushToast("error", `Failed to connect to ${host.label || host.address}: ${msg}`);
+      return;
+    } finally {
+      setConnectingHostId((cur) => (cur === host.id ? null : cur));
+    }
+
+    const id = makeId("ssh");
     const tab: SessionTab = {
       id,
       kind: "ssh",
       title: host.label || host.address,
       host,
-      sshOpts: {
-        host: host.address,
-        port: eff.port,
-        username: eff.username,
-        password: eff.password,
-        key_path: eff.keyPath,
-        agent_forwarding: eff.agentForwarding,
-        jump_host: eff.jumpHost,
-        command: "",
-      },
+      sshOpts,
       startupCommand: startupSnippet?.command ?? null,
       colorTheme: host.color_theme ?? workspace.default_terminal_theme ?? null,
       splitLayout: "single",
@@ -1230,6 +1253,42 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                   {/* Hosts Grid */}
                   <div>
                     <h3 className="mb-2.5 text-xs font-semibold text-zinc-200">Hosts</h3>
+                    {connectError && (
+                      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
+                        <div className="flex min-w-0 flex-1 items-start gap-2">
+                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-rose-100">
+                              Could not connect to {connectError.host.label || connectError.host.address}
+                            </div>
+                            <div className="break-words text-[11px] text-rose-300">
+                              {connectError.message}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const h = connectError.host;
+                              setConnectError(null);
+                              openNewHostDrawer(h);
+                            }}
+                            className="rounded border border-rose-400/40 bg-rose-500/20 px-2 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/30"
+                          >
+                            Edit Host
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConnectError(null)}
+                            className="rounded p-1 text-rose-300 hover:bg-rose-500/20 hover:text-rose-100"
+                            title="Dismiss"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {filteredHosts.length === 0 ? (
                       <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-800 bg-zinc-950/30 py-14 text-center text-xs text-zinc-400">
                         <Server className="h-8 w-8 text-zinc-600" />
@@ -1258,25 +1317,39 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                           const group = host.group_id
                             ? workspace.groups.find((g) => g.id === host.group_id)
                             : null;
+                          const isConnecting = connectingHostId === host.id;
                           return (
                             <div
                               key={host.id}
-                              onClick={() => openSshSession(host)}
+                              onClick={() => void openSshSession(host)}
                               onContextMenu={(e) => {
                                 e.preventDefault();
                                 setContextMenu({ x: e.clientX, y: e.clientY, host });
                               }}
-                              className="group flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/60 p-3 transition hover:border-amber-500/50 hover:bg-zinc-800/60"
+                              className={`group flex cursor-pointer items-center justify-between gap-3 rounded-xl border p-3 transition ${
+                                isConnecting
+                                  ? "border-amber-500/60 bg-amber-500/10"
+                                  : "border-zinc-800 bg-zinc-950/60 hover:border-amber-500/50 hover:bg-zinc-800/60"
+                              }`}
                             >
                               <div className="flex min-w-0 flex-1 items-center gap-3">
                                 <div
                                   className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-xs font-bold ${badge.colorClass}`}
                                 >
-                                  {badge.label}
+                                  {isConnecting ? (
+                                    <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                                  ) : (
+                                    badge.label
+                                  )}
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   <div className="flex items-center gap-1.5 truncate font-semibold text-zinc-100">
                                     <span className="truncate">{host.label}</span>
+                                    {isConnecting && (
+                                      <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                                        Connecting...
+                                      </span>
+                                    )}
                                     {host.color_theme && (
                                       <span
                                         style={{

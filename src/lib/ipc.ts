@@ -292,6 +292,9 @@ export const ipc = {
   sshOpenExternal: (opts: SshHostExecOptions) =>
     invoke<void>("ssh_open_external", { opts }),
 
+  sshTestConnection: (opts: SshHostExecOptions) =>
+    invoke<void>("ssh_test_connection", { opts }),
+
   ptyStartLocal: (sessionId: string, cols: number, rows: number, cwd: string | null) =>
     invoke<void>("pty_start_local", { sessionId, cols, rows, cwd }),
 

@@ -27,8 +27,8 @@ use xolen_core::services::git_explorer::{
 use xolen_core::services::lan_server::{LanServerManager, LanServerStatus};
 use xolen_core::services::pty_manager::PtyManager;
 use xolen_core::services::sftp_client::{
-    sftp_delete, sftp_download, sftp_list_dir, sftp_mkdir, sftp_upload, SftpListResult,
-    SftpTransferSummary,
+    sftp_delete, sftp_download, sftp_list_dir, sftp_mkdir, sftp_upload, test_ssh_connection,
+    SftpListResult, SftpTransferSummary,
 };
 use xolen_core::services::remote::{
     discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
@@ -732,6 +732,11 @@ fn ssh_open_external(opts: SshHostExecOptions) -> XolenResult<()> {
     open_external_ssh_terminal(&opts)
 }
 
+#[tauri::command]
+async fn ssh_test_connection(opts: SshHostExecOptions) -> XolenResult<()> {
+    test_ssh_connection(&opts).await
+}
+
 #[derive(serde::Serialize, Clone)]
 struct PtyOutputEvent {
     session_id: String,
@@ -1021,6 +1026,7 @@ pub fn run() {
             ssh_exec_host,
             ssh_exec_local,
             ssh_open_external,
+            ssh_test_connection,
             pty_start_local,
             pty_start_ssh,
             pty_write,
