@@ -27,6 +27,64 @@ pub struct LanServerStatus {
     pub qr_svg: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PortCheckResult {
+    pub port: u16,
+    pub available: bool,
+    pub suggested_port: Option<u16>,
+    pub message: Option<String>,
+}
+
+/// Checks whether `port` can be bound on `0.0.0.0` on the current device.
+/// If unavailable, suggests the next free port nearby.
+pub fn check_port_available(port: u16) -> PortCheckResult {
+    if port == 0 {
+        return PortCheckResult {
+            port,
+            available: false,
+            suggested_port: find_available_port(8080),
+            message: Some("Port must be between 1 and 65535".to_string()),
+        };
+    }
+
+    match std::net::TcpListener::bind(("0.0.0.0", port)) {
+        Ok(listener) => {
+            drop(listener);
+            PortCheckResult {
+                port,
+                available: true,
+                suggested_port: None,
+                message: None,
+            }
+        }
+        Err(e) => {
+            let start = port.saturating_add(1).max(1024);
+            PortCheckResult {
+                port,
+                available: false,
+                suggested_port: find_available_port(start),
+                message: Some(format!("Port {port} is already in use ({e})")),
+            }
+        }
+    }
+}
+
+fn find_available_port(start: u16) -> Option<u16> {
+    let end = start.saturating_add(20);
+    for candidate in start..=end {
+        if candidate == 0 {
+            continue;
+        }
+        if std::net::TcpListener::bind(("0.0.0.0", candidate)).is_ok() {
+            return Some(candidate);
+        }
+    }
+    std::net::TcpListener::bind(("0.0.0.0", 0))
+        .ok()
+        .and_then(|l| l.local_addr().ok())
+        .map(|a| a.port())
+}
+
 #[derive(Clone)]
 struct ServerInnerState {
     root_dir: PathBuf,
@@ -55,6 +113,17 @@ struct WebEntry {
     rel_path: String,
     is_dir: bool,
     size: u64,
+}
+
+#[derive(Serialize)]
+struct MetaInfo {
+    pin_protected: bool,
+}
+
+async fn api_meta(State(state): State<Arc<ServerInnerState>>) -> Json<MetaInfo> {
+    Json(MetaInfo {
+        pin_protected: state.pin.is_some(),
+    })
 }
 
 fn check_pin(state: &ServerInnerState, query_pin: Option<&str>, headers: &HeaderMap) -> bool {
@@ -249,6 +318,7 @@ impl LanServerManager {
 
         let app = Router::new()
             .route("/", get(index_html))
+            .route("/api/meta", get(api_meta))
             .route("/api/list", get(api_list))
             .route("/api/download", get(api_download))
             .route("/api/upload", post(api_upload))
@@ -306,60 +376,743 @@ const WEB_UI_HTML: &str = r##"<!doctype html>
 <title>XOLEN — LAN Web Access</title>
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 100' fill='none'%3E%3Cpath d='M16 14 H36 L66 50 L36 86 H16 L46 50 Z' fill='%2300D4FF'/%3E%3Cpath d='M24.5 21 H32.5 L57 50 L32.5 79 H24.5 L49 50 Z' fill='%23101820' opacity='0.18'/%3E%3Cpath d='M104 14 H84 L54 50 L84 86 H104 L74 50 Z' fill='%23101820'/%3E%3Cpath d='M95.5 21 H87.5 L63 50 L87.5 79 H95.5 L71 50 Z' fill='%23FFFFFF'/%3E%3C/svg%3E"/>
 <style>
-  body { font-family: system-ui, sans-serif; background:#09090b; color:#f4f4f5; margin:0; padding:16px; }
-  header { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; border-bottom:1px solid #27272a; padding-bottom:12px; margin-bottom:12px; }
-  h1 { font-size:16px; margin:0; color:#fbbf24; display:flex; align-items:center; gap:8px; }
-  input, button { background:#18181b; color:#f4f4f5; border:1px solid #3f3f46; border-radius:6px; padding:6px 10px; font-size:13px; }
-  button { cursor:pointer; }
-  button.primary { background:#f59e0b; color:#09090b; font-weight:600; border:none; }
-  .row { display:flex; justify-content:space-between; align-items:center; padding:8px 10px; border-bottom:1px solid #18181b; text-decoration:none; color:#e4e4e7; }
-  .row:hover { background:#18181b; }
-  .muted { color:#71717a; font-size:12px; }
+  :root {
+    --bg: #09090b;
+    --surface: #121216;
+    --surface-2: #18181b;
+    --border: #27272a;
+    --border-strong: #3f3f46;
+    --text: #f4f4f5;
+    --text-muted: #a1a1aa;
+    --text-dim: #71717a;
+    --amber: #f59e0b;
+    --amber-soft: rgba(245,158,11,.14);
+    --emerald: #34d399;
+    --emerald-soft: rgba(52,211,153,.14);
+    --rose: #fb7185;
+    --rose-soft: rgba(251,113,133,.14);
+    --sky: #38bdf8;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.45;
+  }
+  .hidden { display: none !important; }
+  button, input {
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--text);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 7px 12px;
+    cursor: pointer;
+    transition: background .15s, border-color .15s, opacity .15s;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: #27272a; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn-primary {
+    background: var(--amber);
+    border-color: var(--amber);
+    color: #09090b;
+    font-weight: 600;
+  }
+  .btn-primary:hover:not(:disabled) { background: #fbbf24; border-color: #fbbf24; }
+  .btn-icon { padding: 7px; }
+  .btn-danger:hover:not(:disabled) { border-color: rgba(251,113,133,.5); color: var(--rose); }
+
+  /* Centered PIN Lock Screen */
+  .lock-screen {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: radial-gradient(circle at 50% 30%, rgba(245,158,11,.08), transparent 55%), var(--bg);
+  }
+  .lock-card {
+    width: 100%;
+    max-width: 380px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 28px 24px;
+    box-shadow: 0 24px 64px rgba(0,0,0,.45);
+    text-align: center;
+  }
+  .lock-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .lock-title { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+  .lock-sub { margin: 0 0 20px; font-size: 13px; color: var(--text-muted); }
+  .pin-wrap { position: relative; margin-bottom: 12px; }
+  .pin-input {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 10px 42px 10px 12px;
+    font-size: 15px;
+    letter-spacing: 0.08em;
+    outline: none;
+    transition: border-color .15s;
+  }
+  .pin-input:focus { border-color: var(--amber); }
+  .pin-eye {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    padding: 6px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: flex;
+  }
+  .pin-eye:hover { background: var(--surface-2); color: var(--text); }
+  .lock-error {
+    margin: 0 0 12px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--rose-soft);
+    color: var(--rose);
+    font-size: 12px;
+  }
+
+  /* Main App Shell */
+  .app { min-height: 100vh; display: flex; flex-direction: column; }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    background: rgba(9,9,11,.92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--amber);
+  }
+  .header-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  main {
+    width: 100%;
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 16px;
+    flex: 1;
+  }
+  .toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .nav-group { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .breadcrumbs {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 4px 8px;
+    min-width: 0;
+    font-size: 12px;
+  }
+  .crumb {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    padding: 3px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .crumb:hover { background: var(--surface-2); color: var(--amber); }
+  .crumb.active { color: var(--amber); font-weight: 600; }
+  .crumb-sep { color: var(--text-dim); user-select: none; }
+  .search-wrap { position: relative; min-width: 180px; }
+  .search-input {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 10px 7px 30px;
+    outline: none;
+    font-size: 12px;
+  }
+  .search-input:focus { border-color: var(--amber); }
+  .search-icon {
+    position: absolute;
+    left: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--text-dim);
+    pointer-events: none;
+  }
+
+  /* Dropzone & Upload Progress */
+  .dropzone {
+    border: 1px dashed var(--border-strong);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--surface);
+    color: var(--text-muted);
+    font-size: 12px;
+    transition: border-color .15s, background .15s;
+  }
+  .dropzone.dragover {
+    border-color: var(--amber);
+    background: var(--amber-soft);
+    color: var(--text);
+  }
+  .progress-wrap {
+    margin-bottom: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 12px;
+  }
+  .progress-head {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 6px;
+    color: var(--text-muted);
+  }
+  .progress-track {
+    height: 6px;
+    background: var(--surface-2);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-bar {
+    height: 100%;
+    background: var(--amber);
+    width: 0%;
+    transition: width .12s linear;
+  }
+  .banner {
+    margin-bottom: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .banner-ok { background: var(--emerald-soft); color: var(--emerald); border: 1px solid rgba(52,211,153,.3); }
+  .banner-err { background: var(--rose-soft); color: var(--rose); border: 1px solid rgba(251,113,133,.3); }
+
+  /* File Table / Cards */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .table-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 100px 44px;
+    gap: 10px;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    color: var(--text-dim);
+    background: rgba(24,24,27,.6);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 100px 44px;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 14px;
+    border-bottom: 1px solid rgba(39,39,42,.55);
+    text-decoration: none;
+    color: var(--text);
+    transition: background .12s;
+  }
+  .row:last-child { border-bottom: none; }
+  .row:hover { background: var(--surface-2); }
+  .row-name {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .row-name span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  .row-size {
+    text-align: right;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .row-dl {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+    color: var(--text-muted);
+    text-decoration: none;
+    justify-self: end;
+  }
+  .row-dl:hover { background: rgba(245,158,11,.16); color: var(--amber); }
+  .icon-folder { color: var(--amber); flex-shrink: 0; }
+  .icon-file { color: var(--sky); flex-shrink: 0; }
+  .icon-media { color: var(--emerald); flex-shrink: 0; }
+  .empty {
+    padding: 40px 16px;
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 13px;
+  }
+  .footer-meta {
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--text-dim);
+    display: flex;
+    justify-content: space-between;
+  }
+  @media (max-width: 560px) {
+    .table-head, .row { grid-template-columns: minmax(0, 1fr) 76px 38px; padding: 10px; }
+    .search-wrap { width: 100%; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100" width="24" height="20" fill="none"><path d="M16 14 H36 L66 50 L36 86 H16 L46 50 Z" fill="#00D4FF"/><path d="M24.5 21 H32.5 L57 50 L32.5 79 H24.5 L49 50 Z" fill="#101820" opacity="0.18"/><path d="M104 14 H84 L54 50 L84 86 H104 L74 50 Z" fill="#101820"/><path d="M95.5 21 H87.5 L63 50 L87.5 79 H95.5 L71 50 Z" fill="#FFFFFF"/></svg><span>XOLEN — WiFi / LAN Browser</span></h1>
-  <div style="display:flex;gap:8px;align-items:center;">
-    <input id="pin" type="password" placeholder="PIN (if required)" style="width:120px"/>
-    <input id="uploadFile" type="file" multiple/>
-    <button class="primary" onclick="uploadFiles()">Upload</button>
-  </div>
-</header>
-<div style="margin-bottom:10px;display:flex;gap:8px;align-items:center;">
-  <button onclick="goUp()">⬆ Up</button>
-  <code id="cwd" style="color:#fbbf24">/</code>
+
+<!-- Loading splash while checking /api/meta -->
+<div id="bootScreen" class="lock-screen">
+  <div style="color:var(--text-muted);font-size:13px;">Connecting to XOLEN…</div>
 </div>
-<div id="list"></div>
+
+<!-- Centered PIN Lock Screen (only shown when PIN-protected & locked) -->
+<div id="lockScreen" class="lock-screen hidden">
+  <form id="lockForm" class="lock-card" onsubmit="submitPin(event)">
+    <div class="lock-brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100" width="30" height="25" fill="none"><path d="M16 14 H36 L66 50 L36 86 H16 L46 50 Z" fill="#00D4FF"/><path d="M24.5 21 H32.5 L57 50 L32.5 79 H24.5 L49 50 Z" fill="#101820" opacity="0.18"/><path d="M104 14 H84 L54 50 L84 86 H104 L74 50 Z" fill="#101820"/><path d="M95.5 21 H87.5 L63 50 L87.5 79 H95.5 L71 50 Z" fill="#FFFFFF"/></svg>
+      <span style="font-weight:700;color:var(--amber);font-size:16px;">XOLEN</span>
+    </div>
+    <h1 class="lock-title">Protected LAN Share</h1>
+    <p class="lock-sub">Enter the PIN to access shared files on this network.</p>
+    <div id="lockError" class="lock-error hidden"></div>
+    <div class="pin-wrap">
+      <input id="pinInput" class="pin-input" type="password" autocomplete="off" placeholder="Enter PIN" autofocus/>
+      <button type="button" id="eyeBtn" class="pin-eye" onclick="togglePinVisibility()" aria-label="Show PIN" title="Show PIN">
+        <svg id="eyeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <button type="submit" id="unlockBtn" class="btn btn-primary" style="width:100%;padding:10px;">Unlock</button>
+  </form>
+</div>
+
+<!-- Main File Browser App (hidden until unlocked if PIN-protected) -->
+<div id="appScreen" class="app hidden">
+  <header>
+    <div class="brand">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 100" width="24" height="20" fill="none"><path d="M16 14 H36 L66 50 L36 86 H16 L46 50 Z" fill="#00D4FF"/><path d="M24.5 21 H32.5 L57 50 L32.5 79 H24.5 L49 50 Z" fill="#101820" opacity="0.18"/><path d="M104 14 H84 L54 50 L84 86 H104 L74 50 Z" fill="#101820"/><path d="M95.5 21 H87.5 L63 50 L87.5 79 H95.5 L71 50 Z" fill="#FFFFFF"/></svg>
+      <span>XOLEN — WiFi / LAN Browser</span>
+    </div>
+    <div class="header-actions">
+      <input id="uploadFile" type="file" multiple class="hidden" onchange="handleFileInput(this)"/>
+      <button type="button" class="btn btn-primary" onclick="document.getElementById('uploadFile').click()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+        <span>Upload</span>
+      </button>
+      <button type="button" class="btn btn-icon" onclick="load(cwd)" title="Refresh">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+      </button>
+      <button type="button" id="lockBtn" class="btn btn-danger hidden" onclick="lockSession()" title="Lock session">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>Lock</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div id="statusBanner" class="banner hidden"></div>
+
+    <div class="toolbar">
+      <div class="nav-group">
+        <button type="button" id="upBtn" class="btn" onclick="goUp()" title="Go up one folder">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          <span>Up</span>
+        </button>
+        <div id="breadcrumbs" class="breadcrumbs"></div>
+      </div>
+      <div class="search-wrap">
+        <svg class="search-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="searchInput" class="search-input" type="text" placeholder="Filter files…" oninput="renderItems()"/>
+      </div>
+    </div>
+
+    <div id="dropzone" class="dropzone">
+      <span>Drag and drop files here to upload into <strong id="dropTarget" style="color:var(--text);">/</strong></span>
+      <button type="button" class="btn" style="padding:5px 10px;font-size:12px;" onclick="document.getElementById('uploadFile').click()">Choose files</button>
+    </div>
+
+    <div id="progressWrap" class="progress-wrap hidden">
+      <div class="progress-head">
+        <span id="progressLabel">Uploading…</span>
+        <span id="progressPct">0%</span>
+      </div>
+      <div class="progress-track"><div id="progressBar" class="progress-bar"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="table-head">
+        <div>Name</div>
+        <div style="text-align:right;">Size</div>
+        <div></div>
+      </div>
+      <div id="list"></div>
+    </div>
+    <div class="footer-meta">
+      <span id="itemCount">0 items</span>
+      <span>XOLEN LAN Server</span>
+    </div>
+  </main>
+</div>
+
 <script>
+const PIN_KEY = "xolen_lan_pin";
+let pinProtected = false;
+let activePin = "";
 let cwd = "";
-function getPin() { return document.getElementById("pin").value.trim(); }
-async function load(path) {
-  cwd = path;
-  document.getElementById("cwd").textContent = "/" + cwd;
-  const res = await fetch(`/api/list?path=${encodeURIComponent(cwd)}&pin=${encodeURIComponent(getPin())}`);
-  const list = document.getElementById("list");
-  if (!res.ok) { list.innerHTML = `<p style="color:#fb7185">Access denied or error (${res.status}). Enter PIN if required.</p>`; return; }
-  const items = await res.json();
-  list.innerHTML = items.map(i => i.is_dir
-    ? `<a class="row" href="#" onclick="load('${i.rel_path.replace(/'/g,"\\'")}');return false;"><span>📁 ${i.name}</span><span class="muted">Folder</span></a>`
-    : `<a class="row" href="/api/download?path=${encodeURIComponent(i.rel_path)}&pin=${encodeURIComponent(getPin())}" target="_blank"><span>📄 ${i.name}</span><span class="muted">${i.size} B</span></a>`
-  ).join("");
+let currentItems = [];
+let showPin = false;
+let bannerTimer = null;
+
+function esc(s) {
+  return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
 }
+
+function fmtBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 1024) return `${bytes || 0} B`;
+  const units = ["KB","MB","GB","TB"];
+  let v = bytes / 1024, i = 0;
+  while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+  return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`;
+}
+
+function showBanner(kind, text) {
+  const el = document.getElementById("statusBanner");
+  el.className = "banner " + (kind === "ok" ? "banner-ok" : "banner-err");
+  el.innerHTML = `<span>${esc(text)}</span><button type="button" style="background:none;border:none;color:inherit;cursor:pointer;font-size:15px;padding:0 4px;" onclick="this.parentElement.classList.add('hidden')">×</button>`;
+  if (bannerTimer) clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => el.classList.add("hidden"), 4500);
+}
+
+function showLock(errMsg) {
+  document.getElementById("bootScreen").classList.add("hidden");
+  document.getElementById("appScreen").classList.add("hidden");
+  document.getElementById("lockScreen").classList.remove("hidden");
+  const errEl = document.getElementById("lockError");
+  if (errMsg) {
+    errEl.textContent = errMsg;
+    errEl.classList.remove("hidden");
+  } else {
+    errEl.classList.add("hidden");
+  }
+  setTimeout(() => document.getElementById("pinInput").focus(), 30);
+}
+
+function showApp() {
+  document.getElementById("bootScreen").classList.add("hidden");
+  document.getElementById("lockScreen").classList.add("hidden");
+  document.getElementById("appScreen").classList.remove("hidden");
+  document.getElementById("lockBtn").classList.toggle("hidden", !pinProtected);
+}
+
+function togglePinVisibility() {
+  showPin = !showPin;
+  const inp = document.getElementById("pinInput");
+  inp.type = showPin ? "text" : "password";
+  const btn = document.getElementById("eyeBtn");
+  btn.setAttribute("aria-label", showPin ? "Hide PIN" : "Show PIN");
+  btn.title = showPin ? "Hide PIN" : "Show PIN";
+  document.getElementById("eyeIcon").innerHTML = showPin
+    ? '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>'
+    : '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>';
+}
+
+function lockSession() {
+  activePin = "";
+  try { sessionStorage.removeItem(PIN_KEY); } catch {}
+  document.getElementById("pinInput").value = "";
+  showLock("");
+}
+
+async function submitPin(e) {
+  e.preventDefault();
+  const val = document.getElementById("pinInput").value.trim();
+  const btn = document.getElementById("unlockBtn");
+  btn.disabled = true;
+  btn.textContent = "Checking…";
+  try {
+    const res = await fetch(`/api/list?path=&pin=${encodeURIComponent(val)}`);
+    if (res.status === 401) {
+      showLock("Incorrect PIN. Please try again.");
+      return;
+    }
+    if (!res.ok) {
+      showLock(`Unable to connect (HTTP ${res.status}).`);
+      return;
+    }
+    activePin = val;
+    try { sessionStorage.setItem(PIN_KEY, val); } catch {}
+    currentItems = await res.json();
+    cwd = "";
+    showApp();
+    renderBreadcrumbs();
+    renderItems();
+  } catch {
+    showLock("Network error. Please check your WiFi connection.");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Unlock";
+  }
+}
+
+function renderBreadcrumbs() {
+  const parts = cwd.split("/").filter(Boolean);
+  const bc = document.getElementById("breadcrumbs");
+  let html = `<button type="button" class="crumb ${parts.length === 0 ? "active" : ""}" onclick="load('')">Root</button>`;
+  let acc = "";
+  parts.forEach((p, idx) => {
+    acc = acc ? `${acc}/${p}` : p;
+    const isLast = idx === parts.length - 1;
+    const safeAcc = esc(acc);
+    html += `<span class="crumb-sep">/</span><button type="button" class="crumb ${isLast ? "active" : ""}" data-path="${safeAcc}" onclick="load(this.dataset.path)">${esc(p)}</button>`;
+  });
+  bc.innerHTML = html;
+  document.getElementById("dropTarget").textContent = "/" + cwd;
+  document.getElementById("upBtn").disabled = parts.length === 0;
+}
+
+function fileIcon(item) {
+  if (item.is_dir) {
+    return '<svg class="icon-folder" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg>';
+  }
+  const ext = (item.name.split(".").pop() || "").toLowerCase();
+  const isMedia = ["png","jpg","jpeg","gif","webp","svg","mp4","mkv","webm","mp3","flac","wav"].includes(ext);
+  const cls = isMedia ? "icon-media" : "icon-file";
+  return `<svg class="${cls}" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`;
+}
+
+function renderItems() {
+  const q = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+  const filtered = q
+    ? currentItems.filter(i => i.name.toLowerCase().includes(q))
+    : currentItems;
+  const list = document.getElementById("list");
+  document.getElementById("itemCount").textContent = q
+    ? `${filtered.length} of ${currentItems.length} items`
+    : `${currentItems.length} item${currentItems.length === 1 ? "" : "s"}`;
+
+  if (filtered.length === 0) {
+    list.innerHTML = `<div class="empty">${q ? "No files match your filter." : "This folder is empty."}</div>`;
+    return;
+  }
+
+  list.innerHTML = filtered.map(i => {
+    const safeName = esc(i.name);
+    if (i.is_dir) {
+      const safePath = esc(i.rel_path);
+      return `<a class="row" href="#" data-path="${safePath}" onclick="load(this.dataset.path);return false;">
+        <div class="row-name">${fileIcon(i)}<span>${safeName}</span></div>
+        <div class="row-size">Folder</div>
+        <div></div>
+      </a>`;
+    }
+    const dlUrl = `/api/download?path=${encodeURIComponent(i.rel_path)}&pin=${encodeURIComponent(activePin)}`;
+    return `<div class="row">
+      <a class="row-name" href="${dlUrl}" target="_blank" style="text-decoration:none;color:inherit;">${fileIcon(i)}<span>${safeName}</span></a>
+      <div class="row-size">${fmtBytes(i.size)}</div>
+      <a class="row-dl" href="${dlUrl}" download="${safeName}" title="Download ${safeName}" aria-label="Download ${safeName}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+      </a>
+    </div>`;
+  }).join("");
+}
+
+async function load(path) {
+  cwd = path || "";
+  renderBreadcrumbs();
+  try {
+    const res = await fetch(`/api/list?path=${encodeURIComponent(cwd)}&pin=${encodeURIComponent(activePin)}`);
+    if (res.status === 401) {
+      activePin = "";
+      try { sessionStorage.removeItem(PIN_KEY); } catch {}
+      showLock("Session locked or PIN changed. Enter PIN to continue.");
+      return;
+    }
+    if (!res.ok) {
+      showBanner("err", `Failed to load folder (HTTP ${res.status}).`);
+      return;
+    }
+    currentItems = await res.json();
+    renderItems();
+  } catch {
+    showBanner("err", "Network error while loading folder.");
+  }
+}
+
 function goUp() {
   if (!cwd) return;
-  const parts = cwd.split("/").filter(Boolean); parts.pop();
+  const parts = cwd.split("/").filter(Boolean);
+  parts.pop();
   load(parts.join("/"));
 }
-async function uploadFiles() {
-  const input = document.getElementById("uploadFile");
-  if (!input.files.length) return;
-  const fd = new FormData();
-  for (const f of input.files) fd.append("file", f);
-  const res = await fetch(`/api/upload?path=${encodeURIComponent(cwd)}&pin=${encodeURIComponent(getPin())}`, { method:"POST", body: fd });
-  if (res.ok) { input.value = ""; load(cwd); } else { alert("Upload failed: " + res.status); }
+
+function handleFileInput(input) {
+  if (input.files && input.files.length) {
+    uploadFileList(input.files);
+    input.value = "";
+  }
 }
-load("");
+
+function uploadFileList(files) {
+  if (!files || !files.length) return;
+  const fd = new FormData();
+  for (const f of files) fd.append("file", f);
+
+  const wrap = document.getElementById("progressWrap");
+  const bar = document.getElementById("progressBar");
+  const label = document.getElementById("progressLabel");
+  const pctEl = document.getElementById("progressPct");
+  wrap.classList.remove("hidden");
+  bar.style.width = "0%";
+  pctEl.textContent = "0%";
+  label.textContent = files.length === 1 ? `Uploading ${files[0].name}…` : `Uploading ${files.length} files…`;
+
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", `/api/upload?path=${encodeURIComponent(cwd)}&pin=${encodeURIComponent(activePin)}`);
+  xhr.upload.onprogress = (ev) => {
+    if (ev.lengthComputable) {
+      const pct = Math.round((ev.loaded / ev.total) * 100);
+      bar.style.width = `${pct}%`;
+      pctEl.textContent = `${pct}%`;
+    }
+  };
+  xhr.onload = () => {
+    setTimeout(() => wrap.classList.add("hidden"), 400);
+    if (xhr.status >= 200 && xhr.status < 300) {
+      showBanner("ok", `Uploaded ${files.length} file${files.length === 1 ? "" : "s"} successfully.`);
+      load(cwd);
+    } else if (xhr.status === 401) {
+      showLock("PIN required to upload files.");
+    } else {
+      showBanner("err", `Upload failed (HTTP ${xhr.status}).`);
+    }
+  };
+  xhr.onerror = () => {
+    wrap.classList.add("hidden");
+    showBanner("err", "Network error during upload.");
+  };
+  xhr.send(fd);
+}
+
+// Drag-and-drop wiring
+const dz = document.getElementById("dropzone");
+["dragenter","dragover"].forEach(ev => dz.addEventListener(ev, (e) => {
+  e.preventDefault();
+  dz.classList.add("dragover");
+}));
+["dragleave","drop"].forEach(ev => dz.addEventListener(ev, (e) => {
+  e.preventDefault();
+  dz.classList.remove("dragover");
+}));
+dz.addEventListener("drop", (e) => {
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+    uploadFileList(e.dataTransfer.files);
+  }
+});
+
+async function init() {
+  try {
+    const metaRes = await fetch("/api/meta");
+    if (metaRes.ok) {
+      const meta = await metaRes.json();
+      pinProtected = Boolean(meta.pin_protected);
+    }
+  } catch {
+    pinProtected = false;
+  }
+
+  let savedPin = "";
+  try { savedPin = sessionStorage.getItem(PIN_KEY) || ""; } catch {}
+
+  if (pinProtected) {
+    if (savedPin) {
+      try {
+        const res = await fetch(`/api/list?path=&pin=${encodeURIComponent(savedPin)}`);
+        if (res.ok) {
+          activePin = savedPin;
+          currentItems = await res.json();
+          showApp();
+          renderBreadcrumbs();
+          renderItems();
+          return;
+        }
+      } catch {}
+    }
+    showLock("");
+    return;
+  }
+
+  showApp();
+  load("");
+}
+
+init();
 </script>
 </body>
 </html>"##;

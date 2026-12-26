@@ -356,6 +356,26 @@ mod tests {
         assert_eq!(parsed.categories, vec!["Utility", "Development"]);
     }
 
+    #[test]
+    fn lan_server_port_check_detects_in_use_port() {
+        let listener = std::net::TcpListener::bind(("0.0.0.0", 0)).unwrap();
+        let bound_port = listener.local_addr().unwrap().port();
+
+        let busy = crate::services::lan_server::check_port_available(bound_port);
+        assert!(!busy.available);
+        assert_eq!(busy.port, bound_port);
+        assert!(busy.suggested_port.is_some());
+        assert_ne!(busy.suggested_port, Some(bound_port));
+
+        let invalid = crate::services::lan_server::check_port_available(0);
+        assert!(!invalid.available);
+        assert!(invalid.suggested_port.is_some());
+
+        drop(listener);
+        let free = crate::services::lan_server::check_port_available(bound_port);
+        assert!(free.available);
+    }
+
     #[tokio::test]
     async fn lan_web_server_lists_and_enforces_pin() {
         let dir = TempDir::new().unwrap();
@@ -371,6 +391,17 @@ mod tests {
 
         let base = format!("http://127.0.0.1:{}", st.port);
         let client = reqwest::Client::new();
+
+        // Meta endpoint reports pin_protected accurately
+        let meta: serde_json::Value = client
+            .get(format!("{base}/api/meta"))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(meta["pin_protected"], true);
 
         // Wrong PIN rejected
         let unauth = client.get(format!("{base}/api/list?pin=0000")).send().await.unwrap();

@@ -27,7 +27,9 @@ use xolen_core::services::file_viewer::{
 use xolen_core::services::git_explorer::{
     git_checkout_branch, git_commit_diff, inspect_git_repo, GitRepoSummary,
 };
-use xolen_core::services::lan_server::{LanServerManager, LanServerStatus};
+use xolen_core::services::lan_server::{
+    check_port_available, LanServerManager, LanServerStatus, PortCheckResult,
+};
 use xolen_core::services::pty_manager::PtyManager;
 use xolen_core::services::sftp_client::{
     sftp_delete, sftp_download, sftp_list_dir, sftp_mkdir, sftp_upload, test_ssh_connection,
@@ -667,6 +669,20 @@ fn lan_server_stop(state: State<'_, AppState>) -> LanServerStatus {
 }
 
 #[tauri::command]
+fn lan_server_check_port(state: State<'_, AppState>, port: u16) -> PortCheckResult {
+    let current = state.lan_server.status();
+    if current.running && current.port == port {
+        return PortCheckResult {
+            port,
+            available: true,
+            suggested_port: None,
+            message: Some("Currently used by XOLEN LAN Server".to_string()),
+        };
+    }
+    check_port_available(port)
+}
+
+#[tauri::command]
 async fn remote_profiles_load() -> Vec<RemoteProfile> {
     load_remote_profiles()
 }
@@ -1031,6 +1047,7 @@ pub fn run() {
             lan_server_status,
             lan_server_start,
             lan_server_stop,
+            lan_server_check_port,
             remote_profiles_load,
             remote_profiles_save,
             remote_browse,

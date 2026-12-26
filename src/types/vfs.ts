@@ -316,6 +316,13 @@ export interface LanServerStatus {
   qr_svg: string | null;
 }
 
+export interface PortCheckResult {
+  port: number;
+  available: boolean;
+  suggested_port: number | null;
+  message: string | null;
+}
+
 export type RemoteProtocol = "ftp" | "sftp" | "webdav" | "smb" | "cloud_rclone";
 
 export interface RemoteProfile {

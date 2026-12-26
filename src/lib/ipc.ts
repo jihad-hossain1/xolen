@@ -24,6 +24,7 @@ import type {
   ListOptions,
   MimeHandlerInfo,
   PlatformCapabilities,
+  PortCheckResult,
   RemoteEntry,
   RemoteProfile,
   SearchHit,
@@ -262,6 +263,9 @@ export const ipc = {
     invoke<LanServerStatus>("lan_server_start", { rootDir, port, pin }),
 
   lanServerStop: () => invoke<LanServerStatus>("lan_server_stop"),
+
+  lanServerCheckPort: (port: number) =>
+    invoke<PortCheckResult>("lan_server_check_port", { port }),
 
   remoteProfilesLoad: () => invoke<RemoteProfile[]>("remote_profiles_load"),
 
