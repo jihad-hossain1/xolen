@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
+import { ipc } from "./lib/ipc";
 import { TopBar } from "./components/layout/TopBar";
 import { WorkspaceTabBar } from "./components/layout/WorkspaceTabBar";
 import { AppSplashScreen } from "./components/layout/AppSplashScreen";
@@ -59,6 +60,7 @@ export const App: React.FC = () => {
   const copyToClipboard = useXolenStore((s) => s.copyToClipboard);
   const pasteFromClipboard = useXolenStore((s) => s.pasteFromClipboard);
   const pushToast = useXolenStore((s) => s.pushToast);
+  const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
   const openToolPages = useXolenStore((s) => s.openToolPages);
   const activeWorkspacePage = useXolenStore((s) => s.activeWorkspacePage);
   const lanDefaultRoot = useXolenStore((s) => s.lanDefaultRoot);
@@ -92,6 +94,33 @@ export const App: React.FC = () => {
   useEffect(() => {
     void init();
   }, [init]);
+
+  // Global listener for LAN Web Server uploads: notify who shared + which files, and refresh panes
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    ipc
+      .onLanUpload((evt) => {
+        const who = evt.sender_name
+          ? `${evt.sender_name} (${evt.device_label} · ${evt.client_ip})`
+          : `${evt.device_label} · ${evt.client_ip}`;
+        const names = evt.files.map((f) => f.name);
+        const summary =
+          names.length === 1
+            ? names[0]
+            : names.length <= 3
+              ? names.join(", ")
+              : `${names.slice(0, 2).join(", ")} +${names.length - 2} more`;
+        pushToast("success", `LAN Upload from ${who}: ${summary}`);
+        void refreshBothPanes();
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, [pushToast, refreshBothPanes]);
 
   useEffect(() => {
     applyThemeToDocument(currentTheme);

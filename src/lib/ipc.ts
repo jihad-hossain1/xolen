@@ -19,6 +19,7 @@ import type {
   JobKind,
   JobProgress,
   LanServerStatus,
+  LanUploadEvent,
   LinuxAppInfo,
   ListOptions,
   MimeHandlerInfo,
@@ -256,13 +257,20 @@ export const ipc = {
   // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH ---
   lanServerStatus: () => invoke<LanServerStatus>("lan_server_status"),
 
-  lanServerStart: (rootDir: string, port: number, pin: string | null) =>
-    invoke<LanServerStatus>("lan_server_start", { rootDir, port, pin }),
+  lanServerStart: (rootDir: string, port: number, pin: string | null, excludeHidden = true) =>
+    invoke<LanServerStatus>("lan_server_start", { rootDir, port, pin, excludeHidden }),
 
   lanServerStop: () => invoke<LanServerStatus>("lan_server_stop"),
 
   lanServerCheckPort: (port: number) =>
     invoke<PortCheckResult>("lan_server_check_port", { port }),
+
+  lanServerUploads: () => invoke<LanUploadEvent[]>("lan_server_uploads"),
+
+  lanServerClearUploads: () => invoke<void>("lan_server_clear_uploads"),
+
+  onLanUpload: (cb: (event: LanUploadEvent) => void): Promise<UnlistenFn> =>
+    listen<LanUploadEvent>("lan:upload", (e) => cb(e.payload)),
 
   sshExec: (host: string, port: number | null, username: string | null, command: string) =>
     invoke<SshExecResult>("ssh_exec_command", { host, port, username, command }),

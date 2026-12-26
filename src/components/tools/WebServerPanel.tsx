@@ -10,13 +10,16 @@ import {
   Info,
   Loader2,
   Power,
+  Trash2,
+  Upload,
   Wifi,
   X,
 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
+import { formatBytes } from "../../lib/format";
 import { useXolenStore } from "../../store/useXolenStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
-import type { LanServerStatus, PortCheckResult } from "../../types/vfs";
+import type { LanServerStatus, LanUploadEvent, PortCheckResult } from "../../types/vfs";
 
 interface WebServerPanelProps {
   defaultRoot: string;
@@ -33,9 +36,13 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
   const panes = useXolenStore((s) => s.panes);
   const drives = useXolenStore((s) => s.drives);
   const favorites = useXolenStore((s) => s.config.favorites);
+  const activePane = useXolenStore((s) => s.activePane);
+  const navigateRoot = useXolenStore((s) => s.navigateRoot);
+  const selectWorkspacePage = useXolenStore((s) => s.selectWorkspacePage);
   const pushToast = useXolenStore((s) => s.pushToast);
 
   const [status, setStatus] = useState<LanServerStatus | null>(null);
+  const [uploads, setUploads] = useState<LanUploadEvent[]>([]);
   const [rootDir, setRootDir] = useState(defaultRoot);
   const [showPicker, setShowPicker] = useState(false);
 
@@ -45,6 +52,7 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
 
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
+  const [excludeHidden, setExcludeHidden] = useState(true);
 
   const [copiedKey, setCopiedKey] = useState<"ip" | "local" | null>(null);
   const [showInfo, setShowInfo] = useState(false);
@@ -85,7 +93,25 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
       setStatus(st);
       if (st.root_dir) setRootDir(st.root_dir);
       if (st.port) setPortInput(String(st.port));
+      if (typeof st.exclude_hidden === "boolean") setExcludeHidden(st.exclude_hidden);
     });
+    ipc
+      .lanServerUploads()
+      .then(setUploads)
+      .catch(() => {});
+
+    let unlisten: (() => void) | null = null;
+    ipc
+      .onLanUpload((evt) => {
+        setUploads((prev) => [evt, ...prev].slice(0, 50));
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -146,6 +172,7 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
       if (status?.running) {
         const next = await ipc.lanServerStop();
         setStatus(next);
+        setUploads([]);
         return;
       }
 
@@ -172,7 +199,12 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
         return;
       }
 
-      const next = await ipc.lanServerStart(rootDir.trim(), parsedPort, pin.trim() || null);
+      const next = await ipc.lanServerStart(
+        rootDir.trim(),
+        parsedPort,
+        pin.trim() || null,
+        excludeHidden,
+      );
       setStatus(next);
     } catch (err) {
       setCheckingPort(false);
@@ -375,6 +407,22 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                 </div>
               </div>
             </div>
+
+            <label
+              className={`flex w-fit cursor-pointer select-none items-center gap-2 rounded border border-zinc-700/80 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-800/60 ${
+                status?.running ? "cursor-default opacity-60" : ""
+              }`}
+              title="Hide dotfiles & hidden folders in the browser and block direct access/upload over LAN"
+            >
+              <input
+                type="checkbox"
+                disabled={status?.running}
+                checked={excludeHidden}
+                onChange={(e) => setExcludeHidden(e.target.checked)}
+                className="h-3.5 w-3.5 accent-amber-500"
+              />
+              <span>Exclude hidden files &amp; folders (blocks access over LAN)</span>
+            </label>
           </div>
 
           <button
@@ -465,6 +513,93 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
               )}
               {status.pin_protected && (
                 <span className="text-[11px] text-emerald-400">PIN protection active</span>
+              )}
+              {status.exclude_hidden !== false && (
+                <span className="text-[11px] text-zinc-400">
+                  Hidden files &amp; folders excluded
+                </span>
+              )}
+            </div>
+          )}
+
+          {(status?.running || uploads.length > 0) && (
+            <div className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                  <Upload className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Recent Uploads</span>
+                  {uploads.length > 0 && (
+                    <span className="rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] font-mono text-zinc-400">
+                      {uploads.length}
+                    </span>
+                  )}
+                </div>
+                {uploads.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void ipc.lanServerClearUploads();
+                      setUploads([]);
+                    }}
+                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                    title="Clear recent uploads list"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+
+              {uploads.length === 0 ? (
+                <div className="py-2 text-center text-[11px] text-zinc-500">
+                  No files uploaded yet. Incoming uploads from LAN devices will appear here.
+                </div>
+              ) : (
+                <div className="max-h-56 divide-y divide-zinc-800/80 overflow-y-auto">
+                  {uploads.map((evt) => {
+                    const sender = evt.sender_name
+                      ? `${evt.sender_name} (${evt.device_label} · ${evt.client_ip})`
+                      : `${evt.device_label} · ${evt.client_ip}`;
+                    const timeStr = new Date(evt.timestamp_secs * 1000).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    });
+                    return (
+                      <div key={evt.id} className="flex items-start justify-between gap-2 py-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                            <span className="font-semibold text-amber-300">{sender}</span>
+                            <span className="text-zinc-500">{timeStr}</span>
+                          </div>
+                          <div className="space-y-0.5">
+                            {evt.files.map((f, idx) => (
+                              <div
+                                key={`${evt.id}-${f.name}-${idx}`}
+                                className="flex items-center justify-between gap-2 font-mono text-[11px] text-zinc-300"
+                              >
+                                <span className="truncate">{f.name}</span>
+                                <span className="shrink-0 text-zinc-500">
+                                  {formatBytes(f.size)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigateRoot(activePane, evt.target_dir);
+                            selectWorkspacePage("files");
+                          }}
+                          className="shrink-0 rounded border border-zinc-700 bg-zinc-800 p-1 text-zinc-300 hover:bg-zinc-700 hover:text-amber-300"
+                          title={`Open ${evt.target_dir} in Files`}
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}

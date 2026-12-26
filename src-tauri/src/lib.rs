@@ -28,7 +28,7 @@ use xolen_core::services::git_explorer::{
     git_checkout_branch, git_commit_diff, inspect_git_repo, GitRepoSummary,
 };
 use xolen_core::services::lan_server::{
-    check_port_available, LanServerManager, LanServerStatus, PortCheckResult,
+    check_port_available, LanServerManager, LanServerStatus, LanUploadEvent, PortCheckResult,
 };
 use xolen_core::services::pty_manager::PtyManager;
 use xolen_core::services::sftp_client::{
@@ -647,15 +647,37 @@ fn lan_server_status(state: State<'_, AppState>) -> LanServerStatus {
 
 #[tauri::command]
 async fn lan_server_start(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     root_dir: String,
     port: u16,
     pin: Option<String>,
+    exclude_hidden: Option<bool>,
 ) -> XolenResult<LanServerStatus> {
+    let app_handle = app.clone();
+    let on_upload = std::sync::Arc::new(move |evt: LanUploadEvent| {
+        let _ = app_handle.emit("lan:upload", evt);
+    });
     state
         .lan_server
-        .start(std::path::PathBuf::from(root_dir), port, pin)
+        .start(
+            std::path::PathBuf::from(root_dir),
+            port,
+            pin,
+            exclude_hidden.unwrap_or(true),
+            Some(on_upload),
+        )
         .await
+}
+
+#[tauri::command]
+fn lan_server_uploads(state: State<'_, AppState>) -> Vec<LanUploadEvent> {
+    state.lan_server.recent_uploads()
+}
+
+#[tauri::command]
+fn lan_server_clear_uploads(state: State<'_, AppState>) {
+    state.lan_server.clear_uploads();
 }
 
 #[tauri::command]
@@ -1000,6 +1022,8 @@ pub fn run() {
             lan_server_start,
             lan_server_stop,
             lan_server_check_port,
+            lan_server_uploads,
+            lan_server_clear_uploads,
             ssh_exec_command,
             ssh_workspace_load,
             ssh_workspace_save,

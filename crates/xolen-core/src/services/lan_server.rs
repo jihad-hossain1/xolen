@@ -3,8 +3,10 @@ use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use axum::body::Body;
-use axum::extract::{Multipart, Query, State};
+use axum::extract::{ConnectInfo, Multipart, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
@@ -17,6 +19,10 @@ use tokio_util::io::ReaderStream;
 
 use crate::error::{XolenError, XolenResult};
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LanServerStatus {
     pub running: bool,
@@ -26,6 +32,8 @@ pub struct LanServerStatus {
     pub port: u16,
     pub root_dir: Option<String>,
     pub pin_protected: bool,
+    #[serde(default = "default_true")]
+    pub exclude_hidden: bool,
     pub qr_svg: Option<String>,
 }
 
@@ -87,10 +95,50 @@ fn find_available_port(start: u16) -> Option<u16> {
         .map(|a| a.port())
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanUploadedFile {
+    pub name: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanUploadEvent {
+    pub id: String,
+    pub sender_name: Option<String>,
+    pub client_ip: String,
+    pub device_label: String,
+    pub target_dir: String,
+    pub files: Vec<LanUploadedFile>,
+    pub timestamp_secs: u64,
+}
+
+/// Parses a human-friendly device label from a browser `User-Agent` header.
+pub fn parse_device_label(user_agent: Option<&str>) -> String {
+    let ua = user_agent.unwrap_or("").to_lowercase();
+    if ua.contains("android") {
+        "Android".to_string()
+    } else if ua.contains("iphone") {
+        "iPhone".to_string()
+    } else if ua.contains("ipad") {
+        "iPad".to_string()
+    } else if ua.contains("windows") {
+        "Windows".to_string()
+    } else if ua.contains("macintosh") || ua.contains("mac os x") {
+        "Mac".to_string()
+    } else if ua.contains("linux") {
+        "Linux".to_string()
+    } else {
+        "Device".to_string()
+    }
+}
+
 #[derive(Clone)]
 struct ServerInnerState {
     root_dir: PathBuf,
     pin: Option<String>,
+    exclude_hidden: bool,
+    uploads: Arc<Mutex<Vec<LanUploadEvent>>>,
+    on_upload: Option<Arc<dyn Fn(LanUploadEvent) + Send + Sync>>,
 }
 
 struct MdnsHandle {
@@ -132,12 +180,14 @@ struct RunningHandle {
 #[derive(Default)]
 pub struct LanServerManager {
     active: Mutex<Option<RunningHandle>>,
+    uploads: Arc<Mutex<Vec<LanUploadEvent>>>,
 }
 
 #[derive(Deserialize)]
 struct PathQuery {
     path: Option<String>,
     pin: Option<String>,
+    sender: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -181,6 +231,16 @@ fn check_pin(state: &ServerInnerState, query_pin: Option<&str>, headers: &Header
     false
 }
 
+fn has_hidden_segment(rel: &str) -> bool {
+    Path::new(rel.trim_start_matches('/')).components().any(|comp| {
+        if let Component::Normal(c) = comp {
+            c.to_string_lossy().starts_with('.')
+        } else {
+            false
+        }
+    })
+}
+
 fn safe_resolve(root: &Path, rel: &str) -> Result<PathBuf, StatusCode> {
     let mut cleaned = PathBuf::new();
     for comp in Path::new(rel.trim_start_matches('/')).components() {
@@ -208,6 +268,9 @@ async fn api_list(
         return Err(StatusCode::UNAUTHORIZED);
     }
     let rel = q.path.unwrap_or_default();
+    if state.exclude_hidden && has_hidden_segment(&rel) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let target = safe_resolve(&state.root_dir, &rel)?;
     let rd = fs::read_dir(&target).map_err(|_| StatusCode::NOT_FOUND)?;
 
@@ -215,6 +278,9 @@ async fn api_list(
     for entry in rd.flatten() {
         let Ok(meta) = entry.metadata() else { continue };
         let name = entry.file_name().to_string_lossy().to_string();
+        if state.exclude_hidden && name.starts_with('.') {
+            continue;
+        }
         let child_rel = if rel.trim_matches('/').is_empty() {
             name.clone()
         } else {
@@ -240,6 +306,9 @@ async fn api_download(
         return Err(StatusCode::UNAUTHORIZED);
     }
     let rel = q.path.ok_or(StatusCode::BAD_REQUEST)?;
+    if state.exclude_hidden && has_hidden_segment(&rel) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let target = safe_resolve(&state.root_dir, &rel)?;
     if !target.is_file() {
         return Err(StatusCode::NOT_FOUND);
@@ -268,6 +337,7 @@ async fn api_download(
 
 async fn api_upload(
     State(state): State<Arc<ServerInnerState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(q): Query<PathQuery>,
     mut multipart: Multipart,
@@ -276,12 +346,15 @@ async fn api_upload(
         return Err(StatusCode::UNAUTHORIZED);
     }
     let rel = q.path.unwrap_or_default();
+    if state.exclude_hidden && has_hidden_segment(&rel) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     let dest_dir = safe_resolve(&state.root_dir, &rel)?;
     if !dest_dir.is_dir() {
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let mut uploaded = 0usize;
+    let mut uploaded_files = Vec::new();
     while let Some(field) = multipart.next_field().await.map_err(|_| StatusCode::BAD_REQUEST)? {
         let Some(fname) = field.file_name().map(|s| s.to_string()) else {
             continue;
@@ -290,14 +363,53 @@ async fn api_upload(
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .ok_or(StatusCode::BAD_REQUEST)?;
+        if state.exclude_hidden && safe_name.starts_with('.') {
+            return Err(StatusCode::FORBIDDEN);
+        }
         let data = field.bytes().await.map_err(|_| StatusCode::BAD_REQUEST)?;
-        tokio::fs::write(dest_dir.join(safe_name), &data)
+        tokio::fs::write(dest_dir.join(&safe_name), &data)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        uploaded += 1;
+        uploaded_files.push(LanUploadedFile {
+            name: safe_name,
+            size: data.len() as u64,
+        });
     }
 
-    Ok(Json(serde_json::json!({ "uploaded": uploaded })))
+    if !uploaded_files.is_empty() {
+        let sender_name = q
+            .sender
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(60).collect::<String>());
+        let device_label = parse_device_label(
+            headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()),
+        );
+        let timestamp_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let event = LanUploadEvent {
+            id: uuid::Uuid::new_v4().to_string(),
+            sender_name,
+            client_ip: addr.ip().to_string(),
+            device_label,
+            target_dir: dest_dir.to_string_lossy().to_string(),
+            files: uploaded_files.clone(),
+            timestamp_secs,
+        };
+        {
+            let mut log = state.uploads.lock().unwrap();
+            log.insert(0, event.clone());
+            log.truncate(50);
+        }
+        if let Some(cb) = &state.on_upload {
+            cb(event);
+        }
+    }
+
+    Ok(Json(serde_json::json!({ "uploaded": uploaded_files.len() })))
 }
 
 fn generate_qr_svg(url: &str) -> Option<String> {
@@ -328,9 +440,18 @@ impl LanServerManager {
                 port: 8080,
                 root_dir: None,
                 pin_protected: false,
+                exclude_hidden: true,
                 qr_svg: None,
             }
         }
+    }
+
+    pub fn recent_uploads(&self) -> Vec<LanUploadEvent> {
+        self.uploads.lock().unwrap().clone()
+    }
+
+    pub fn clear_uploads(&self) {
+        self.uploads.lock().unwrap().clear();
     }
 
     pub async fn start(
@@ -338,6 +459,8 @@ impl LanServerManager {
         root_dir: PathBuf,
         port: u16,
         pin: Option<String>,
+        exclude_hidden: bool,
+        on_upload: Option<Arc<dyn Fn(LanUploadEvent) + Send + Sync>>,
     ) -> XolenResult<LanServerStatus> {
         if !root_dir.is_dir() {
             return Err(XolenError::NotFound(root_dir.to_string_lossy().to_string()));
@@ -348,6 +471,9 @@ impl LanServerManager {
         let state = Arc::new(ServerInnerState {
             root_dir: root_dir.clone(),
             pin: clean_pin.clone(),
+            exclude_hidden,
+            uploads: self.uploads.clone(),
+            on_upload,
         });
 
         let app = Router::new()
@@ -374,11 +500,14 @@ impl LanServerManager {
 
         let (tx, rx) = oneshot::channel::<()>();
         tokio::spawn(async move {
-            let _ = axum::serve(listener, app)
-                .with_graceful_shutdown(async {
-                    let _ = rx.await;
-                })
-                .await;
+            let _ = axum::serve(
+                listener,
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async {
+                let _ = rx.await;
+            })
+            .await;
         });
 
         let status = LanServerStatus {
@@ -388,6 +517,7 @@ impl LanServerManager {
             port: actual_port,
             root_dir: Some(root_dir.to_string_lossy().to_string()),
             pin_protected: clean_pin.is_some(),
+            exclude_hidden,
             qr_svg,
         };
 
@@ -408,6 +538,7 @@ impl LanServerManager {
                 let _ = mdns.daemon.shutdown();
             }
         }
+        self.uploads.lock().unwrap().clear();
         self.status()
     }
 }
@@ -839,7 +970,10 @@ const WEB_UI_HTML: &str = r##"<!doctype html>
 
     <div id="dropzone" class="dropzone">
       <span>Drag and drop files here to upload into <strong id="dropTarget" style="color:var(--text);">/</strong></span>
-      <button type="button" class="btn" style="padding:5px 10px;font-size:12px;" onclick="document.getElementById('uploadFile').click()">Choose files</button>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+        <input id="senderName" type="text" placeholder="Your name (optional)" maxlength="60" oninput="saveSender(this.value)" style="background:var(--bg);border:1px solid var(--border-strong);border-radius:6px;padding:5px 8px;font-size:12px;width:160px;outline:none;"/>
+        <button type="button" class="btn" style="padding:5px 10px;font-size:12px;" onclick="document.getElementById('uploadFile').click()">Choose files</button>
+      </div>
     </div>
 
     <div id="progressWrap" class="progress-wrap hidden">
@@ -1063,6 +1197,15 @@ function handleFileInput(input) {
   }
 }
 
+function saveSender(val) {
+  try { localStorage.setItem("xolen_lan_sender", val.trim()); } catch {}
+}
+
+function getSender() {
+  const el = document.getElementById("senderName");
+  return el ? el.value.trim() : "";
+}
+
 function uploadFileList(files) {
   if (!files || !files.length) return;
   const fd = new FormData();
@@ -1078,7 +1221,8 @@ function uploadFileList(files) {
   label.textContent = files.length === 1 ? `Uploading ${files[0].name}…` : `Uploading ${files.length} files…`;
 
   const xhr = new XMLHttpRequest();
-  xhr.open("POST", `/api/upload?path=${encodeURIComponent(cwd)}&pin=${encodeURIComponent(activePin)}`);
+  const senderParam = getSender() ? `&sender=${encodeURIComponent(getSender())}` : "";
+  xhr.open("POST", `/api/upload?path=${encodeURIComponent(cwd)}&pin=${encodeURIComponent(activePin)}${senderParam}`);
   xhr.upload.onprogress = (ev) => {
     if (ev.lengthComputable) {
       const pct = Math.round((ev.loaded / ev.total) * 100);
@@ -1121,6 +1265,11 @@ dz.addEventListener("drop", (e) => {
 });
 
 async function init() {
+  try {
+    const savedSender = localStorage.getItem("xolen_lan_sender");
+    const senderEl = document.getElementById("senderName");
+    if (savedSender && senderEl) senderEl.value = savedSender;
+  } catch {}
   try {
     const metaRes = await fetch("/api/meta");
     if (metaRes.ok) {

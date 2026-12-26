@@ -314,7 +314,23 @@ export interface LanServerStatus {
   port: number;
   root_dir: string | null;
   pin_protected: boolean;
+  exclude_hidden?: boolean;
   qr_svg: string | null;
+}
+
+export interface LanUploadedFile {
+  name: string;
+  size: number;
+}
+
+export interface LanUploadEvent {
+  id: string;
+  sender_name: string | null;
+  client_ip: string;
+  device_label: string;
+  target_dir: string;
+  files: LanUploadedFile[];
+  timestamp_secs: number;
 }
 
 export interface PortCheckResult {

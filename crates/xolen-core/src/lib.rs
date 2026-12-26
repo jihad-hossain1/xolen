@@ -380,13 +380,18 @@ mod tests {
     async fn lan_web_server_lists_and_enforces_pin() {
         let dir = TempDir::new().unwrap();
         fs::write(dir.path().join("hello.txt"), "LAN content!").unwrap();
+        fs::write(dir.path().join(".secret"), "hidden secret").unwrap();
+        let hidden_dir = dir.path().join(".hidden_dir");
+        fs::create_dir_all(&hidden_dir).unwrap();
+        fs::write(hidden_dir.join("inside.txt"), "nested secret").unwrap();
 
         let mgr = LanServerManager::new();
         let st = mgr
-            .start(dir.path().to_path_buf(), 0, Some("4321".to_string()))
+            .start(dir.path().to_path_buf(), 0, Some("4321".to_string()), true, None)
             .await
             .unwrap();
         assert!(st.running);
+        assert!(st.exclude_hidden);
         assert!(st.qr_svg.is_some());
 
         let base = format!("http://127.0.0.1:{}", st.port);
@@ -407,11 +412,35 @@ mod tests {
         let unauth = client.get(format!("{base}/api/list?pin=0000")).send().await.unwrap();
         assert_eq!(unauth.status().as_u16(), 401);
 
-        // Correct PIN lists files
+        // Correct PIN lists visible files only (hidden excluded)
         let ok = client.get(format!("{base}/api/list?pin=4321")).send().await.unwrap();
         assert_eq!(ok.status().as_u16(), 200);
         let body = ok.text().await.unwrap();
         assert!(body.contains("hello.txt"));
+        assert!(!body.contains(".secret"));
+        assert!(!body.contains(".hidden_dir"));
+
+        // Direct access to hidden dir or files is blocked with 403
+        let list_hidden = client
+            .get(format!("{base}/api/list?path=.hidden_dir&pin=4321"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(list_hidden.status().as_u16(), 403);
+
+        let dl_hidden = client
+            .get(format!("{base}/api/download?path=.secret&pin=4321"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(dl_hidden.status().as_u16(), 403);
+
+        let dl_nested = client
+            .get(format!("{base}/api/download?path=.hidden_dir/inside.txt&pin=4321"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(dl_nested.status().as_u16(), 403);
 
         // Download works
         let dl = client
@@ -426,6 +455,32 @@ mod tests {
 
         let stopped = mgr.stop();
         assert!(!stopped.running);
+    }
+
+    #[test]
+    fn lan_server_parses_device_label_from_user_agent() {
+        assert_eq!(
+            crate::services::lan_server::parse_device_label(Some(
+                "Mozilla/5.0 (Linux; Android 14; Pixel 8)"
+            )),
+            "Android"
+        );
+        assert_eq!(
+            crate::services::lan_server::parse_device_label(Some(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)"
+            )),
+            "iPhone"
+        );
+        assert_eq!(
+            crate::services::lan_server::parse_device_label(Some(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"
+            )),
+            "Windows"
+        );
+        assert_eq!(
+            crate::services::lan_server::parse_device_label(None),
+            "Device"
+        );
     }
 
     #[test]

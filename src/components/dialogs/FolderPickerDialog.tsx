@@ -22,11 +22,11 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
   const drives = useXolenStore((s) => s.drives);
   const panes = useXolenStore((s) => s.panes);
   const platform = useXolenStore((s) => s.platform);
-  const showHidden = useXolenStore((s) => s.config.show_hidden);
   const openRootPrompt = useXolenStore((s) => s.openRootPrompt);
   const pushToast = useXolenStore((s) => s.pushToast);
 
   const [currentPath, setCurrentPath] = useState(initialPath || homeDir);
+  const [excludeHidden, setExcludeHidden] = useState(true);
   const [folders, setFolders] = useState<VfsEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +61,7 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
 
     ipc
       .listDir(`file://${currentPath}`, {
-        show_hidden: showHidden,
+        show_hidden: !excludeHidden,
         hidden_paths: [],
         sort_field: "name",
         sort_order: "asc",
@@ -83,7 +83,7 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
     return () => {
       active = false;
     };
-  }, [currentPath, showHidden]);
+  }, [currentPath, excludeHidden]);
 
   const upPath = parentPath(currentPath);
 
@@ -181,6 +181,18 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
               );
             })}
           </div>
+          <label
+            className="flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded border border-zinc-700/80 bg-zinc-800/70 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-800"
+            title="Hide dotfiles and hidden directories (e.g. .git, .cache, .config)"
+          >
+            <input
+              type="checkbox"
+              checked={excludeHidden}
+              onChange={(e) => setExcludeHidden(e.target.checked)}
+              className="h-3.5 w-3.5 accent-amber-500"
+            />
+            <span>Exclude hidden folders</span>
+          </label>
         </div>
 
         {/* Directory list */}
