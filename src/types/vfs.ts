@@ -310,6 +310,7 @@ export interface GitRepoSummary {
 export interface LanServerStatus {
   running: boolean;
   url: string | null;
+  local_url?: string | null;
   port: number;
   root_dir: string | null;
   pin_protected: boolean;

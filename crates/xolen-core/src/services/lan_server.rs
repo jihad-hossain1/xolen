@@ -21,6 +21,8 @@ use crate::error::{XolenError, XolenResult};
 pub struct LanServerStatus {
     pub running: bool,
     pub url: Option<String>,
+    #[serde(default)]
+    pub local_url: Option<String>,
     pub port: u16,
     pub root_dir: Option<String>,
     pub pin_protected: bool,
@@ -91,8 +93,39 @@ struct ServerInnerState {
     pin: Option<String>,
 }
 
+struct MdnsHandle {
+    daemon: mdns_sd::ServiceDaemon,
+    fullname: String,
+}
+
+fn start_mdns_responder(lan_ip: std::net::IpAddr, port: u16) -> Option<MdnsHandle> {
+    if lan_ip.is_loopback() {
+        return None;
+    }
+    let daemon = mdns_sd::ServiceDaemon::new().ok()?;
+    let service_type = "_http._tcp.local.";
+    let instance_name = "XOLEN LAN Server";
+    let host_name = "xolen.local.";
+    let service_info = mdns_sd::ServiceInfo::new(
+        service_type,
+        instance_name,
+        host_name,
+        lan_ip,
+        port,
+        None,
+    )
+    .ok()?;
+    let fullname = service_info.get_fullname().to_string();
+    if daemon.register(service_info).is_err() {
+        let _ = daemon.shutdown();
+        return None;
+    }
+    Some(MdnsHandle { daemon, fullname })
+}
+
 struct RunningHandle {
     shutdown_tx: oneshot::Sender<()>,
+    mdns: Option<MdnsHandle>,
     status: LanServerStatus,
 }
 
@@ -291,6 +324,7 @@ impl LanServerManager {
             LanServerStatus {
                 running: false,
                 url: None,
+                local_url: None,
                 port: 8080,
                 root_dir: None,
                 pin_protected: false,
@@ -328,10 +362,14 @@ impl LanServerManager {
         let listener = tokio::net::TcpListener::bind(bind_addr).await?;
         let actual_port = listener.local_addr()?.port();
 
-        let lan_ip = local_ip_address::local_ip()
-            .map(|ip| ip.to_string())
-            .unwrap_or_else(|_| "127.0.0.1".to_string());
+        let lan_ip_addr = local_ip_address::local_ip()
+            .unwrap_or_else(|_| std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+        let lan_ip = lan_ip_addr.to_string();
         let url = format!("http://{lan_ip}:{actual_port}");
+        let mdns = start_mdns_responder(lan_ip_addr, actual_port);
+        let local_url = mdns
+            .as_ref()
+            .map(|_| format!("http://xolen.local:{actual_port}"));
         let qr_svg = generate_qr_svg(&url);
 
         let (tx, rx) = oneshot::channel::<()>();
@@ -346,6 +384,7 @@ impl LanServerManager {
         let status = LanServerStatus {
             running: true,
             url: Some(url),
+            local_url,
             port: actual_port,
             root_dir: Some(root_dir.to_string_lossy().to_string()),
             pin_protected: clean_pin.is_some(),
@@ -354,6 +393,7 @@ impl LanServerManager {
 
         *self.active.lock().unwrap() = Some(RunningHandle {
             shutdown_tx: tx,
+            mdns,
             status: status.clone(),
         });
 
@@ -363,6 +403,10 @@ impl LanServerManager {
     pub fn stop(&self) -> LanServerStatus {
         if let Some(handle) = self.active.lock().unwrap().take() {
             let _ = handle.shutdown_tx.send(());
+            if let Some(mdns) = handle.mdns {
+                let _ = mdns.daemon.unregister(&mdns.fullname);
+                let _ = mdns.daemon.shutdown();
+            }
         }
         self.status()
     }

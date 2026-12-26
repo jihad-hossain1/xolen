@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
+  Info,
   Loader2,
   Power,
   Wifi,
@@ -45,7 +46,8 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
   const [pin, setPin] = useState("");
   const [showPin, setShowPin] = useState(false);
 
-  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<"ip" | "local" | null>(null);
+  const [showInfo, setShowInfo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const parsedPort = useMemo(() => {
@@ -127,13 +129,12 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
     };
   }, [parsedPort, status?.running]);
 
-  const handleCopyUrl = async () => {
-    if (!status?.url) return;
+  const handleCopyUrl = async (value: string, key: "ip" | "local") => {
     try {
-      await navigator.clipboard.writeText(status.url);
-      setCopiedUrl(true);
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
       pushToast("success", "Copied LAN server address to clipboard");
-      window.setTimeout(() => setCopiedUrl(false), 1500);
+      window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1500);
     } catch {
       pushToast("error", "Could not access system clipboard");
     }
@@ -191,9 +192,26 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
           <Wifi className={`h-4 w-4 ${status?.running ? "text-emerald-400" : "text-zinc-400"}`} />
           <span className="font-semibold text-zinc-100">WiFi / LAN Web File Server</span>
         </div>
-        <button type="button" onClick={onClose} className="text-zinc-400 hover:text-zinc-100">
-          <X className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setShowInfo(true)}
+            className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-amber-300"
+            title="How WiFi / LAN Web File Server works"
+            aria-label="How WiFi / LAN Web File Server works"
+          >
+            <Info className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+            title="Close"
+            aria-label="Close"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
@@ -384,15 +402,15 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                 </div>
                 <button
                   type="button"
-                  onClick={() => void handleCopyUrl()}
+                  onClick={() => void handleCopyUrl(status.url!, "ip")}
                   className={`flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs font-medium transition ${
-                    copiedUrl
+                    copiedKey === "ip"
                       ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
                       : "border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
                   }`}
-                  title="Copy LAN server address to clipboard"
+                  title="Copy LAN server IP address to clipboard"
                 >
-                  {copiedUrl ? (
+                  {copiedKey === "ip" ? (
                     <>
                       <Check className="h-3.5 w-3.5" />
                       <span>Copied</span>
@@ -405,6 +423,40 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                   )}
                 </button>
               </div>
+              {status.local_url && (
+                <div className="flex flex-col items-center gap-1">
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <div className="rounded bg-zinc-900 px-2.5 py-1 font-mono text-xs text-sky-400 select-all">
+                      {status.local_url}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyUrl(status.local_url!, "local")}
+                      className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition ${
+                        copiedKey === "local"
+                          ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
+                          : "border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
+                      }`}
+                      title="Copy .local domain address to clipboard"
+                    >
+                      {copiedKey === "local" ? (
+                        <>
+                          <Check className="h-3 w-3" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3 w-3" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  <span className="text-[10px] text-zinc-500">
+                    Friendly mDNS address (works on networks/devices supporting .local)
+                  </span>
+                </div>
+              )}
               {status.qr_svg && (
                 <div
                   className="rounded border border-zinc-800 bg-zinc-950 p-2"
@@ -430,6 +482,101 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
           }}
           onClose={() => setShowPicker(false)}
         />
+      )}
+
+      {showInfo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/75 p-4"
+          onClick={() => setShowInfo(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="lan-info-title"
+            className="w-full max-w-md rounded-xl border border-zinc-700 bg-zinc-900 p-5 text-xs shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Info className="h-4 w-4 text-amber-400" />
+                <h3 id="lan-info-title" className="text-sm font-semibold text-zinc-100">
+                  How WiFi / LAN File Server Works
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowInfo(false)}
+                className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                aria-label="Close help dialog"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <p className="mb-3 text-zinc-300">
+              Share any folder from this device with phones, tablets, or other computers on the{" "}
+              <strong className="text-zinc-100">same WiFi or LAN</strong> — no cables, cloud, or app
+              install needed.
+            </p>
+
+            <ol className="mb-3 space-y-2 text-zinc-300">
+              <li className="flex gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 font-semibold text-amber-300">
+                  1
+                </span>
+                <span>
+                  <strong className="text-zinc-100">Choose a folder:</strong> Use the quick
+                  dropdown or click <strong className="text-zinc-100">Browse</strong> to pick what
+                  to share.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 font-semibold text-amber-300">
+                  2
+                </span>
+                <span>
+                  <strong className="text-zinc-100">Set Port &amp; optional PIN:</strong> XOLEN
+                  checks if the port is free automatically. Add a PIN to require a password in the
+                  browser.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 font-semibold text-amber-300">
+                  3
+                </span>
+                <span>
+                  <strong className="text-zinc-100">Start &amp; connect:</strong> Scan the QR code
+                  or open the shown address (IP or{" "}
+                  <span className="font-mono text-sky-400">xolen.local</span>) on another device.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/20 font-semibold text-amber-300">
+                  4
+                </span>
+                <span>
+                  <strong className="text-zinc-100">Browse, download &amp; upload:</strong> Tap
+                  files to download or drag &amp; drop to upload right into the shared folder.
+                </span>
+              </li>
+            </ol>
+
+            <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5 text-[11px] text-zinc-400">
+              <strong className="text-zinc-200">Tip:</strong> Files stay directly on your local
+              network and never touch the internet. Stop the server anytime to end sharing.
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setShowInfo(false)}
+                className="rounded bg-amber-500 px-3.5 py-1.5 font-semibold text-zinc-950 hover:bg-amber-400"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
