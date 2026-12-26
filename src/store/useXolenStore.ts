@@ -403,8 +403,6 @@ const DEFAULT_PLATFORM: PlatformCapabilities = {
   supports_git: true,
   supports_ssh: true,
   supports_system_open: true,
-  supports_smb: true,
-  supports_rclone: true,
   supports_dev_cleanup: true,
 };
 

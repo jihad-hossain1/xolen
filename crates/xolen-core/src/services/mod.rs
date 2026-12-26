@@ -5,7 +5,6 @@ pub mod file_viewer;
 pub mod git_explorer;
 pub mod lan_server;
 pub mod pty_manager;
-pub mod remote;
 pub mod sftp_client;
 pub mod sqlite_reader;
 pub mod ssh_shell;

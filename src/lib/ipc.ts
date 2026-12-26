@@ -13,7 +13,6 @@ import type {
   DiskNode,
   DiskUsageItem,
   DiskUsageTarget,
-  DlnaDevice,
   DriveInfo,
   GitRepoSummary,
   HexChunk,
@@ -25,8 +24,6 @@ import type {
   MimeHandlerInfo,
   PlatformCapabilities,
   PortCheckResult,
-  RemoteEntry,
-  RemoteProfile,
   SearchHit,
   SearchQuery,
   SftpListResult,
@@ -266,24 +263,6 @@ export const ipc = {
 
   lanServerCheckPort: (port: number) =>
     invoke<PortCheckResult>("lan_server_check_port", { port }),
-
-  remoteProfilesLoad: () => invoke<RemoteProfile[]>("remote_profiles_load"),
-
-  remoteProfilesSave: (profiles: RemoteProfile[]) =>
-    invoke<void>("remote_profiles_save", { profiles }),
-
-  remoteBrowse: (profile: RemoteProfile, subPath: string) =>
-    invoke<RemoteEntry[]>("remote_browse", { profile, subPath }),
-
-  remoteTest: (profile: RemoteProfile) =>
-    invoke<string>("remote_test", { profile }),
-
-  remoteDownloadFile: (profile: RemoteProfile, remotePath: string, localDestDir: string) =>
-    invoke<string>("remote_download_file", { profile, remotePath, localDestDir }),
-
-  dlnaDiscover: () => invoke<DlnaDevice[]>("dlna_discover"),
-
-  cloudListRcloneRemotes: () => invoke<string[]>("cloud_list_rclone_remotes"),
 
   sshExec: (host: string, port: number | null, username: string | null, command: string) =>
     invoke<SshExecResult>("ssh_exec_command", { host, port, username, command }),

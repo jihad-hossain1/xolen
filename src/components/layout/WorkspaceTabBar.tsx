@@ -2,7 +2,6 @@ import React from "react";
 import {
   FolderKanban,
   GitBranch,
-  Globe,
   HardDrive,
   Lock,
   Package,
@@ -40,10 +39,6 @@ const TOOL_META: Record<ToolPageId, ToolTabMeta> = {
   git: {
     label: "Git",
     icon: <GitBranch className="h-3.5 w-3.5 shrink-0 text-orange-400" />,
-  },
-  network: {
-    label: "Network",
-    icon: <Globe className="h-3.5 w-3.5 shrink-0 text-cyan-400" />,
   },
   ssh: {
     label: "SSH",

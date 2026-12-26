@@ -324,32 +324,6 @@ export interface PortCheckResult {
   message: string | null;
 }
 
-export type RemoteProtocol = "ftp" | "sftp" | "webdav" | "smb" | "cloud_rclone";
-
-export interface RemoteProfile {
-  id: string;
-  name: string;
-  protocol: RemoteProtocol;
-  host: string;
-  port: number | null;
-  username: string | null;
-  password: string | null;
-  base_path: string;
-}
-
-export interface RemoteEntry {
-  name: string;
-  path: string;
-  is_dir: boolean;
-  size: number;
-}
-
-export interface DlnaDevice {
-  location: string;
-  server: string;
-  usn: string;
-}
-
 export interface SshExecResult {
   stdout: string;
   stderr: string;
@@ -469,8 +443,6 @@ export interface PlatformCapabilities {
   supports_git: boolean;
   supports_ssh: boolean;
   supports_system_open: boolean;
-  supports_smb: boolean;
-  supports_rclone: boolean;
   supports_dev_cleanup: boolean;
 }
 

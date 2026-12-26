@@ -7,7 +7,6 @@ import {
   EyeOff,
   FolderOpen,
   GitBranch,
-  Globe,
   HardDrive,
   Lock,
   Maximize2,
@@ -35,7 +34,6 @@ interface TopBarProps {
   onOpenVault: () => void;
   onOpenApps: () => void;
   onOpenGit: () => void;
-  onOpenNetwork: () => void;
   onOpenSshQuickConnect: () => void;
   onOpenSshWorkspace: () => void;
   onOpenWebServer: () => void;
@@ -48,7 +46,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenVault,
   onOpenApps,
   onOpenGit,
-  onOpenNetwork,
   onOpenSshQuickConnect,
   onOpenSshWorkspace,
   onOpenWebServer,
@@ -278,16 +275,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={onOpenNetwork}
-            className={desktopToolBtn("network", "text-cyan-300")}
-            title="Network & Cloud Storage (FTP/SFTP/SMB/WebDAV/DLNA/Cloud)"
-          >
-            <Globe className="h-3.5 w-3.5" />
-            <span className="hidden xl:inline">Net</span>
-          </button>
-
           {platform.supports_ssh && (
             <div ref={sshMenuRef} className="relative">
               <button
@@ -393,17 +380,6 @@ export const TopBar: React.FC<TopBarProps> = ({
               >
                 <Lock className="h-3.5 w-3.5 text-emerald-400" />
                 Encrypted Vault
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenNetwork();
-                  setShowToolsMenu(false);
-                }}
-                className={mobileToolBtn("network")}
-              >
-                <Globe className="h-3.5 w-3.5 text-cyan-400" />
-                Network &amp; Cloud
               </button>
               <button
                 type="button"

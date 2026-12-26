@@ -23,7 +23,6 @@ import { DiskMapView } from "./components/tools/DiskMapView";
 import { VaultView } from "./components/tools/VaultView";
 import { AppManagerView } from "./components/tools/AppManagerView";
 import { GitExplorerView } from "./components/tools/GitExplorerView";
-import { NetworkManagerView } from "./components/tools/NetworkManagerView";
 import { SshTerminalView } from "./components/tools/SshTerminalView";
 import { SshQuickLaunchDialog } from "./components/dialogs/SshQuickLaunchDialog";
 import { WebServerPanel } from "./components/tools/WebServerPanel";
@@ -229,7 +228,6 @@ export const App: React.FC = () => {
         onOpenVault={() => toggleToolPage("vault")}
         onOpenApps={() => toggleToolPage("apps")}
         onOpenGit={openOrToggleGit}
-        onOpenNetwork={() => toggleToolPage("network")}
         onOpenSshQuickConnect={() => setShowSshQuickLaunch(true)}
         onOpenSshWorkspace={() => {
           if (activeWorkspacePage === "ssh") {
@@ -401,18 +399,6 @@ export const App: React.FC = () => {
           </div>
         )}
 
-        {openToolPages.includes("network") && (
-          <div
-            className={
-              activeWorkspacePage === "network"
-                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-                : "hidden"
-            }
-          >
-            <NetworkManagerView onClose={() => closeToolPage("network")} />
-          </div>
-        )}
-
         {openToolPages.includes("ssh") && (
           <div
             className={
@@ -435,7 +421,6 @@ export const App: React.FC = () => {
                   activeWorkspacePage === "ssh" && activeSshWorkspaceId === ws.id
                 }
                 onClose={() => closeSshWorkspace(ws.id)}
-                onOpenNetwork={() => openToolPage("network")}
               />
             ))}
           </div>

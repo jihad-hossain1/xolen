@@ -5,7 +5,6 @@ import {
   CheckSquare,
   ChevronDown,
   CornerLeftUp,
-  ExternalLink,
   Eye,
   EyeOff,
   File,
@@ -43,7 +42,6 @@ interface SftpTransferTabProps {
   identities: SshIdentity[];
   initialHostId?: string | null;
   onAddHost?: () => void;
-  onOpenNetwork?: () => void;
 }
 
 function parentRemotePath(path: string): string {
@@ -75,7 +73,6 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
   identities,
   initialHostId,
   onAddHost,
-  onOpenNetwork,
 }) => {
   const activePane = useXolenStore((s) => s.activePane);
   const defaultLocalPath = useXolenStore((s) => s.panes[activePane].rootPath);
@@ -447,17 +444,6 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
             </button>
           )}
         </div>
-
-        {onOpenNetwork && (
-          <button
-            type="button"
-            onClick={onOpenNetwork}
-            className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-300 hover:bg-zinc-700"
-          >
-            <ExternalLink className="h-3 w-3" />
-            Network &amp; Cloud Manager
-          </button>
-        )}
       </div>
 
       {/* Dual Pane */}

@@ -104,8 +104,6 @@ pub struct PlatformCapabilities {
     pub supports_git: bool,
     pub supports_ssh: bool,
     pub supports_system_open: bool,
-    pub supports_smb: bool,
-    pub supports_rclone: bool,
     pub supports_dev_cleanup: bool,
 }
 
@@ -122,8 +120,6 @@ impl PlatformCapabilities {
                 supports_git: false,
                 supports_ssh: true,
                 supports_system_open: false,
-                supports_smb: false,
-                supports_rclone: false,
                 supports_dev_cleanup: false,
             }
         }
@@ -138,8 +134,6 @@ impl PlatformCapabilities {
                 supports_git: true,
                 supports_ssh: true,
                 supports_system_open: true,
-                supports_smb: false,
-                supports_rclone: true,
                 supports_dev_cleanup: true,
             }
         }
@@ -154,8 +148,6 @@ impl PlatformCapabilities {
                 supports_git: false,
                 supports_ssh: true,
                 supports_system_open: false,
-                supports_smb: false,
-                supports_rclone: false,
                 supports_dev_cleanup: false,
             }
         }
@@ -174,8 +166,6 @@ impl PlatformCapabilities {
                 supports_git: true,
                 supports_ssh: true,
                 supports_system_open: true,
-                supports_smb: true,
-                supports_rclone: true,
                 supports_dev_cleanup: true,
             }
         }

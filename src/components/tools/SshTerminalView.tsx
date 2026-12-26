@@ -87,7 +87,6 @@ interface SshTerminalViewProps {
   onConsumePendingRequest?: (requestId: string) => void;
   isActive: boolean;
   onClose: () => void;
-  onOpenNetwork?: () => void;
 }
 
 interface SplitPane {
@@ -137,7 +136,6 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   onConsumePendingRequest,
   isActive,
   onClose,
-  onOpenNetwork,
 }) => {
   const pushToast = useXolenStore((s) => s.pushToast);
   const platform = useXolenStore((s) => s.platform);
@@ -1619,7 +1617,6 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
             identities={workspace.identities}
             initialHostId={sftpHostId}
             onAddHost={() => openNewHostDrawer()}
-            onOpenNetwork={onOpenNetwork}
           />
         ) : null}
 

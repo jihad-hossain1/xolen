@@ -48,20 +48,13 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **Thumbnail Cache:** Disk-cached JPEG thumbnail generator (`~/.cache/xolen/thumbnails`).
 
 ### 5. Power Tools & Dedicated Workspace Pages
-- **Workspace Tab Bar & Dedicated Tool Pages:** Every TopBar tool (**Search**, **Disk Map**, **Vault**, **Apps**, **Git**, **Network & Cloud**, **SSH**, **LAN Server**, **Settings**) opens as its own dedicated full-area page below the TopBar instead of a modal dialog. An auto-hiding **Workspace Tab Bar** (`Files` + open tool tabs with close `×` buttons) lets you switch freely between the file explorer and open tools while keeping every open tool's state alive in memory. Clicking an active TopBar tool button toggles back to **Files**.
+- **Workspace Tab Bar & Dedicated Tool Pages:** Every TopBar tool (**Search**, **Disk Map**, **Vault**, **Apps**, **Git**, **SSH**, **LAN Server**, **Settings**) opens as its own dedicated full-area page below the TopBar instead of a modal dialog. An auto-hiding **Workspace Tab Bar** (`Files` + open tool tabs with close `×` buttons) lets you switch freely between the file explorer and open tools while keeping every open tool's state alive in memory. Clicking an active TopBar tool button toggles back to **Files**.
 - **Disk Map:** Parallel Rust scanner (`rayon`) with interactive proportional treemap blocks, sorted size breakdown list, folder drill-down, open-in-pane (switches to **Files** while keeping your scan open), Move to Trash, **multi-tab scans** (notifies via toast when a background scan finishes), plus desktop-only **Dev & Cache Cleaner** (`node_modules`, Rust `target`, Gradle/Android, Python, and browser/OS caches — Trash by default with optional permanent delete confirmation) and **Docker / Podman** image inspection, safe removal, and dangling-image pruning (Windows & Linux only; excluded on Android).
 - **Encrypted Vault:** Master-password-protected container using **Argon2id** key derivation + **AES-256-GCM** authenticated encryption for both file blobs and encrypted filename index (`~/.local/share/xolen/vault/`). Encrypt selected files, decrypt back to active pane, lock/unlock, or delete.
 - **Cross-Platform Application Manager:** Filter, launch, reveal install locations, and safely remove apps (always gated by a **Confirm Application Removal** dialog) across **Linux** (`.desktop`, **Flatpak / Flathub**, `.deb`, `.rpm`, and portable **AppImage**), **Windows** (`.exe` & `.msi` installed programs), and **Android** (installed `.apk` packages).
 - **Git Repository Explorer:** Inspect branches, working-tree status, commit history, and syntax-highlighted **Markdown commit diff previews** (with **Preview / Raw** toggle and Copy) for any local Git repository — includes a built-in directory picker and **multi-tab repository support**.
 
-### 6. Network, Cloud, SSH & LAN Web Server
-- **Network & Cloud Manager:** Saved server profiles (`~/.config/xolen/remotes.json`) supporting:
-  - **FTP** (host/port normalization, timeouts, `CWD` + `LIST`, size parsing, and **Test Connection** button)
-  - **SFTP** (via OpenSSH / `~/.ssh/config`)
-  - **LAN / SMB** (`smbclient`)
-  - **WebDAV** (`PROPFIND` / `GET` — Nextcloud, ownCloud, Box)
-  - **DLNA / UPnP** (native UDP SSDP multicast discovery on LAN)
-  - **Cloud Storage** (`rclone` bridge for Google Drive, OneDrive, Dropbox, Box, and 40+ providers)
+### 6. SSH & LAN Web Server
 - **Built-in SSH Shell:** Clicking **SSH** in the TopBar opens a dropdown with **Quick Connect** (opens the compact **SSH Quick-Launch dialog** with single-line `user@host[:port]` Quick Connect, searchable saved hosts with instant Connect / SFTP / External Terminal actions, open workspace switcher, Local Shell, and **Open Full SSH Workspace**) and **Open SSH Workspace** (directly opens or focuses the dedicated full-area SSH workspace page), backed by an interactive PTY SSH workspace with saved hosts, groups, keychain identities, snippets, SFTP transfer tab, split panes, live terminal themes, **offline-first JSON Export/Import (with Host IP duplicate detection)** & **optional Cloud Sync via external APIs + SWR** (`login`, `register`, `forgot-password`, `me` session, `configs` prefetch/sync), **Smart Tab keyword & most-used command suggestions** (ranked by usage frequency, saved snippets, and built-in Linux/Docker/Git commands with automatic pass-through to remote bash/zsh for file paths), plus an **Android-only full-viewport mobile terminal dock** (compact session pill bar, customizable scrollable quick-key strip, sticky `Ctrl`/`Alt` modifiers, full 2-column extended keyboard with `tmux` macros & `F1–F12`, Snippets/History tabs, font size & font family picker, and touch-drag cursor mode).
 - **Embedded LAN Web File Server (WiFi / PC Browser Access):** Toggleable **Axum** HTTP server serving a responsive dark Web UI (browse, download, multi-file upload) with path-traversal protection, optional **PIN auth**, LAN IP detection, and a live **QR code** for phone/tablet access.
 
@@ -105,7 +98,7 @@ xolen/
     │   ├── layout/         # TopBar, CenterToolbar, JobDrawer
     │   ├── pane/           # TreePane, ContextMenu
     │   ├── viewers/        # Markdown, Image, Text, Hex, SQLite, PDF, Video, AudioMiniPlayer
-    │   ├── tools/          # DiskMap, Vault, AppManager, GitExplorer, NetworkManager, SSH, WebServer
+    │   ├── tools/          # DiskMap, Vault, AppManager, GitExplorer, SSH, WebServer
     │   └── dialogs/        # Settings, Properties, Search, BatchRename, Prompt
     ├── lib/                # IPC wrappers, themes, markdown & formatting utilities
     └── store/              # Zustand state stores (useXolenStore, useViewerStore)
@@ -194,59 +187,11 @@ Windows x64 (`x86_64-pc-windows-msvc`) builds are available both via a **manual-
    ```
    Both local scripts output artifacts into `dist-windows/`.
 
-> **Windows feature note:** Core file browsing, drives (`A:\`–`Z:\`), Recycle Bin (`trash`), archives, viewers, Disk Map, Encrypted Vault, Git, SSH, FTP, WebDAV, DLNA, `rclone`, and LAN Web Server work natively on Windows. Linux-only features (`pkexec` Root mode, Unix `chmod`, `udisksctl` unmount, `smbclient`, Flatpak/`.desktop` App Manager) are automatically hidden or disabled on Windows.
+> **Windows feature note:** Core file browsing, drives (`A:\`–`Z:\`), Recycle Bin (`trash`), archives, viewers, Disk Map, Encrypted Vault, Git, SSH, and LAN Web Server work natively on Windows. Linux-only features (`pkexec` Root mode, Unix `chmod`, `udisksctl` unmount, Flatpak/`.desktop` App Manager) are automatically hidden or disabled on Windows.
 
 To cut a specific minor/major release manually, bump `version` in `package.json`, `Cargo.toml`, and `src-tauri/tauri.conf.json`, commit to `main`, and run **Actions → Release Linux App (Manual)** (optionally specifying `tag`, e.g. `v0.2.0`), then run the manual **Android**, **iOS**, and **Windows** release workflows to attach their artifacts to that release.
 
-> **Android & iOS feature note:** Core file browsing, built-in **SSH Workspace & SFTP** (`russh` / `russh-sftp`) with the mobile terminal dock, archives, viewers (Markdown/Text/Hex/Image/PDF/SQLite/Video/Audio), Disk Map, Encrypted Vault, FTP, WebDAV, DLNA, and the LAN Web Server work on both **Android** and **iOS** with single-tap navigation and long-press context menus. On iOS, XOLEN browses its App Documents directory (exposed in iOS **Files.app** via `UIFileSharingEnabled`) and builds via `.github/workflows/release-ios.yml` (`macos-latest`) or `setups/ios/`. Desktop-only features (`pkexec` Root mode, FreeDesktop Trash, `lsblk`/`udisksctl`, Flatpak/`.desktop` App Manager, `smbclient`, `rclone`, local PTY shell, `git`) are automatically hidden on mobile.
-
----
-
-## Connecting Google Drive & Cloud Storage
-
-XOLEN integrates with `rclone` to browse and download from **Google Drive**, **OneDrive**, **Dropbox**, **Box**, and 40+ other cloud providers without manually managing OAuth client secrets.
-
-### 1. Install `rclone`
-
-```bash
-# Fedora
-sudo dnf install -y rclone
-
-# Ubuntu / Debian
-sudo apt install -y rclone
-
-# Arch Linux
-sudo pacman -S rclone
-```
-
-### 2. Authorize Google Drive (one-time browser sign-in)
-
-```bash
-rclone config create gdrive drive
-```
-
-This opens your browser to authorize access to your Google account and saves the remote as `gdrive`. Verify it works with:
-
-```bash
-rclone lsd gdrive:
-```
-
-*(For other providers, run `rclone config create onedrive onedrive` or `rclone config create dropbox dropbox`.)*
-
-> **Note (`Error 403: rate_limit_exceeded`):** If `rclone`'s shared Google OAuth app hits Google's sign-in rate limit, you can either:
-> - **Option A (GNOME/Fedora — fastest):** Enable Google in **Settings → Online Accounts → Files**, then browse `/run/user/$(id -u)/gvfs/` directly in XOLEN and pin it to **Favorites**.
-> - **Option B (Own `rclone` Client ID):** Create a free **Desktop app** OAuth Client ID in Google Cloud Console (with **Google Drive API** enabled) and pass `client_id="..." client_secret="..."` to `rclone config create gdrive drive`.
-
-### 3. Browse in XOLEN
-
-1. Click **Net** in the top toolbar to open **Network & Cloud Storage**.
-2. Your configured remote (**`gdrive:`**) appears automatically in the left sidebar under **Detected Cloud (rclone)** — click it to browse folders and download files directly into your active pane.
-3. Optionally, save a named profile via **+ Add Server**:
-   - **Profile name:** `Google Drive`
-   - **Protocol:** `Cloud (rclone: GDrive/OneDrive/Dropbox)`
-   - **Host:** `gdrive` *(the rclone remote name)*
-   - **Port / Username / Password:** leave blank
-   - **Base path:** `/`
+> **Android & iOS feature note:** Core file browsing, built-in **SSH Workspace & SFTP** (`russh` / `russh-sftp`) with the mobile terminal dock, archives, viewers (Markdown/Text/Hex/Image/PDF/SQLite/Video/Audio), Disk Map, Encrypted Vault, and the LAN Web Server work on both **Android** and **iOS** with single-tap navigation and long-press context menus. On iOS, XOLEN browses its App Documents directory (exposed in iOS **Files.app** via `UIFileSharingEnabled`) and builds via `.github/workflows/release-ios.yml` (`macos-latest`) or `setups/ios/`. Desktop-only features (`pkexec` Root mode, FreeDesktop Trash, `lsblk`/`udisksctl`, Flatpak/`.desktop` App Manager, local PTY shell, `git`) are automatically hidden on mobile.
 
 ---
 

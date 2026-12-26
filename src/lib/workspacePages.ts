@@ -4,7 +4,6 @@ export type ToolPageId =
   | "vault"
   | "apps"
   | "git"
-  | "network"
   | "ssh"
   | "lan"
   | "settings";

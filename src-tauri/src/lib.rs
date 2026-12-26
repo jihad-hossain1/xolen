@@ -35,11 +35,6 @@ use xolen_core::services::sftp_client::{
     sftp_delete, sftp_download, sftp_list_dir, sftp_mkdir, sftp_upload, test_ssh_connection,
     SftpListResult, SftpTransferSummary,
 };
-use xolen_core::services::remote::{
-    discover_dlna_devices, list_rclone_remotes, load_remote_profiles, remote_download,
-    remote_list_dir, remote_test_connection, save_remote_profiles, DlnaDevice, RemoteEntry,
-    RemoteProfile,
-};
 use xolen_core::services::sqlite_reader::{
     list_tables, query_table_page, SqlitePageResult, SqliteTableInfo,
 };
@@ -683,49 +678,6 @@ fn lan_server_check_port(state: State<'_, AppState>, port: u16) -> PortCheckResu
 }
 
 #[tauri::command]
-async fn remote_profiles_load() -> Vec<RemoteProfile> {
-    load_remote_profiles()
-}
-
-#[tauri::command]
-async fn remote_profiles_save(profiles: Vec<RemoteProfile>) -> XolenResult<()> {
-    save_remote_profiles(&profiles)
-}
-
-#[tauri::command]
-async fn remote_browse(profile: RemoteProfile, sub_path: String) -> XolenResult<Vec<RemoteEntry>> {
-    remote_list_dir(&profile, &sub_path).await
-}
-
-#[tauri::command]
-async fn remote_test(profile: RemoteProfile) -> XolenResult<String> {
-    remote_test_connection(&profile).await
-}
-
-#[tauri::command]
-async fn remote_download_file(
-    profile: RemoteProfile,
-    remote_path: String,
-    local_dest_dir: String,
-) -> XolenResult<String> {
-    remote_download(&profile, &remote_path, Path::new(&local_dest_dir)).await
-}
-
-#[tauri::command]
-async fn dlna_discover() -> Vec<DlnaDevice> {
-    tokio::task::spawn_blocking(|| discover_dlna_devices(1200))
-        .await
-        .unwrap_or_default()
-}
-
-#[tauri::command]
-async fn cloud_list_rclone_remotes() -> Vec<String> {
-    tokio::task::spawn_blocking(list_rclone_remotes)
-        .await
-        .unwrap_or_default()
-}
-
-#[tauri::command]
 async fn ssh_exec_command(
     host: String,
     port: Option<u16>,
@@ -1048,13 +1000,6 @@ pub fn run() {
             lan_server_start,
             lan_server_stop,
             lan_server_check_port,
-            remote_profiles_load,
-            remote_profiles_save,
-            remote_browse,
-            remote_test,
-            remote_download_file,
-            dlna_discover,
-            cloud_list_rclone_remotes,
             ssh_exec_command,
             ssh_workspace_load,
             ssh_workspace_save,
