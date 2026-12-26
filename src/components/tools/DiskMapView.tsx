@@ -8,7 +8,7 @@ import {
   Folder,
   FolderOpen,
   HardDrive,
-  Play,
+  LayoutGrid,
   Plus,
   RefreshCw,
   Sparkles,
@@ -21,6 +21,7 @@ import { useXolenStore, type DiskMapMode } from "../../store/useXolenStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 import { DevCleanupPanel } from "./DevCleanupPanel";
 import { ContainerCleanupPanel } from "./ContainerCleanupPanel";
+import { DiskMapOverview } from "./DiskMapOverview";
 import type { DiskNode } from "../../types/vfs";
 
 const TREEMAP_COLORS = [
@@ -50,6 +51,7 @@ export const DiskMapView: React.FC = () => {
   const runDiskMapScan = useXolenStore((s) => s.runDiskMapScan);
   const setDiskMapStack = useXolenStore((s) => s.setDiskMapStack);
   const setDiskMapMode = useXolenStore((s) => s.setDiskMapMode);
+  const resetDiskMapTabToOverview = useXolenStore((s) => s.resetDiskMapTabToOverview);
   const selectWorkspacePage = useXolenStore((s) => s.selectWorkspacePage);
   const closeDiskMapTab = useXolenStore((s) => s.closeDiskMapTab);
 
@@ -222,6 +224,17 @@ export const DiskMapView: React.FC = () => {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {rootNode && (
+              <button
+                type="button"
+                onClick={() => resetDiskMapTabToOverview(tab.id)}
+                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 text-zinc-200 hover:bg-zinc-700"
+                title="Back to Disk Usage Overview"
+              >
+                <LayoutGrid className="h-3.5 w-3.5 text-amber-400" />
+                <span className="hidden sm:inline">Overview</span>
+              </button>
+            )}
             {stack.length > 1 && (
               <button
                 type="button"
@@ -382,34 +395,15 @@ export const DiskMapView: React.FC = () => {
             </button>
           </div>
         ) : !rootNode ? (
-          <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center text-xs">
-            <HardDrive className="h-10 w-10 text-amber-400" />
-            <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-zinc-100">Ready to scan disk usage</h3>
-              <p className="max-w-lg break-all font-mono text-zinc-400">{displayPath}</p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  if (displayPath) void runDiskMapScan(tab.id, displayPath);
-                }}
-                disabled={!displayPath}
-                className="flex items-center gap-1.5 rounded bg-amber-500 px-4 py-2 font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-50"
-              >
-                <Play className="h-4 w-4" />
-                <span>Start Disk Map</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowPicker(true)}
-                className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-3 py-2 text-zinc-200 hover:bg-zinc-700"
-              >
-                <FolderOpen className="h-4 w-4 text-amber-400" />
-                <span>Select Directory</span>
-              </button>
-            </div>
-          </div>
+          <DiskMapOverview
+            currentPath={displayPath}
+            onScanPath={(path) => void runDiskMapScan(tab.id, path)}
+            onOpenFolderPicker={() => setShowPicker(true)}
+            onOpenInFiles={(path) => {
+              void navigateRoot(activePane, path);
+              selectWorkspacePage("files");
+            }}
+          />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {/* Visual Proportional Treemap Blocks */}

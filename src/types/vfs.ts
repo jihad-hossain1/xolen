@@ -34,7 +34,27 @@ export interface DriveInfo {
   mount_point: string;
   fs_type: string | null;
   total_bytes: number;
+  used_bytes?: number;
+  free_bytes?: number;
   is_removable: boolean;
+}
+
+export type DiskUsageGroup = "home" | "system" | "storage" | "drive";
+
+export interface DiskUsageTarget {
+  name: string;
+  path: string;
+  group: DiskUsageGroup;
+  is_restricted: boolean;
+}
+
+export interface DiskUsageItem {
+  name: string;
+  path: string;
+  group: DiskUsageGroup;
+  size: number;
+  file_count: number;
+  is_restricted: boolean;
 }
 
 export interface TrashEntry {

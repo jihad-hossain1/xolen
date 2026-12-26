@@ -16,7 +16,10 @@ use xolen_core::services::dev_cleanup::{
     list_container_images, prune_container_images, remove_container_image, scan_dev_cleanup,
     CleanupItem, ContainerScanResult,
 };
-use xolen_core::services::disk_map::{scan_disk_map, DiskNode};
+use xolen_core::services::disk_map::{
+    list_disk_overview_targets, scan_disk_map, scan_disk_overview_dir, DiskNode, DiskUsageItem,
+    DiskUsageTarget,
+};
 use xolen_core::services::file_viewer::{
     load_subtitle_as_vtt, read_file_base64, read_hex_chunk, read_text_file, write_text_file,
     HexChunk, TextFileContent,
@@ -488,6 +491,20 @@ async fn viewer_get_thumbnail(path: String, max_dim: Option<u32>) -> XolenResult
 #[tauri::command]
 async fn tool_disk_map(root_path: String, max_depth: Option<usize>) -> XolenResult<DiskNode> {
     scan_disk_map(root_path, max_depth.unwrap_or(4)).await
+}
+
+#[tauri::command]
+fn tool_disk_overview_targets() -> XolenResult<Vec<DiskUsageTarget>> {
+    list_disk_overview_targets()
+}
+
+#[tauri::command]
+async fn tool_disk_overview_scan_dir(
+    path: String,
+    group: String,
+    name: String,
+) -> XolenResult<DiskUsageItem> {
+    scan_disk_overview_dir(path, group, name).await
 }
 
 #[tauri::command]
@@ -989,6 +1006,8 @@ pub fn run() {
             viewer_sqlite_page,
             viewer_get_thumbnail,
             tool_disk_map,
+            tool_disk_overview_targets,
+            tool_disk_overview_scan_dir,
             cleanup_scan,
             container_list_images,
             container_remove_image,

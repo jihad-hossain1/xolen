@@ -11,6 +11,8 @@ import type {
   ContainerScanResult,
   DesktopAppMatch,
   DiskNode,
+  DiskUsageItem,
+  DiskUsageTarget,
   DlnaDevice,
   DriveInfo,
   GitRepoSummary,
@@ -194,6 +196,12 @@ export const ipc = {
   // --- Phase 3: Disk Map, Vault, App Manager, Git ---
   diskMap: (rootPath: string, maxDepth = 4) =>
     invoke<DiskNode>("tool_disk_map", { rootPath, maxDepth }),
+
+  diskOverviewTargets: () =>
+    invoke<DiskUsageTarget[]>("tool_disk_overview_targets"),
+
+  diskOverviewScanDir: (path: string, group: string, name: string) =>
+    invoke<DiskUsageItem>("tool_disk_overview_scan_dir", { path, group, name }),
 
   cleanupScan: (rootPath: string) =>
     invoke<CleanupItem[]>("cleanup_scan", { rootPath }),

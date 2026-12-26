@@ -266,6 +266,48 @@ mod tests {
     }
 
     #[test]
+    fn disk_overview_compute_dir_usage_and_restricted() {
+        let dir = TempDir::new().unwrap();
+        let nested = dir.path().join("nested");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(dir.path().join("a.bin"), vec![1u8; 100]).unwrap();
+        fs::write(nested.join("b.bin"), vec![2u8; 250]).unwrap();
+
+        let (size, count, restricted) =
+            crate::services::disk_map::compute_dir_usage(dir.path());
+        assert_eq!(size, 350);
+        assert_eq!(count, 2);
+        assert!(!restricted);
+
+        let missing = dir.path().join("does-not-exist");
+        let (msize, mcount, mrestricted) =
+            crate::services::disk_map::compute_dir_usage(&missing);
+        assert_eq!(msize, 0);
+        assert_eq!(mcount, 0);
+        assert!(mrestricted);
+    }
+
+    #[test]
+    fn parse_df_pk_and_windows_logical_disks() {
+        let df_out = "Filesystem 1024-blocks Used Available Capacity Mounted on\n\
+                      /dev/nvme0n1p2 500000 300000 200000 60% /\n";
+        let (total, used, free) = crate::vfs::drives::parse_df_pk_bytes(df_out).unwrap();
+        assert_eq!(total, 500_000 * 1024);
+        assert_eq!(used, 300_000 * 1024);
+        assert_eq!(free, 200_000 * 1024);
+
+        let win_json = r#"[{"DeviceID":"C:","VolumeName":"System","FileSystem":"NTFS","Size":1000,"FreeSpace":250,"DriveType":3},{"DeviceID":"E:","VolumeName":"","FileSystem":"exFAT","Size":500,"FreeSpace":400,"DriveType":2}]"#;
+        let drives = crate::vfs::drives::parse_windows_logical_disks(win_json);
+        assert_eq!(drives.len(), 2);
+        assert_eq!(drives[0].label, "System (C:)");
+        assert_eq!(drives[0].used_bytes, 750);
+        assert_eq!(drives[0].free_bytes, 250);
+        assert!(!drives[0].is_removable);
+        assert_eq!(drives[1].label, "Local Disk (E:)");
+        assert!(drives[1].is_removable);
+    }
+
+    #[test]
     fn vault_encrypt_lock_unlock_and_extract() {
         let dir = TempDir::new().unwrap();
         let vault_dir = dir.path().join("vault");

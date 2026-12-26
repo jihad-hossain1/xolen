@@ -17,6 +17,8 @@ import type {
   ArchiveCreateOptions,
   CheckboxMode,
   DiskNode,
+  DiskUsageItem,
+  DiskUsageTarget,
   DriveInfo,
   GitRepoSummary,
   GroupByMode,
@@ -88,6 +90,19 @@ export interface DiskMapTabState {
   mode?: DiskMapMode;
 }
 
+export interface DiskOverviewState {
+  loaded: boolean;
+  loadingDrives: boolean;
+  scanningDirs: boolean;
+  paused: boolean;
+  drives: DriveInfo[];
+  targets: DiskUsageTarget[];
+  itemsByPath: Record<string, DiskUsageItem>;
+  pendingPaths: string[];
+  error: string | null;
+  loadId: number;
+}
+
 export interface GitTabState {
   id: string;
   targetPath: string;
@@ -136,6 +151,7 @@ interface XolenStore {
   toasts: ToastMessage[];
   diskMapTabs: DiskMapTabState[];
   activeDiskMapId: string | null;
+  diskOverview: DiskOverviewState;
   gitTabs: GitTabState[];
   activeGitTabId: string | null;
   rootUnlocked: boolean;
@@ -280,6 +296,10 @@ interface XolenStore {
   closeDiskMapTab: (id: string) => void;
   setDiskMapStack: (id: string, stack: DiskNode[]) => void;
   setDiskMapMode: (id: string, mode: DiskMapMode) => void;
+  resetDiskMapTabToOverview: (id: string) => void;
+  loadDiskOverview: (force?: boolean) => Promise<void>;
+  pauseDiskOverview: () => void;
+  resumeDiskOverview: () => Promise<void>;
 
   openNewGitTab: (initialPath: string) => void;
   selectGitTab: (id: string) => void;
@@ -388,6 +408,64 @@ const DEFAULT_PLATFORM: PlatformCapabilities = {
   supports_dev_cleanup: true,
 };
 
+async function runOverviewScanQueue(
+  get: () => XolenStore,
+  set: (partial: Partial<XolenStore> | ((s: XolenStore) => Partial<XolenStore>)) => void,
+  targets: DiskUsageTarget[],
+  loadId: number,
+): Promise<void> {
+  const queue = [...targets];
+  const concurrency = Math.min(3, Math.max(1, queue.length));
+  const worker = async () => {
+    while (queue.length > 0) {
+      if (get().diskOverview.loadId !== loadId) return;
+      const next = queue.shift();
+      if (!next) return;
+      try {
+        const item = await ipc.diskOverviewScanDir(next.path, next.group, next.name);
+        if (get().diskOverview.loadId !== loadId) return;
+        set((s) => ({
+          diskOverview: {
+            ...s.diskOverview,
+            itemsByPath: { ...s.diskOverview.itemsByPath, [item.path]: item },
+            pendingPaths: s.diskOverview.pendingPaths.filter((p) => p !== next.path),
+          },
+        }));
+      } catch {
+        if (get().diskOverview.loadId !== loadId) return;
+        set((s) => ({
+          diskOverview: {
+            ...s.diskOverview,
+            itemsByPath: {
+              ...s.diskOverview.itemsByPath,
+              [next.path]: {
+                name: next.name,
+                path: next.path,
+                group: next.group,
+                size: 0,
+                file_count: 0,
+                is_restricted: true,
+              },
+            },
+            pendingPaths: s.diskOverview.pendingPaths.filter((p) => p !== next.path),
+          },
+        }));
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
+  if (get().diskOverview.loadId !== loadId) return;
+  set((s) => ({
+    diskOverview: {
+      ...s.diskOverview,
+      scanningDirs: false,
+      paused: false,
+      pendingPaths: [],
+    },
+  }));
+}
+
 export const useXolenStore = create<XolenStore>((set, get) => ({
   initialized: false,
   startupReady: false,
@@ -410,6 +488,18 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   lanDefaultRoot: "",
   diskMapTabs: [],
   activeDiskMapId: null,
+  diskOverview: {
+    loaded: false,
+    loadingDrives: false,
+    scanningDirs: false,
+    paused: false,
+    drives: [],
+    targets: [],
+    itemsByPath: {},
+    pendingPaths: [],
+    error: null,
+    loadId: 0,
+  },
   gitTabs: [],
   activeGitTabId: null,
   sshWorkspaces: [],
@@ -1707,6 +1797,136 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
     set((s) => ({
       diskMapTabs: s.diskMapTabs.map((t) => (t.id === id ? { ...t, mode } : t)),
     })),
+
+  resetDiskMapTabToOverview: (id) =>
+    set((s) => ({
+      diskMapTabs: s.diskMapTabs.map((t) =>
+        t.id === id
+          ? { ...t, rootNode: null, stack: [], loading: false, error: null, scanId: t.scanId + 1 }
+          : t,
+      ),
+    })),
+
+  loadDiskOverview: async (force = false) => {
+    const cur = get().diskOverview;
+    if (!force && (cur.loaded || cur.loadingDrives || cur.scanningDirs || cur.paused)) {
+      return;
+    }
+
+    const loadId = cur.loadId + 1;
+    set((s) => ({
+      diskOverview: {
+        ...s.diskOverview,
+        loadingDrives: true,
+        scanningDirs: false,
+        paused: false,
+        error: null,
+        loadId,
+        ...(force ? { itemsByPath: {}, pendingPaths: [] } : {}),
+      },
+    }));
+
+    try {
+      const [drives, targets] = await Promise.all([
+        ipc.listDrives(),
+        ipc.diskOverviewTargets(),
+      ]);
+      if (get().diskOverview.loadId !== loadId) return;
+
+      const initialItems: Record<string, DiskUsageItem> = {};
+      const toScan: DiskUsageTarget[] = [];
+      for (const target of targets) {
+        if (target.is_restricted) {
+          initialItems[target.path] = {
+            name: target.name,
+            path: target.path,
+            group: target.group,
+            size: 0,
+            file_count: 0,
+            is_restricted: true,
+          };
+        } else {
+          toScan.push(target);
+        }
+      }
+
+      set((s) => ({
+        drives,
+        diskOverview: {
+          ...s.diskOverview,
+          loaded: true,
+          loadingDrives: false,
+          scanningDirs: toScan.length > 0,
+          paused: false,
+          drives,
+          targets,
+          itemsByPath: initialItems,
+          pendingPaths: toScan.map((t) => t.path),
+          error: null,
+        },
+      }));
+
+      await runOverviewScanQueue(get, set, toScan, loadId);
+    } catch (err) {
+      if (get().diskOverview.loadId !== loadId) return;
+      set((s) => ({
+        diskOverview: {
+          ...s.diskOverview,
+          loadingDrives: false,
+          scanningDirs: false,
+          paused: false,
+          error: String(err),
+        },
+      }));
+    }
+  },
+
+  pauseDiskOverview: () =>
+    set((s) => {
+      if (!s.diskOverview.scanningDirs) return s;
+      return {
+        diskOverview: {
+          ...s.diskOverview,
+          scanningDirs: false,
+          paused: true,
+          // Bump loadId so active workers stop picking up the next folder
+          loadId: s.diskOverview.loadId + 1,
+        },
+      };
+    }),
+
+  resumeDiskOverview: async () => {
+    const cur = get().diskOverview;
+    if (!cur.paused || cur.scanningDirs || cur.loadingDrives) return;
+
+    const remaining = cur.targets.filter(
+      (t) => !t.is_restricted && !(t.path in cur.itemsByPath),
+    );
+    if (remaining.length === 0) {
+      set((s) => ({
+        diskOverview: {
+          ...s.diskOverview,
+          paused: false,
+          scanningDirs: false,
+          pendingPaths: [],
+        },
+      }));
+      return;
+    }
+
+    const loadId = cur.loadId + 1;
+    set((s) => ({
+      diskOverview: {
+        ...s.diskOverview,
+        paused: false,
+        scanningDirs: true,
+        pendingPaths: remaining.map((t) => t.path),
+        loadId,
+      },
+    }));
+
+    await runOverviewScanQueue(get, set, remaining, loadId);
+  },
 
   openNewGitTab: (initialPath) => {
     const id = `git-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
