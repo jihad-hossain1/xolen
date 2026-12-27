@@ -138,6 +138,92 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].entry.name, "notes.md");
         assert!(hits[0].matched_line.as_deref().unwrap().contains("XOLEN"));
+        assert_eq!(hits[0].matched_line_number, Some(1));
+    }
+
+    #[tokio::test]
+    async fn search_advanced_filters_duplicates_empty_and_streaming() {
+        use crate::tools::search::{search_files_streaming, EntryTypeFilter, SearchMode};
+        use std::sync::{Arc, Mutex};
+
+        let dir_a = TempDir::new().unwrap();
+        let dir_b = TempDir::new().unwrap();
+
+        fs::write(dir_a.path().join("alpha.rs"), "line1\nfn main_token_42() {}\n").unwrap();
+        fs::write(dir_a.path().join("empty.txt"), "").unwrap();
+        fs::write(dir_a.path().join("dup1.bin"), b"EXACT-DUP-DATA").unwrap();
+        fs::write(dir_a.path().join("same_size_diff.bin"), b"OTHER-DUP-DATA").unwrap();
+
+        let nm = dir_a.path().join("node_modules");
+        fs::create_dir_all(&nm).unwrap();
+        fs::write(nm.join("ignored.rs"), "fn main_token_42() {}").unwrap();
+
+        let nested = dir_a.path().join("a").join("b");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("deep.rs"), "fn main_token_42() { /* deep */ }").unwrap();
+
+        fs::write(dir_b.path().join("dup2.bin"), b"EXACT-DUP-DATA").unwrap();
+
+        // 1. Exclude + max_depth + extension + content regex + line number
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let ev_clone = events.clone();
+        let hits = search_files_streaming(
+            "s-1".to_string(),
+            SearchQuery {
+                root_path: dir_a.path().to_string_lossy().to_string(),
+                content_query: Some(r"main_token_\d+".to_string()),
+                content_regex: true,
+                entry_type: EntryTypeFilter::Files,
+                extensions: vec!["rs".to_string()],
+                exclude_patterns: vec!["node_modules".to_string()],
+                max_depth: Some(1),
+                ..Default::default()
+            },
+            CancellationToken::new(),
+            Some(Arc::new(move |evt| ev_clone.lock().unwrap().push(evt))),
+        )
+        .await
+        .unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].entry.name, "alpha.rs");
+        assert_eq!(hits[0].matched_line_number, Some(2));
+        assert!(events.lock().unwrap().iter().any(|e| e.done));
+
+        // 2. Empty files mode
+        let empties = search_files(
+            SearchQuery {
+                root_path: dir_a.path().to_string_lossy().to_string(),
+                mode: SearchMode::Empty,
+                ..Default::default()
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(empties.len(), 1);
+        assert_eq!(empties[0].entry.name, "empty.txt");
+
+        // 3. Multi-root two-stage Duplicate Finder ignores same-size different-content file
+        let dups = search_files(
+            SearchQuery {
+                root_path: dir_a.path().to_string_lossy().to_string(),
+                root_paths: vec![
+                    dir_a.path().to_string_lossy().to_string(),
+                    dir_b.path().to_string_lossy().to_string(),
+                ],
+                mode: SearchMode::Duplicates,
+                ..Default::default()
+            },
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(dups.len(), 2);
+        let names: Vec<&str> = dups.iter().map(|h| h.entry.name.as_str()).collect();
+        assert!(names.contains(&"dup1.bin"));
+        assert!(names.contains(&"dup2.bin"));
+        assert!(!names.contains(&"same_size_diff.bin"));
+        assert_eq!(dups[0].duplicate_group, dups[1].duplicate_group);
     }
 
     #[tokio::test]

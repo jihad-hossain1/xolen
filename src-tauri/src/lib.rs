@@ -61,7 +61,9 @@ use xolen_core::services::vault::{VaultEntry, VaultInitResult, VaultService, Vau
 use xolen_core::tools::batch_rename::{
     apply_batch_rename, preview_batch_rename, BatchRenamePreviewItem, BatchRenameRule,
 };
-use xolen_core::tools::search::{search_files, SearchHit, SearchQuery};
+use xolen_core::tools::search::{
+    search_files_streaming, SearchHit, SearchProgressEvent, SearchQuery,
+};
 use xolen_core::vfs::archive::{
     change_archive_password, create_archive, delete_from_zip, detect_archive_tools,
     extract_archive_with_password, ArchiveCreateOptions, ArchiveToolStatus,
@@ -86,6 +88,7 @@ pub struct AppState {
     pub lan_server: Arc<LanServerManager>,
     pub root: Arc<RootSession>,
     pub pty: Arc<PtyManager>,
+    pub searches: Arc<std::sync::Mutex<std::collections::HashMap<String, CancellationToken>>>,
 }
 
 #[tauri::command]
@@ -352,8 +355,38 @@ async fn tool_batch_rename_apply(
 }
 
 #[tauri::command]
-async fn tool_search(query: SearchQuery) -> XolenResult<Vec<SearchHit>> {
-    search_files(query, CancellationToken::new()).await
+async fn tool_search(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    query: SearchQuery,
+    search_id: Option<String>,
+) -> XolenResult<Vec<SearchHit>> {
+    let sid = search_id.unwrap_or_else(|| {
+        static NEXT_SEARCH_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        format!(
+            "srch-{}",
+            NEXT_SEARCH_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        )
+    });
+    let token = CancellationToken::new();
+    {
+        let mut map = state.searches.lock().unwrap();
+        map.insert(sid.clone(), token.clone());
+    }
+    let app_handle = app.clone();
+    let on_progress = Arc::new(move |evt: SearchProgressEvent| {
+        let _ = app_handle.emit("search:progress", evt);
+    });
+    let result = search_files_streaming(sid.clone(), query, token, Some(on_progress)).await;
+    state.searches.lock().unwrap().remove(&sid);
+    result
+}
+
+#[tauri::command]
+fn tool_search_cancel(state: State<'_, AppState>, search_id: String) {
+    if let Some(token) = state.searches.lock().unwrap().remove(&search_id) {
+        token.cancel();
+    }
 }
 
 #[tauri::command]
@@ -1197,6 +1230,7 @@ pub fn run() {
                 lan_server: Arc::new(LanServerManager::new()),
                 root: Arc::new(RootSession::new()),
                 pty: Arc::new(PtyManager::new()),
+                searches: Arc::new(std::sync::Mutex::new(std::collections::HashMap::new())),
             });
             Ok(())
         })
@@ -1231,6 +1265,7 @@ pub fn run() {
             tool_batch_rename_preview,
             tool_batch_rename_apply,
             tool_search,
+            tool_search_cancel,
             config_load,
             config_save,
             archive_tool_status,

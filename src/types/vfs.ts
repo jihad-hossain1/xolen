@@ -112,14 +112,26 @@ export interface BatchRenamePreviewItem {
   unchanged: boolean;
 }
 
+export type SearchMode = "files" | "duplicates" | "empty";
+export type EntryTypeFilter = "all" | "files" | "folders" | "archives" | "symlinks";
+
 export interface SearchQuery {
   root_path: string;
+  root_paths?: string[];
+  mode?: SearchMode;
   name_pattern: string;
   use_regex: boolean;
   case_sensitive: boolean;
   content_query: string | null;
+  content_regex?: boolean;
+  entry_type?: EntryTypeFilter;
+  extensions?: string[];
+  exclude_patterns?: string[];
+  max_depth?: number | null;
   min_size: number | null;
   max_size: number | null;
+  min_modified_ms?: number | null;
+  max_modified_ms?: number | null;
   include_hidden: boolean;
   search_in_archives?: boolean;
   max_results: number | null;
@@ -128,6 +140,47 @@ export interface SearchQuery {
 export interface SearchHit {
   entry: VfsEntry;
   matched_line: string | null;
+  matched_line_number?: number | null;
+  duplicate_group?: string | null;
+}
+
+export interface SearchProgressEvent {
+  search_id: string;
+  hits: SearchHit[];
+  scanned: number;
+  matched: number;
+  done: boolean;
+  cancelled: boolean;
+  elapsed_ms: number;
+  truncated: boolean;
+}
+
+export interface SearchHistoryEntry {
+  id: string;
+  label: string;
+  name_pattern: string;
+  content_query?: string;
+  use_regex?: boolean;
+  content_regex?: boolean;
+  case_sensitive?: boolean;
+  mode?: SearchMode | string;
+  extensions?: string[];
+  exclude_patterns?: string[];
+  last_used_secs: number;
+}
+
+export interface SearchFilterPreset {
+  id: string;
+  name: string;
+  mode?: SearchMode | string;
+  entry_type?: EntryTypeFilter | string;
+  extensions?: string[];
+  exclude_patterns?: string[];
+  min_size?: number | null;
+  max_size?: number | null;
+  max_depth?: number | null;
+  include_hidden?: boolean;
+  search_in_archives?: boolean;
 }
 
 export interface FavoriteItem {
@@ -227,6 +280,8 @@ export interface AppConfig {
   lan_bind_ip_history?: LanIpHistoryEntry[];
   lan_allowed_ip_history?: LanIpHistoryEntry[];
   lan_server_profiles?: LanServerProfile[];
+  search_history?: SearchHistoryEntry[];
+  search_presets?: SearchFilterPreset[];
 }
 
 export interface LanServerProfile {

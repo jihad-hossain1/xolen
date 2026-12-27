@@ -295,6 +295,9 @@ interface XolenStore {
       Pick<AppConfig, "lan_bind_ip_history" | "lan_allowed_ip_history" | "lan_server_profiles">
     >,
   ) => Promise<void>;
+  updateSearchConfig: (
+    patch: Partial<Pick<AppConfig, "search_history" | "search_presets">>,
+  ) => Promise<void>;
 
   toggleShowHidden: () => Promise<void>;
   toggleRootMode: () => Promise<void>;
@@ -1547,6 +1550,12 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   },
 
   updateLanConfig: async (patch) => {
+    const nextCfg = { ...get().config, ...patch };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  updateSearchConfig: async (patch) => {
     const nextCfg = { ...get().config, ...patch };
     set({ config: nextCfg });
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);

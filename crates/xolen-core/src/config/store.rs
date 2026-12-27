@@ -87,6 +87,53 @@ pub struct LanServerProfile {
     pub mdns_override: Option<bool>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SearchHistoryEntry {
+    pub id: String,
+    pub label: String,
+    pub name_pattern: String,
+    #[serde(default)]
+    pub content_query: String,
+    #[serde(default)]
+    pub use_regex: bool,
+    #[serde(default)]
+    pub content_regex: bool,
+    #[serde(default)]
+    pub case_sensitive: bool,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub exclude_patterns: Vec<String>,
+    #[serde(default)]
+    pub last_used_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SearchFilterPreset {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub entry_type: String,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub exclude_patterns: Vec<String>,
+    #[serde(default)]
+    pub min_size: Option<u64>,
+    #[serde(default)]
+    pub max_size: Option<u64>,
+    #[serde(default)]
+    pub max_depth: Option<usize>,
+    #[serde(default)]
+    pub include_hidden: bool,
+    #[serde(default)]
+    pub search_in_archives: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub favorites: Vec<FavoriteItem>,
@@ -135,6 +182,10 @@ pub struct AppConfig {
     pub lan_allowed_ip_history: Vec<LanIpHistoryEntry>,
     #[serde(default)]
     pub lan_server_profiles: Vec<LanServerProfile>,
+    #[serde(default)]
+    pub search_history: Vec<SearchHistoryEntry>,
+    #[serde(default)]
+    pub search_presets: Vec<SearchFilterPreset>,
 }
 
 impl Default for AppConfig {
@@ -206,6 +257,8 @@ impl Default for AppConfig {
             lan_bind_ip_history: Vec::new(),
             lan_allowed_ip_history: Vec::new(),
             lan_server_profiles: Vec::new(),
+            search_history: Vec::new(),
+            search_presets: Vec::new(),
         }
     }
 }

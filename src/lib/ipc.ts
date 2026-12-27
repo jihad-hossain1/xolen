@@ -34,6 +34,7 @@ import type {
   PlatformCapabilities,
   PortCheckResult,
   SearchHit,
+  SearchProgressEvent,
   SearchQuery,
   SftpListResult,
   SftpTransferProgress,
@@ -138,7 +139,14 @@ export const ipc = {
   batchRenameApply: (paths: string[], rule: BatchRenameRule) =>
     invoke<number>("tool_batch_rename_apply", { paths, rule }),
 
-  search: (query: SearchQuery) => invoke<SearchHit[]>("tool_search", { query }),
+  search: (query: SearchQuery, searchId?: string) =>
+    invoke<SearchHit[]>("tool_search", { query, searchId: searchId ?? null }),
+
+  searchCancel: (searchId: string) =>
+    invoke<void>("tool_search_cancel", { searchId }),
+
+  onSearchProgress: (cb: (event: SearchProgressEvent) => void): Promise<UnlistenFn> =>
+    listen<SearchProgressEvent>("search:progress", (e) => cb(e.payload)),
 
   loadConfig: () => invoke<AppConfig>("config_load"),
 
