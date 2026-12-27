@@ -3,7 +3,9 @@ import {
   computeCursorPopoverPosition,
   getTerminalSuggestions,
   isPathLikeInput,
+  loadSuggestionsEnabled,
   recordCommandUsage,
+  saveSuggestionsEnabled,
   shouldTabAcceptSuggestion,
   updateInputBuffer,
 } from "../terminalSuggestions";
@@ -105,5 +107,27 @@ describe("terminalSuggestions", () => {
       140,
     );
     expect(rightEdge.left).toBe(172); // 360 - 180 - 8
+  });
+
+  it("persists suggestion bar enabled/disabled state across reloads", () => {
+    const store = new Map<string, string>();
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    (globalThis as { window?: unknown }).window = {
+      localStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+      },
+    };
+    try {
+      expect(loadSuggestionsEnabled()).toBe(true);
+      saveSuggestionsEnabled(false);
+      expect(loadSuggestionsEnabled()).toBe(false);
+      saveSuggestionsEnabled(true);
+      expect(loadSuggestionsEnabled()).toBe(true);
+    } finally {
+      (globalThis as { window?: unknown }).window = prevWindow;
+    }
   });
 });

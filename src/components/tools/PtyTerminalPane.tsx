@@ -93,6 +93,8 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     fitRef.current = fit;
     onRegisterFocus?.(() => term.focus());
 
+    let cursorRafId: { current: number | null } = { current: null };
+
     const emitCursor = () => {
       const cb = onCursorChangeRef.current;
       if (!cb || disposed) return;
@@ -113,20 +115,37 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
       });
     };
 
-    const cursorDisp = term.onCursorMove(() => emitCursor());
+    const scheduleCursorEmit = () => {
+      if (!onCursorChangeRef.current || disposed || cursorRafId.current !== null) return;
+      cursorRafId.current = window.requestAnimationFrame(() => {
+        cursorRafId.current = null;
+        emitCursor();
+      });
+    };
+
+    const cursorDisp = term.onCursorMove(() => scheduleCursorEmit());
 
     let unlistenOut: (() => void) | null = null;
     let unlistenExit: (() => void) | null = null;
     let disposed = false;
 
     const setup = async () => {
-      unlistenOut = await ipc.onPtyOutput((payload) => {
+      const offOut = await ipc.onPtyOutput((payload) => {
         if (!disposed && payload.session_id === sessionId) {
-          term.write(payload.data, () => emitCursor());
+          if (onCursorChangeRef.current) {
+            term.write(payload.data, scheduleCursorEmit);
+          } else {
+            term.write(payload.data);
+          }
         }
       });
+      if (disposed) {
+        offOut();
+        return;
+      }
+      unlistenOut = offOut;
 
-      unlistenExit = await ipc.onPtyExit((payload) => {
+      const offExit = await ipc.onPtyExit((payload) => {
         if (!disposed && payload.session_id === sessionId) {
           term.writeln(
             `\r\n\x1b[90m[Process exited with code ${payload.exit_code}]\x1b[0m`,
@@ -134,6 +153,11 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
           onExit?.(payload.exit_code);
         }
       });
+      if (disposed) {
+        offExit();
+        return;
+      }
+      unlistenExit = offExit;
 
       if (disposed || startedRef.current) return;
       startedRef.current = true;
@@ -192,6 +216,10 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
 
     return () => {
       disposed = true;
+      if (cursorRafId.current !== null) {
+        window.cancelAnimationFrame(cursorRafId.current);
+        cursorRafId.current = null;
+      }
       ro.disconnect();
       cursorDisp.dispose();
       dataDisp.dispose();

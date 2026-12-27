@@ -56,8 +56,10 @@ import {
   computeCursorPopoverPosition,
   getTerminalSuggestions,
   loadCommandUsage,
+  loadSuggestionsEnabled,
   recordCommandUsage,
   saveCommandUsage,
+  saveSuggestionsEnabled,
   shouldTabAcceptSuggestion,
   updateInputBuffer,
   type CommandUsageMap,
@@ -229,7 +231,9 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   const [popoverDismissedBufMap, setPopoverDismissedBufMap] = useState<
     Record<string, string>
   >({});
-  const [showSuggestions, setShowSuggestions] = useState(true);
+  const [showSuggestions, setShowSuggestions] = useState<boolean>(() =>
+    loadSuggestionsEnabled(),
+  );
   const [showCloudSyncModal, setShowCloudSyncModal] = useState(false);
   const cloudSync = useSshCloudSync();
 
@@ -1692,7 +1696,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                             e.stopPropagation();
                             closeSplitPane(session.id, pane.id);
                           }}
-                          className="absolute right-1.5 top-1.5 z-10 rounded bg-zinc-900/80 p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
+                          className="absolute right-6 top-1.5 z-20 rounded bg-zinc-900/85 p-1 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
                           title="Close split pane"
                         >
                           <X className="h-3 w-3" />
@@ -1873,7 +1877,13 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                   <div className="flex shrink-0 items-center gap-1.5 border-t border-zinc-800 bg-zinc-900/95 px-2 py-1 text-[11px]">
                     <button
                       type="button"
-                      onClick={() => setShowSuggestions((v) => !v)}
+                      onClick={() =>
+                        setShowSuggestions((v) => {
+                          const next = !v;
+                          saveSuggestionsEnabled(next);
+                          return next;
+                        })
+                      }
                       className={`flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium transition ${
                         showSuggestions
                           ? "border-amber-500/50 bg-amber-500/15 text-amber-300"

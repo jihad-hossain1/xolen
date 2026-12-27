@@ -79,7 +79,26 @@ export const BUILTIN_SSH_COMMANDS: string[] = [
 
 const USAGE_STORAGE_KEY = "xolen.ssh.commandUsage.v1";
 const LEGACY_USAGE_STORAGE_KEY = "xplorar.ssh.commandUsage.v1";
+const SUGGESTIONS_ENABLED_KEY = "xolen.ssh.suggestionsEnabled.v1";
 const MAX_TRACKED_COMMANDS = 150;
+
+export function loadSuggestionsEnabled(): boolean {
+  try {
+    const raw = window.localStorage.getItem(SUGGESTIONS_ENABLED_KEY);
+    if (raw === null) return true;
+    return raw !== "false" && raw !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function saveSuggestionsEnabled(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(SUGGESTIONS_ENABLED_KEY, enabled ? "true" : "false");
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function loadCommandUsage(): CommandUsageMap {
   try {

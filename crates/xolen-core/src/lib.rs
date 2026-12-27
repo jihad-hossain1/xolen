@@ -1144,6 +1144,51 @@ mod tests {
         mgr.stop("default");
     }
 
+    #[test]
+    fn pty_truncate_tail_utf8_handles_multibyte_boundaries() {
+        use crate::services::pty_manager::truncate_tail_utf8;
+
+        let mut buf = "✓ → ─ 🚀 ".repeat(100);
+        assert!(buf.len() > 512);
+        truncate_tail_utf8(&mut buf, 512);
+        assert!(buf.len() <= 512);
+        assert!(std::str::from_utf8(buf.as_bytes()).is_ok());
+
+        // Shorter buffer is left untouched
+        let mut short = "hello ✓".to_string();
+        truncate_tail_utf8(&mut short, 512);
+        assert_eq!(short, "hello ✓");
+    }
+
+    #[test]
+    fn pty_decode_utf8_stream_chunk_reassembles_split_glyphs() {
+        use crate::services::pty_manager::decode_utf8_stream_chunk;
+
+        let source = "build ✓ done 🚀 ok";
+        let bytes = source.as_bytes();
+        let mut carry = Vec::new();
+        let mut out = String::new();
+        // Feed 1 byte at a time so every multi-byte char is split across reads
+        for b in bytes {
+            out.push_str(&decode_utf8_stream_chunk(&mut carry, &[*b]));
+        }
+        assert!(carry.is_empty());
+        assert_eq!(out, source);
+    }
+
+    #[test]
+    fn pty_password_prompt_matcher_rejects_log_false_positives() {
+        use crate::services::pty_manager::looks_like_ssh_password_prompt;
+
+        assert!(looks_like_ssh_password_prompt("user@192.168.1.5's password: "));
+        assert!(looks_like_ssh_password_prompt("Password:"));
+        assert!(looks_like_ssh_password_prompt("Enter password for user@host:"));
+        assert!(looks_like_ssh_password_prompt("password for root@server:"));
+        assert!(!looks_like_ssh_password_prompt("error: invalid password: too short"));
+        assert!(!looks_like_ssh_password_prompt("{\"reset_password\": \"hint\"}"));
+        assert!(!looks_like_ssh_password_prompt("compiling password_helper.rs\nDone!"));
+    }
+
     #[tokio::test]
     async fn lan_web_server_runs_multiple_concurrent_instances() {
         use crate::services::lan_server::{mdns_host_slug, LanServerStartOptions};
