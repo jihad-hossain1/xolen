@@ -3,6 +3,13 @@ import { ipc, isTauriRuntime } from "../lib/ipc";
 import { formatBytes, joinPath, parentPath, pathBaseName } from "../lib/format";
 import { isInstallerFile } from "../lib/installers";
 import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/themes";
+import {
+  DEFAULT_UI_ZOOM,
+  applyWebviewZoom,
+  clampUiZoom,
+  isDesktopZoomSupported,
+  stepUiZoom as computeNextUiZoom,
+} from "../lib/uiZoom";
 import { computeRangeSelection } from "../lib/selectionNav";
 import {
   closeToolPageState,
@@ -154,6 +161,7 @@ interface XolenStore {
   jobs: Record<string, JobProgress>;
   clipboard: { mode: "copy" | "cut"; paths: string[] } | null;
   toasts: ToastMessage[];
+  uiZoomHudSeq: number;
   diskMapTabs: DiskMapTabState[];
   activeDiskMapId: string | null;
   diskOverview: DiskOverviewState;
@@ -288,6 +296,9 @@ interface XolenStore {
   toggleDualPane: () => Promise<void>;
   setDualPane: (enabled: boolean) => Promise<void>;
   setTheme: (theme: ThemeId) => Promise<void>;
+  setUiZoom: (percent: number) => void;
+  stepUiZoom: (direction: 1 | -1) => void;
+  resetUiZoom: () => void;
   setIconStyle: (iconStyle: IconStyleId) => Promise<void>;
   updateTerminalConfig: (patch: {
     terminal_mode?: TerminalLaunchMode;
@@ -399,7 +410,22 @@ const DEFAULT_CONFIG: AppConfig = {
   show_checkboxes: true,
   show_extensions: true,
   checkbox_mode: "on_select",
+  ui_zoom: DEFAULT_UI_ZOOM,
 };
+
+let uiZoomSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleSaveUiZoom(getCfg: () => AppConfig, percent: number): void {
+  if (!isTauriRuntime()) return;
+  if (uiZoomSaveTimer !== null) {
+    clearTimeout(uiZoomSaveTimer);
+  }
+  uiZoomSaveTimer = setTimeout(() => {
+    uiZoomSaveTimer = null;
+    const latest = { ...getCfg(), ui_zoom: percent };
+    void ipc.saveConfig(latest).catch(() => {});
+  }, 250);
+}
 
 function makeEmptyPane(rootPath: string): PaneState {
   return {
@@ -514,6 +540,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   jobs: {},
   clipboard: null,
   toasts: [],
+  uiZoomHudSeq: 0,
   openToolPages: [],
   activeWorkspacePage: "files",
   lanDefaultRoot: "",
@@ -568,6 +595,10 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
 
       const normalizedTheme = normalizeThemeId(cfg.theme);
       applyThemeToDocument(normalizedTheme);
+      const normalizedZoom = clampUiZoom(cfg.ui_zoom);
+      if (isDesktopZoomSupported(platform.platform)) {
+        void applyWebviewZoom(normalizedZoom, platform.platform);
+      }
       const isNarrowMobile =
         platform.platform === "android" ||
         platform.platform === "ios" ||
@@ -581,6 +612,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
         config: {
           ...cfg,
           theme: normalizedTheme,
+          ui_zoom: normalizedZoom,
           dual_pane: isNarrowMobile ? false : (cfg.dual_pane ?? true),
           root_mode: false,
         },
@@ -1691,6 +1723,27 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   toggleDualPane: async () => {
     const current = get().config.dual_pane ?? true;
     await get().setDualPane(!current);
+  },
+
+  setUiZoom: (percent) => {
+    const platformName = get().platform.platform;
+    if (!isDesktopZoomSupported(platformName)) return;
+    const next = clampUiZoom(percent);
+    set((s) => ({
+      config: { ...s.config, ui_zoom: next },
+      uiZoomHudSeq: s.uiZoomHudSeq + 1,
+    }));
+    void applyWebviewZoom(next, platformName);
+    scheduleSaveUiZoom(() => get().config, next);
+  },
+
+  stepUiZoom: (direction) => {
+    const current = clampUiZoom(get().config.ui_zoom);
+    get().setUiZoom(computeNextUiZoom(current, direction));
+  },
+
+  resetUiZoom: () => {
+    get().setUiZoom(DEFAULT_UI_ZOOM);
   },
 
   setSort: async (field, order) => {

@@ -28,6 +28,14 @@ import { SshTerminalView } from "./components/tools/SshTerminalView";
 import { SshQuickLaunchDialog } from "./components/dialogs/SshQuickLaunchDialog";
 import { WebServerPanel } from "./components/tools/WebServerPanel";
 import { applyThemeToDocument, normalizeThemeId, subscribeSystemTheme } from "./lib/themes";
+import {
+  classifyZoomKeyEvent,
+  clampUiZoom,
+  createWheelStepAccumulator,
+  formatUiZoom,
+  isDesktopZoomSupported,
+  isInsideLocalZoomScope,
+} from "./lib/uiZoom";
 import { parentPath } from "./lib/format";
 import { useXolenStore } from "./store/useXolenStore";
 import type { VfsEntry } from "./types/vfs";
@@ -43,6 +51,10 @@ export const App: React.FC = () => {
   const init = useXolenStore((s) => s.init);
   const platformName = useXolenStore((s) => s.platform.platform);
   const currentTheme = useXolenStore((s) => normalizeThemeId(s.config.theme));
+  const uiZoom = useXolenStore((s) => clampUiZoom(s.config.ui_zoom));
+  const uiZoomHudSeq = useXolenStore((s) => s.uiZoomHudSeq);
+  const stepUiZoom = useXolenStore((s) => s.stepUiZoom);
+  const resetUiZoom = useXolenStore((s) => s.resetUiZoom);
   const dualPane = useXolenStore((s) => s.config.dual_pane ?? true);
   const activePane = useXolenStore((s) => s.activePane);
   const panes = useXolenStore((s) => s.panes);
@@ -90,6 +102,7 @@ export const App: React.FC = () => {
   const [showFeedback, setShowFeedback] = useState(false);
   const [batchRenamePaths, setBatchRenamePaths] = useState<string[] | null>(null);
   const [propertiesEntry, setPropertiesEntry] = useState<VfsEntry | null>(null);
+  const [showZoomHud, setShowZoomHud] = useState(false);
 
   useEffect(() => {
     void init();
@@ -130,6 +143,31 @@ export const App: React.FC = () => {
     });
   }, [currentTheme]);
 
+  useEffect(() => {
+    if (uiZoomHudSeq === 0) return;
+    setShowZoomHud(true);
+    const timer = window.setTimeout(() => {
+      setShowZoomHud(false);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [uiZoomHudSeq]);
+
+  useEffect(() => {
+    if (!isDesktopZoomSupported(platformName)) return;
+    const consumeWheel = createWheelStepAccumulator();
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.defaultPrevented || isInsideLocalZoomScope(e.target)) return;
+      e.preventDefault();
+      const dir = consumeWheel(e);
+      if (dir !== 0) {
+        stepUiZoom(dir);
+      }
+    };
+    window.addEventListener("wheel", onWheel, { passive: false });
+    return () => window.removeEventListener("wheel", onWheel);
+  }, [platformName, stepUiZoom]);
+
   const openRenameForActive = () => {
     const pane = panes[activePane];
     const target = pane.focusedPath ?? pane.selectedPaths[0];
@@ -158,6 +196,17 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.defaultPrevented && isDesktopZoomSupported(platformName)) {
+        const zoomAction = classifyZoomKeyEvent(e);
+        if (zoomAction) {
+          e.preventDefault();
+          if (zoomAction === "in") stepUiZoom(1);
+          else if (zoomAction === "out") stepUiZoom(-1);
+          else resetUiZoom();
+          return;
+        }
+      }
+
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
 
@@ -659,6 +708,18 @@ export const App: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Temporary Interface Zoom HUD Pill */}
+      {showZoomHud && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-9 left-1/2 z-[80] -translate-x-1/2 rounded-full border border-zinc-700 bg-zinc-900/95 px-3.5 py-1.5 font-mono text-xs font-semibold text-zinc-100 shadow-2xl"
+        >
+          <span className="mr-1.5 text-zinc-400">Zoom</span>
+          <span className="text-amber-400">{formatUiZoom(uiZoom)}</span>
         </div>
       )}
 

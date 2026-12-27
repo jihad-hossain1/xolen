@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, RotateCw, ZoomIn, ZoomOut, Maximize2 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
+import { classifyZoomKeyEvent } from "../../lib/uiZoom";
 import type { VfsEntry } from "../../types/vfs";
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "ico"]);
@@ -20,6 +21,7 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
   const [rotation, setRotation] = useState(0);
   const [srcUrl, setSrcUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
 
   const images = useMemo(() => {
     const list = siblings.filter((s) => IMAGE_EXTS.has((s.extension ?? "").toLowerCase()));
@@ -56,15 +58,37 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const zoomAction = classifyZoomKeyEvent(e);
+      if (zoomAction) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (zoomAction === "in") setZoom((z) => Math.min(8, z * 1.25));
+        else if (zoomAction === "out") setZoom((z) => Math.max(0.1, z / 1.25));
+        else setZoom(1);
+        return;
+      }
+
       if (e.key === "ArrowLeft") goDelta(-1);
       else if (e.key === "ArrowRight") goDelta(1);
       else if (e.key === "+" || e.key === "=") setZoom((z) => Math.min(8, z * 1.25));
       else if (e.key === "-") setZoom((z) => Math.max(0.1, z / 1.25));
       else if (e.key.toLowerCase() === "r") setRotation((r) => (r + 90) % 360);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setZoom((z) => (e.deltaY < 0 ? Math.min(8, z * 1.12) : Math.max(0.1, z / 1.12)));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
 
   return (
     <div className="flex h-full flex-col">
@@ -134,10 +158,8 @@ export const ImageViewer: React.FC<ImageViewerProps> = ({
       </div>
 
       <div
-        onWheel={(e) => {
-          e.preventDefault();
-          setZoom((z) => (e.deltaY < 0 ? Math.min(8, z * 1.12) : Math.max(0.1, z / 1.12)));
-        }}
+        ref={viewportRef}
+        data-zoom-scope="local"
         className="relative flex flex-1 items-center justify-center overflow-auto bg-zinc-950 p-4"
       >
         {error ? (

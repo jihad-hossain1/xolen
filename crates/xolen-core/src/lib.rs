@@ -583,6 +583,7 @@ mod tests {
         assert_eq!(cfg.icon_style, "outline");
         assert_eq!(cfg.terminal_mode, "system");
         assert_eq!(cfg.custom_terminal_command, "");
+        assert_eq!(cfg.ui_zoom, 100);
     }
 
     #[test]

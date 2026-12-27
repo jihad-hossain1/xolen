@@ -223,6 +223,7 @@ export interface AppConfig {
   archive_compression_level?: ArchiveCompressionLevel;
   archive_default_encryption?: ArchiveEncryptionMode;
   archive_extract_subfolder?: boolean;
+  ui_zoom?: number;
 }
 
 export type PaneId = "left" | "right";

@@ -1,10 +1,11 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { ipc } from "../../lib/ipc";
 import { getTerminalTheme } from "../../lib/terminalThemes";
-import { applyStickyModifiers } from "../../lib/androidTerminalKeys";
+import { applyStickyModifiers, clampTerminalFontSize } from "../../lib/androidTerminalKeys";
+import { classifyZoomKeyEvent, createWheelStepAccumulator } from "../../lib/uiZoom";
 import type { TerminalCursorMetrics } from "../../lib/terminalSuggestions";
 import type { SshHostExecOptions } from "../../types/vfs";
 
@@ -61,7 +62,12 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
   const onCursorChangeRef = useRef(onCursorPositionChange);
   onCursorChangeRef.current = onCursorPositionChange;
+  const [localFontSize, setLocalFontSize] = useState(fontSize);
   const themeDef = getTerminalTheme(themeId);
+
+  useEffect(() => {
+    setLocalFontSize(fontSize);
+  }, [fontSize]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -356,7 +362,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
   useEffect(() => {
     const term = termRef.current;
     if (!term) return;
-    term.options.fontSize = fontSize;
+    term.options.fontSize = localFontSize;
     term.options.fontFamily = fontFamily;
     try {
       fitRef.current?.fit();
@@ -364,7 +370,44 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
     } catch {
       // Ignore transient resize errors
     }
-  }, [fontSize, fontFamily, sessionId]);
+  }, [localFontSize, fontFamily, sessionId]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const onKey = (e: KeyboardEvent) => {
+      if (!isVisible) return;
+      const active = document.activeElement;
+      const targetNode = e.target as Node | null;
+      if (!el.contains(active) && !(targetNode && el.contains(targetNode))) return;
+      const zoomAction = classifyZoomKeyEvent(e);
+      if (!zoomAction) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (zoomAction === "in") setLocalFontSize((s) => clampTerminalFontSize(s + 1));
+      else if (zoomAction === "out") setLocalFontSize((s) => clampTerminalFontSize(s - 1));
+      else setLocalFontSize(fontSize);
+    };
+
+    const consumeWheel = createWheelStepAccumulator();
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dir = consumeWheel(e);
+      if (dir !== 0) {
+        setLocalFontSize((s) => clampTerminalFontSize(s + dir));
+      }
+    };
+
+    window.addEventListener("keydown", onKey, true);
+    el.addEventListener("wheel", onWheel, { passive: false, capture: true });
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      el.removeEventListener("wheel", onWheel, { capture: true });
+    };
+  }, [isVisible, fontSize]);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -417,6 +460,7 @@ export const PtyTerminalPane: React.FC<PtyTerminalPaneProps> = ({
 
   return (
     <div
+      data-zoom-scope="local"
       style={{ backgroundColor: themeDef.theme.background }}
       className="h-full w-full overflow-hidden p-1.5"
     >

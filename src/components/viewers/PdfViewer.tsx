@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
 import * as pdfjsLib from "pdfjs-dist";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { ipc } from "../../lib/ipc";
+import { classifyZoomKeyEvent, createWheelStepAccumulator } from "../../lib/uiZoom";
 import type { VfsEntry } from "../../types/vfs";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
@@ -13,6 +14,7 @@ interface PdfViewerProps {
 
 export const PdfViewer: React.FC<PdfViewerProps> = ({ entry }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewportRef = useRef<HTMLDivElement>(null);
   const [pdfDoc, setPdfDoc] = useState<pdfjsLib.PDFDocumentProxy | null>(null);
   const [pageNum, setPageNum] = useState(1);
   const [numPages, setNumPages] = useState(0);
@@ -68,6 +70,37 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ entry }) => {
     };
   }, [pdfDoc, pageNum, scale]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const zoomAction = classifyZoomKeyEvent(e);
+      if (!zoomAction) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (zoomAction === "in") setScale((s) => Math.min(3.5, Math.round((s + 0.25) * 100) / 100));
+      else if (zoomAction === "out") setScale((s) => Math.max(0.5, Math.round((s - 0.25) * 100) / 100));
+      else setScale(1);
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const consumeWheel = createWheelStepAccumulator();
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const dir = consumeWheel(e);
+      if (dir !== 0) {
+        setScale((s) => Math.max(0.5, Math.min(3.5, Math.round((s + dir * 0.25) * 100) / 100)));
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/70 px-3 py-1.5 text-xs">
@@ -114,7 +147,11 @@ export const PdfViewer: React.FC<PdfViewerProps> = ({ entry }) => {
         </div>
       </div>
 
-      <div className="flex flex-1 items-start justify-center overflow-auto bg-zinc-950 p-4">
+      <div
+        ref={viewportRef}
+        data-zoom-scope="local"
+        className="flex flex-1 items-start justify-center overflow-auto bg-zinc-950 p-4"
+      >
         {error ? (
           <div className="text-xs text-rose-400">{error}</div>
         ) : !pdfDoc ? (

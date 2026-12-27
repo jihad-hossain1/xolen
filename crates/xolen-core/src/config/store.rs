@@ -52,6 +52,10 @@ fn default_archive_encryption() -> String {
     "none".to_string()
 }
 
+fn default_ui_zoom() -> u16 {
+    100
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub favorites: Vec<FavoriteItem>,
@@ -92,6 +96,8 @@ pub struct AppConfig {
     pub archive_default_encryption: String,
     #[serde(default)]
     pub archive_extract_subfolder: bool,
+    #[serde(default = "default_ui_zoom")]
+    pub ui_zoom: u16,
 }
 
 impl Default for AppConfig {
@@ -159,6 +165,7 @@ impl Default for AppConfig {
             archive_compression_level: default_archive_compression(),
             archive_default_encryption: default_archive_encryption(),
             archive_extract_subfolder: false,
+            ui_zoom: default_ui_zoom(),
         }
     }
 }

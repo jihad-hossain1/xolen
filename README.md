@@ -93,6 +93,7 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 | `Ctrl+F` | Open recursive Search |
 | `Ctrl+H` | Toggle hidden files & folders |
 | `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / Cut / Paste clipboard |
+| `Ctrl++` (`=`) / `Ctrl+-` / `Ctrl+0` · `Ctrl+Scroll` | Interface zoom in/out (`50%–200%`, `10%` steps) & reset (zooms content inside Image Viewer, PDF Viewer & Terminal) |
 | `Ctrl+S` | Save (Text Editor & Markdown Edit/Split) |
 | `Esc` | Close active viewer or context menu |
 
