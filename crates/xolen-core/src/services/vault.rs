@@ -1,5 +1,6 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io::Cursor;
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -22,6 +23,8 @@ pub struct VaultEntry {
     pub original_path: String,
     pub size: u64,
     pub added_at_ms: i64,
+    #[serde(default)]
+    pub is_dir: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -417,6 +420,67 @@ impl VaultService {
         self.read_index_with_key(&key)
     }
 
+    fn pack_dir_to_tar(dir: &Path) -> XolenResult<(Vec<u8>, u64)> {
+        let mut total_size = 0u64;
+        for entry in walkdir::WalkDir::new(dir).follow_links(false).into_iter().flatten() {
+            if entry.file_type().is_file() {
+                total_size = total_size.saturating_add(entry.metadata().map(|m| m.len()).unwrap_or(0));
+            }
+        }
+        let mut builder = tar::Builder::new(Vec::new());
+        builder.follow_symlinks(false);
+        builder
+            .append_dir_all(".", dir)
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to archive directory: {e}")))?;
+        let bytes = builder
+            .into_inner()
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to finalize directory archive: {e}")))?;
+        Ok((bytes, total_size))
+    }
+
+    fn unpack_tar_safely(tar_bytes: &[u8], dest_dir: &Path) -> XolenResult<()> {
+        fs::create_dir_all(dest_dir)?;
+        let mut archive = tar::Archive::new(Cursor::new(tar_bytes));
+        for entry_res in archive
+            .entries()
+            .map_err(|e| XolenError::CommandFailed(format!("Failed to read vault archive: {e}")))?
+        {
+            let mut entry = entry_res
+                .map_err(|e| XolenError::CommandFailed(format!("Corrupted vault archive entry: {e}")))?;
+            let rel_path = entry
+                .path()
+                .map_err(|e| XolenError::CommandFailed(format!("Invalid archive path: {e}")))?
+                .into_owned();
+            let mut clean = PathBuf::new();
+            for comp in rel_path.components() {
+                match comp {
+                    Component::Normal(c) => clean.push(c),
+                    Component::CurDir => {}
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                        return Err(XolenError::PermissionDenied(
+                            "Unsafe path inside vault directory archive".to_string(),
+                        ));
+                    }
+                }
+            }
+            if clean.as_os_str().is_empty() {
+                continue;
+            }
+            let out_path = dest_dir.join(clean);
+            if entry.header().entry_type().is_dir() {
+                fs::create_dir_all(&out_path)?;
+            } else if entry.header().entry_type().is_file() {
+                if let Some(parent) = out_path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                entry.unpack(&out_path).map_err(|e| {
+                    XolenError::CommandFailed(format!("Failed to extract vault file: {e}"))
+                })?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn add_files(&self, paths: &[String], delete_originals: bool) -> XolenResult<Vec<VaultEntry>> {
         let key = self.current_key()?;
         fs::create_dir_all(self.blobs_dir())?;
@@ -425,10 +489,19 @@ impl VaultService {
 
         for raw in paths {
             let p = Path::new(raw);
-            if !p.is_file() {
+            let is_dir = p.is_dir();
+            if !is_dir && !p.is_file() {
                 continue;
             }
-            let plain = fs::read(p)?;
+
+            let (plain, display_size) = if is_dir {
+                Self::pack_dir_to_tar(p)?
+            } else {
+                let bytes = fs::read(p)?;
+                let len = bytes.len() as u64;
+                (bytes, len)
+            };
+
             let enc = Self::encrypt_bytes(&key, &plain)?;
             let id = uuid::Uuid::new_v4().to_string();
             fs::write(self.blobs_dir().join(format!("{id}.enc")), enc)?;
@@ -442,13 +515,18 @@ impl VaultService {
                 name: p
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "file".to_string()),
+                    .unwrap_or_else(|| if is_dir { "folder".to_string() } else { "file".to_string() }),
                 original_path: raw.clone(),
-                size: plain.len() as u64,
+                size: display_size,
                 added_at_ms: now_ms,
+                is_dir,
             };
             if delete_originals {
-                let _ = fs::remove_file(p);
+                if is_dir {
+                    let _ = fs::remove_dir_all(p);
+                } else {
+                    let _ = fs::remove_file(p);
+                }
             }
             index.push(entry.clone());
             added.push(entry);
@@ -472,7 +550,11 @@ impl VaultService {
 
         fs::create_dir_all(dest_dir)?;
         let out_path = dest_dir.join(&entry.name);
-        fs::write(&out_path, plain)?;
+        if entry.is_dir {
+            Self::unpack_tar_safely(&plain, &out_path)?;
+        } else {
+            fs::write(&out_path, plain)?;
+        }
         Ok(out_path.to_string_lossy().to_string())
     }
 

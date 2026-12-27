@@ -178,6 +178,7 @@ interface XolenStore {
   openToolPages: ToolPageId[];
   activeWorkspacePage: WorkspacePageId;
   lanDefaultRoot: string;
+  pendingVaultPaths: string[];
   sshWorkspaces: Array<{
     id: string;
     title: string;
@@ -296,8 +297,12 @@ interface XolenStore {
   addFavorite: (label: string, path: string) => Promise<void>;
   removeFavorite: (path: string) => Promise<void>;
   hideFolder: (path: string) => Promise<void>;
+  hidePaths: (pane: PaneId, paths: string[]) => Promise<void>;
   unhidePath: (path: string) => Promise<void>;
+  unhidePaths: (pane: PaneId, paths: string[]) => Promise<void>;
   unhideAllFolders: () => Promise<void>;
+  sendToVault: (pane: PaneId, paths: string[]) => Promise<void>;
+  clearPendingVaultPaths: () => void;
 
   upsertJob: (job: JobProgress) => void;
   cancelJob: (id: string) => Promise<void>;
@@ -503,6 +508,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   openToolPages: [],
   activeWorkspacePage: "files",
   lanDefaultRoot: "",
+  pendingVaultPaths: [],
   diskMapTabs: [],
   activeDiskMapId: null,
   diskOverview: {
@@ -1664,25 +1670,57 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   },
 
   hideFolder: async (path) => {
+    await get().hidePaths(get().activePane, [path]);
+  },
+
+  hidePaths: async (pane, paths) => {
+    const clean = Array.from(new Set(paths.filter(Boolean)));
+    if (clean.length === 0) return;
     const nextCfg = {
       ...get().config,
-      hidden_paths: Array.from(new Set([...get().config.hidden_paths, path])),
+      hidden_paths: Array.from(new Set([...get().config.hidden_paths, ...clean])),
     };
-    set({ config: nextCfg });
+    set((s) => ({
+      config: nextCfg,
+      panes: {
+        ...s.panes,
+        [pane]: { ...s.panes[pane], selectedPaths: [], anchorPath: null },
+      },
+    }));
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
     await get().refreshBothPanes();
-    get().pushToast("info", `Hidden ${path}`);
+    get().pushToast(
+      "info",
+      clean.length === 1 ? `Hidden ${pathBaseName(clean[0])}` : `Hidden ${clean.length} items`,
+    );
   },
 
   unhidePath: async (path) => {
+    await get().unhidePaths(get().activePane, [path]);
+  },
+
+  unhidePaths: async (pane, paths) => {
+    const clean = new Set(paths.filter(Boolean));
+    if (clean.size === 0) return;
     const nextCfg = {
       ...get().config,
-      hidden_paths: get().config.hidden_paths.filter((p) => p !== path),
+      hidden_paths: get().config.hidden_paths.filter((p) => !clean.has(p)),
     };
-    set({ config: nextCfg });
+    set((s) => ({
+      config: nextCfg,
+      panes: {
+        ...s.panes,
+        [pane]: { ...s.panes[pane], selectedPaths: [], anchorPath: null },
+      },
+    }));
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
     await get().refreshBothPanes();
-    get().pushToast("success", `Unhidden ${path}`);
+    get().pushToast(
+      "success",
+      clean.size === 1
+        ? `Unhidden ${pathBaseName(Array.from(clean)[0])}`
+        : `Unhidden ${clean.size} items`,
+    );
   },
 
   unhideAllFolders: async () => {
@@ -1691,6 +1729,42 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
     await get().refreshBothPanes();
     get().pushToast("success", "Restored all hidden folders");
+  },
+
+  clearPendingVaultPaths: () => set({ pendingVaultPaths: [] }),
+
+  sendToVault: async (pane, paths) => {
+    const clean = Array.from(new Set(paths.filter(Boolean)));
+    if (clean.length === 0) return;
+    try {
+      const status = await ipc.vaultStatus();
+      if (status.unlocked) {
+        const added = await ipc.vaultAddFiles(clean, true);
+        set((s) => ({
+          pendingVaultPaths: [],
+          panes: {
+            ...s.panes,
+            [pane]: { ...s.panes[pane], selectedPaths: [], anchorPath: null },
+          },
+        }));
+        await get().refreshBothPanes();
+        get().pushToast(
+          "success",
+          `Moved ${added.length} item(s) into Encrypted Vault`,
+        );
+      } else {
+        set((s) => ({
+          pendingVaultPaths: clean,
+          ...openToolPageState(s.openToolPages, "vault"),
+        }));
+        get().pushToast(
+          "info",
+          `${clean.length} item(s) queued — unlock or initialize Vault to encrypt & hide them.`,
+        );
+      }
+    } catch (err) {
+      get().pushToast("error", String(err));
+    }
   },
 
   upsertJob: (job) =>

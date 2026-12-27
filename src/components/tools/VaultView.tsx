@@ -19,6 +19,7 @@ import {
 import { ipc } from "../../lib/ipc";
 import { formatBytes, formatDate } from "../../lib/format";
 import { useXolenStore } from "../../store/useXolenStore";
+import { EntryIcon } from "../common/EntryIcon";
 import type { VaultEntry, VaultStatus } from "../../types/vfs";
 
 interface VaultViewProps {
@@ -29,7 +30,11 @@ type LockedPanelMode = "unlock" | "recover" | "reset";
 
 export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
   const activePane = useXolenStore((s) => s.activePane);
+  const activeWorkspacePage = useXolenStore((s) => s.activeWorkspacePage);
   const pane = useXolenStore((s) => s.panes[activePane]);
+  const pendingVaultPaths = useXolenStore((s) => s.pendingVaultPaths);
+  const clearPendingVaultPaths = useXolenStore((s) => s.clearPendingVaultPaths);
+  const clearSelection = useXolenStore((s) => s.clearSelection);
   const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
   const pushToast = useXolenStore((s) => s.pushToast);
 
@@ -64,10 +69,27 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
   const [error, setError] = useState<string | null>(null);
   const [showInfo, setShowInfo] = useState(false);
 
+  const flushPendingVaultItems = async () => {
+    const queued = useXolenStore.getState().pendingVaultPaths;
+    if (queued.length === 0) return;
+    try {
+      const added = await ipc.vaultAddFiles(queued, true);
+      clearPendingVaultPaths();
+      clearSelection(activePane);
+      await refreshBothPanes();
+      pushToast("success", `Moved ${added.length} queued item(s) into Encrypted Vault`);
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+
   const refreshVault = async () => {
     const st = await ipc.vaultStatus();
     setStatus(st);
     if (st.unlocked) {
+      if (useXolenStore.getState().pendingVaultPaths.length > 0) {
+        await flushPendingVaultItems();
+      }
       const list = await ipc.vaultList();
       setEntries(list);
     } else {
@@ -76,8 +98,10 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
   };
 
   useEffect(() => {
-    void refreshVault();
-  }, []);
+    if (activeWorkspacePage === "vault") {
+      void refreshVault();
+    }
+  }, [activeWorkspacePage]);
 
   const handleInitOrUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -239,12 +263,13 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
           ? [pane.focusedPath]
           : [];
     if (paths.length === 0) {
-      pushToast("info", "Select files in the active pane first to encrypt into Vault.");
+      pushToast("info", "Select files or folders in the active pane first to encrypt into Vault.");
       return;
     }
     try {
       const added = await ipc.vaultAddFiles(paths, deleteOriginals);
-      pushToast("success", `Encrypted ${added.length} file(s) into Vault`);
+      pushToast("success", `Encrypted ${added.length} item(s) into Vault`);
+      clearSelection(activePane);
       await refreshVault();
       if (deleteOriginals) await refreshBothPanes();
     } catch (err) {
@@ -367,6 +392,22 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
       </div>
 
       {error && <div className="bg-rose-500/15 px-4 py-2 text-xs text-rose-300">{error}</div>}
+
+      {!status?.unlocked && pendingVaultPaths.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-[11px] text-emerald-200">
+          <span>
+            <strong>{pendingVaultPaths.length}</strong> selected item(s) queued to encrypt &amp;
+            move into Vault once unlocked.
+          </span>
+          <button
+            type="button"
+            onClick={clearPendingVaultPaths}
+            className="rounded border border-emerald-500/40 px-2 py-0.5 text-[10px] hover:bg-emerald-500/20"
+          >
+            Cancel queue
+          </button>
+        </div>
+      )}
 
       {!status?.unlocked ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
@@ -656,13 +697,13 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
                 Remove originals after encrypting
               </label>
             </div>
-            <span className="text-zinc-500">{entries.length} encrypted file(s)</span>
+            <span className="text-zinc-500">{entries.length} encrypted item(s)</span>
           </div>
 
           <div className="flex-1 overflow-y-auto p-2">
             {entries.length === 0 ? (
               <div className="py-12 text-center text-xs text-zinc-500">
-                Vault is empty. Select files in either pane and click &ldquo;Encrypt Selected&rdquo;.
+                Vault is empty. Select files or folders in either pane and click &ldquo;Encrypt Selected&rdquo; or right-click → &ldquo;Send to Vault&rdquo;.
               </div>
             ) : (
               entries.map((entry) => (
@@ -670,10 +711,20 @@ export const VaultView: React.FC<VaultViewProps> = ({ onClose }) => {
                   key={entry.id}
                   className="flex items-center justify-between gap-3 rounded px-3 py-2 text-xs hover:bg-zinc-800/80"
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-medium text-zinc-100">{entry.name}</div>
-                    <div className="truncate font-mono text-[11px] text-zinc-500">
-                      {formatBytes(entry.size)} · Added {formatDate(entry.added_at_ms)}
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                    <EntryIcon isDir={Boolean(entry.is_dir)} name={entry.name} className="h-4 w-4" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-medium text-zinc-100">{entry.name}</span>
+                        {entry.is_dir && (
+                          <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.2 text-[9px] text-amber-300">
+                            Folder
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate font-mono text-[11px] text-zinc-500">
+                        {formatBytes(entry.size)} · Added {formatDate(entry.added_at_ms)}
+                      </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">

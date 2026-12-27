@@ -268,6 +268,7 @@ export interface VaultEntry {
   original_path: string;
   size: number;
   added_at_ms: number;
+  is_dir?: boolean;
 }
 
 export interface VaultStatus {

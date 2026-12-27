@@ -30,6 +30,7 @@ import {
   Scissors,
   Server,
   Share2,
+  ShieldCheck,
   Square,
   Star,
   Trash2,
@@ -97,8 +98,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const invertSelectionInDir = useXolenStore((s) => s.invertSelectionInDir);
   const clearSelection = useXolenStore((s) => s.clearSelection);
   const addFavorite = useXolenStore((s) => s.addFavorite);
-  const hideFolder = useXolenStore((s) => s.hideFolder);
-  const unhidePath = useXolenStore((s) => s.unhidePath);
+  const hidePaths = useXolenStore((s) => s.hidePaths);
+  const unhidePaths = useXolenStore((s) => s.unhidePaths);
+  const sendToVault = useXolenStore((s) => s.sendToVault);
   const extractArchiveToOtherPane = useXolenStore((s) => s.extractArchiveToOtherPane);
   const extractArchiveToDir = useXolenStore((s) => s.extractArchiveToDir);
   const openArchiveExtractPicker = useXolenStore((s) => s.openArchiveExtractPicker);
@@ -833,9 +835,9 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             type="button"
             onClick={() => {
               if (isHiddenByUser) {
-                void unhidePath(entry.path);
+                void unhidePaths(paneId, targetPaths);
               } else {
-                void hideFolder(entry.path);
+                void hidePaths(paneId, targetPaths);
               }
               onClose();
             }}
@@ -846,8 +848,28 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             ) : (
               <EyeOff className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
             )}
-            <span>{isHiddenByUser ? "Unhide" : "Hide"}</span>
+            <span>
+              {isHiddenByUser ? "Unhide" : "Hide"}
+              {targetPaths.length > 1 ? ` (${targetPaths.length})` : ""}
+            </span>
           </button>
+
+          {!isInArchive && (
+            <button
+              type="button"
+              onClick={() => {
+                void sendToVault(paneId, targetPaths);
+                onClose();
+              }}
+              className={itemBtn}
+            >
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span>
+                Send to Vault
+                {targetPaths.length > 1 ? ` (${targetPaths.length})` : ""}
+              </span>
+            </button>
+          )}
 
           {isDir && (
             <button

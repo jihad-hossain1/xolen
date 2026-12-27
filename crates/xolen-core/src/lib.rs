@@ -396,6 +396,50 @@ mod tests {
     }
 
     #[test]
+    fn vault_encrypts_and_extracts_directories_and_multiple_items() {
+        let dir = TempDir::new().unwrap();
+        let vault_dir = dir.path().join("vault");
+        let folder = dir.path().join("project_secret");
+        let nested = folder.join("sub");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(folder.join("root.txt"), b"root data").unwrap();
+        fs::write(nested.join("deep.txt"), b"deep data").unwrap();
+        let single_file = dir.path().join("standalone.txt");
+        fs::write(&single_file, b"single data").unwrap();
+
+        let vault = VaultService::new(vault_dir);
+        vault.init("dir-pass").unwrap();
+
+        let added = vault
+            .add_files(
+                &[
+                    folder.to_string_lossy().to_string(),
+                    single_file.to_string_lossy().to_string(),
+                ],
+                true,
+            )
+            .unwrap();
+        assert_eq!(added.len(), 2);
+        assert!(added[0].is_dir);
+        assert!(!added[1].is_dir);
+        // Originals were removed
+        assert!(!folder.exists());
+        assert!(!single_file.exists());
+
+        let out_dir = dir.path().join("restored");
+        let restored_dir = vault.extract_file(&added[0].id, &out_dir).unwrap();
+        let restored_path = std::path::PathBuf::from(restored_dir);
+        assert_eq!(fs::read(restored_path.join("root.txt")).unwrap(), b"root data");
+        assert_eq!(
+            fs::read(restored_path.join("sub").join("deep.txt")).unwrap(),
+            b"deep data"
+        );
+
+        let restored_file = vault.extract_file(&added[1].id, &out_dir).unwrap();
+        assert_eq!(fs::read(restored_file).unwrap(), b"single data");
+    }
+
+    #[test]
     fn desktop_file_parser_reads_metadata() {
         let dir = TempDir::new().unwrap();
         let f = dir.path().join("demo.desktop");
