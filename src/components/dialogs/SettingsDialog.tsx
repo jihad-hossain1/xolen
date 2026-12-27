@@ -11,6 +11,7 @@ import {
   Settings,
   SlidersHorizontal,
   Star,
+  Terminal,
   Trash2,
   X,
 } from "lucide-react";
@@ -33,6 +34,7 @@ import type {
   ArchiveToolStatus,
   CheckboxMode,
   GroupByMode,
+  TerminalLaunchMode,
   ViewModeStyle,
 } from "../../types/vfs";
 
@@ -85,8 +87,10 @@ const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
 
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   const config = useXolenStore((s) => s.config);
+  const platform = useXolenStore((s) => s.platform);
   const setTheme = useXolenStore((s) => s.setTheme);
   const setIconStyle = useXolenStore((s) => s.setIconStyle);
+  const updateTerminalConfig = useXolenStore((s) => s.updateTerminalConfig);
   const setDualPane = useXolenStore((s) => s.setDualPane);
   const setViewModeStyle = useXolenStore((s) => s.setViewModeStyle);
   const setGroupBy = useXolenStore((s) => s.setGroupBy);
@@ -100,7 +104,17 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
   const [themeFilter, setThemeFilter] = useState<"all" | "dark" | "light">("all");
+  const [installedTerminals, setInstalledTerminals] = useState<string[]>([]);
   const [archiveTools, setArchiveTools] = useState<ArchiveToolStatus | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== "view" || !isTauriRuntime()) return;
+    if (platform.platform === "android" || platform.platform === "ios") return;
+    ipc
+      .listInstalledTerminals()
+      .then(setInstalledTerminals)
+      .catch(() => setInstalledTerminals([]));
+  }, [activeTab, platform.platform]);
 
   useEffect(() => {
     if (activeTab !== "archives" || !isTauriRuntime()) return;
@@ -124,6 +138,9 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   const checkboxMode: CheckboxMode = config.checkbox_mode ?? "on_select";
   const compactView = config.compact_view ?? false;
   const showExtensions = config.show_extensions ?? true;
+  const terminalMode: TerminalLaunchMode = config.terminal_mode ?? "system";
+  const customTerminalCommand = config.custom_terminal_command ?? "";
+  const isDesktop = platform.platform !== "android" && platform.platform !== "ios";
 
   const toggleToolbarBtn = async (id: string) => {
     const exists = config.toolbar_buttons.includes(id);
@@ -416,6 +433,103 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
                     />
                   </label>
                 </div>
+
+                {isDesktop && (
+                  <div className="space-y-2.5 border-t border-zinc-800 pt-4">
+                    <h3 className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                      <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Open Terminal Here</span>
+                    </h3>
+                    <div className="space-y-1.5">
+                      {(
+                        [
+                          {
+                            id: "system",
+                            label: "System Default Terminal (Recommended)",
+                            description:
+                              platform.platform === "windows"
+                                ? "Opens Windows Terminal (wt), PowerShell, or Command Prompt in the folder."
+                                : "Opens your Linux default terminal ($TERMINAL, GNOME, Konsole, Kitty, Alacritty, etc.) in the folder.",
+                          },
+                          {
+                            id: "builtin",
+                            label: "Built-in XOLEN Terminal",
+                            description:
+                              "Opens a local shell tab inside XOLEN's integrated SSH Workspace directly in that folder.",
+                          },
+                          {
+                            id: "custom",
+                            label: "Custom Terminal Command",
+                            description:
+                              "Launch a specific terminal binary and optional arguments. Use {dir} for the folder path.",
+                          },
+                        ] as { id: TerminalLaunchMode; label: string; description: string }[]
+                      ).map((opt) => {
+                        const active = terminalMode === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => void updateTerminalConfig({ terminal_mode: opt.id })}
+                            className={`flex w-full items-start justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors ${
+                              active
+                                ? "border-amber-500 bg-amber-500/10"
+                                : "border-zinc-800 bg-zinc-950 hover:border-zinc-700"
+                            }`}
+                          >
+                            <div>
+                              <div className="font-semibold text-zinc-100">{opt.label}</div>
+                              <div className="text-[11px] text-zinc-400">{opt.description}</div>
+                            </div>
+                            {active && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {terminalMode === "custom" && (
+                      <div className="space-y-2 rounded-md border border-zinc-800 bg-zinc-950/70 p-3">
+                        <label className="block space-y-1 text-[11px] text-zinc-400">
+                          <span>Custom command template</span>
+                          <input
+                            type="text"
+                            value={customTerminalCommand}
+                            onChange={(e) =>
+                              void updateTerminalConfig({ custom_terminal_command: e.target.value })
+                            }
+                            placeholder={
+                              platform.platform === "windows"
+                                ? "wt -d {dir}"
+                                : "alacritty --working-directory {dir}"
+                            }
+                            className="w-full rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-xs text-zinc-100 outline-none focus:border-amber-500"
+                          />
+                        </label>
+                        {installedTerminals.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] text-zinc-500">Detected:</span>
+                            {installedTerminals.map((bin) => (
+                              <button
+                                key={bin}
+                                type="button"
+                                onClick={() =>
+                                  void updateTerminalConfig({ custom_terminal_command: bin })
+                                }
+                                className={`rounded border px-2 py-0.5 font-mono text-[10px] transition ${
+                                  customTerminalCommand === bin
+                                    ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                                    : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+                                }`}
+                              >
+                                {bin}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

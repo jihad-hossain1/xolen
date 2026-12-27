@@ -581,6 +581,24 @@ mod tests {
         let cfg: crate::config::store::AppConfig = serde_json::from_str(legacy_json).unwrap();
         assert_eq!(cfg.theme, "system");
         assert_eq!(cfg.icon_style, "outline");
+        assert_eq!(cfg.terminal_mode, "system");
+        assert_eq!(cfg.custom_terminal_command, "");
+    }
+
+    #[test]
+    fn custom_terminal_command_replaces_dir_placeholder() {
+        let (bin, args) = crate::services::ssh_shell::build_custom_terminal_args(
+            r#"alacritty --working-directory "{dir}" -t "My Term""#,
+            "/home/user/My Projects",
+        )
+        .unwrap();
+        assert_eq!(bin, "alacritty");
+        assert_eq!(
+            args,
+            vec!["--working-directory", "/home/user/My Projects", "-t", "My Term"]
+        );
+
+        assert!(crate::services::ssh_shell::build_custom_terminal_args("   ", "/tmp").is_none());
     }
 
     #[test]

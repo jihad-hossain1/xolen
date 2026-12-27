@@ -20,6 +20,10 @@ fn default_icon_style() -> String {
     "outline".to_string()
 }
 
+fn default_terminal_mode() -> String {
+    "system".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -62,6 +66,10 @@ pub struct AppConfig {
     pub theme: String,
     #[serde(default = "default_icon_style")]
     pub icon_style: String,
+    #[serde(default = "default_terminal_mode")]
+    pub terminal_mode: String,
+    #[serde(default)]
+    pub custom_terminal_command: String,
     #[serde(default = "default_true")]
     pub dual_pane: bool,
     #[serde(default = "default_view_mode")]
@@ -138,6 +146,8 @@ impl Default for AppConfig {
             ],
             theme: default_theme(),
             icon_style: default_icon_style(),
+            terminal_mode: default_terminal_mode(),
+            custom_terminal_command: String::new(),
             dual_pane: true,
             view_mode: default_view_mode(),
             group_by: default_group_by(),

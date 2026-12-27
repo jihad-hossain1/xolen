@@ -167,6 +167,8 @@ export type IconStyleId =
   | "neon"
   | "minimal";
 
+export type TerminalLaunchMode = "system" | "builtin" | "custom";
+
 export type ViewModeStyle =
   | "extra_large_icons"
   | "large_icons"
@@ -208,6 +210,8 @@ export interface AppConfig {
   toolbar_buttons: string[];
   theme?: ThemeId;
   icon_style?: IconStyleId;
+  terminal_mode?: TerminalLaunchMode;
+  custom_terminal_command?: string;
   dual_pane?: boolean;
   view_mode?: ViewModeStyle;
   group_by?: GroupByMode;

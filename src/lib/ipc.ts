@@ -305,6 +305,14 @@ export const ipc = {
   sshOpenExternal: (opts: SshHostExecOptions) =>
     invoke<void>("ssh_open_external", { opts }),
 
+  openLocalTerminalHere: (dir: string, customCommand?: string | null) =>
+    invoke<void>("open_local_terminal_here_cmd", {
+      dir,
+      customCommand: customCommand ?? null,
+    }),
+
+  listInstalledTerminals: () => invoke<string[]>("list_installed_terminals_cmd"),
+
   sshTestConnection: (opts: SshHostExecOptions) =>
     invoke<void>("ssh_test_connection", { opts }),
 

@@ -48,6 +48,9 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
   const deleteSelected = useXolenStore((s) => s.deleteSelected);
   const swapPanes = useXolenStore((s) => s.swapPanes);
   const refreshBothPanes = useXolenStore((s) => s.refreshBothPanes);
+  const isRefreshing = useXolenStore(
+    (s) => s.panes.left.loadingPaths.length > 0 || s.panes.right.loadingPaths.length > 0,
+  );
 
   const has = (id: string) => toolbarButtons.length === 0 || toolbarButtons.includes(id);
   const arrow = activePane === "left" ? "→" : "←";
@@ -212,7 +215,7 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
           className={btnClass}
           title="Refresh both panes (Ctrl+R)"
         >
-          <RefreshCw className="h-4 w-4" />
+          <RefreshCw className={`h-4 w-4 ${isRefreshing ? "animate-spin text-amber-400" : ""}`} />
           <span>Refresh</span>
         </button>
       )}

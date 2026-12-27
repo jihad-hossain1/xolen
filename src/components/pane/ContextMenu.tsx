@@ -33,6 +33,7 @@ import {
   ShieldCheck,
   Square,
   Star,
+  Terminal,
   Trash2,
 } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
@@ -101,6 +102,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const hidePaths = useXolenStore((s) => s.hidePaths);
   const unhidePaths = useXolenStore((s) => s.unhidePaths);
   const sendToVault = useXolenStore((s) => s.sendToVault);
+  const openTerminalHere = useXolenStore((s) => s.openTerminalHere);
   const extractArchiveToOtherPane = useXolenStore((s) => s.extractArchiveToOtherPane);
   const extractArchiveToDir = useXolenStore((s) => s.extractArchiveToDir);
   const openArchiveExtractPicker = useXolenStore((s) => s.openArchiveExtractPicker);
@@ -887,7 +889,21 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
           {divider}
 
-          {/* Share, Disk Map, Show Details */}
+          {/* Share, Terminal, Disk Map, Show Details */}
+          {!isInArchive && platform.platform !== "android" && platform.platform !== "ios" && (
+            <button
+              type="button"
+              onClick={() => {
+                void openTerminalHere(targetDir);
+                onClose();
+              }}
+              className={itemBtn}
+            >
+              <Terminal className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span>Open Terminal Here</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {

@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { getFilenameStemRange } from "../../lib/promptSelection";
 
 interface PromptDialogProps {
   title: string;
@@ -7,6 +8,7 @@ interface PromptDialogProps {
   initialValue?: string;
   placeholder?: string;
   confirmLabel?: string;
+  selectMode?: "stem" | "all";
   checkboxLabel?: string;
   checkboxDefault?: boolean;
   onConfirm: (value: string, checked?: boolean) => void;
@@ -19,6 +21,7 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
   initialValue = "",
   placeholder,
   confirmLabel = "Confirm",
+  selectMode = "all",
   checkboxLabel,
   checkboxDefault = false,
   onConfirm,
@@ -26,6 +29,7 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
 }) => {
   const [value, setValue] = useState(initialValue);
   const [checked, setChecked] = useState(checkboxDefault);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setValue(initialValue);
@@ -34,6 +38,20 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
   useEffect(() => {
     setChecked(checkboxDefault);
   }, [checkboxDefault]);
+
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.focus();
+    if (initialValue) {
+      if (selectMode === "stem") {
+        const [start, end] = getFilenameStemRange(initialValue);
+        el.setSelectionRange(start, end);
+      } else {
+        el.select();
+      }
+    }
+  }, [initialValue, selectMode]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -44,7 +62,11 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-      <div className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="w-full max-w-md rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5">
           <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
           <button type="button" onClick={onClose} className="text-zinc-400 hover:text-zinc-100">
@@ -56,6 +78,7 @@ export const PromptDialog: React.FC<PromptDialogProps> = ({
           <label className="block text-xs text-zinc-400">
             {label}
             <input
+              ref={inputRef}
               autoFocus
               type="text"
               value={value}

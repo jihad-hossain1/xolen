@@ -88,6 +88,7 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 | `Ctrl + Arrows` + `Space` / `Ctrl+Space` | Move focus without clearing selection & toggle focused item |
 | `Ctrl+Click` / `Shift+Click` | Toggle individual item / select contiguous range |
 | `Click & Drag` (`Ctrl/Shift+Drag`) | Rubber-band marquee multi-select with edge auto-scroll (additive with `Ctrl`/`Shift`) |
+| `Ctrl+R` | Fresh refresh both panes (clears selection & reloads directories) |
 | `Delete` / `Shift+Delete` | Move to Trash / Delete permanently |
 | `Ctrl+F` | Open recursive Search |
 | `Ctrl+H` | Toggle hidden files & folders |

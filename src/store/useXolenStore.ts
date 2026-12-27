@@ -33,6 +33,7 @@ import type {
   SortOrder,
   SshHost,
   SshHostExecOptions,
+  TerminalLaunchMode,
   ThemeId,
   TrashEntry,
   VfsEntry,
@@ -42,6 +43,7 @@ import type {
 export interface SshWorkspaceInitialSession {
   kind: "local" | "ssh";
   title: string;
+  cwd?: string | null;
   host?: SshHost;
   sshOpts?: SshHostExecOptions;
   startupCommand?: string | null;
@@ -287,6 +289,11 @@ interface XolenStore {
   setDualPane: (enabled: boolean) => Promise<void>;
   setTheme: (theme: ThemeId) => Promise<void>;
   setIconStyle: (iconStyle: IconStyleId) => Promise<void>;
+  updateTerminalConfig: (patch: {
+    terminal_mode?: TerminalLaunchMode;
+    custom_terminal_command?: string;
+  }) => Promise<void>;
+  openTerminalHere: (dir: string) => Promise<void>;
   setSort: (field: SortField, order: SortOrder) => Promise<void>;
   setViewModeStyle: (mode: ViewModeStyle) => Promise<void>;
   setGroupBy: (groupBy: GroupByMode) => Promise<void>;
@@ -383,6 +390,8 @@ const DEFAULT_CONFIG: AppConfig = {
   ],
   theme: readCachedTheme(),
   icon_style: "outline",
+  terminal_mode: "system",
+  custom_terminal_command: "",
   dual_pane: true,
   view_mode: "details",
   group_by: "none",
@@ -775,6 +784,17 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
       await get().loadTrash();
       return;
     }
+    set((s) => ({
+      panes: {
+        ...s.panes,
+        [pane]: {
+          ...s.panes[pane],
+          selectedPaths: [],
+          anchorPath: null,
+          error: null,
+        },
+      },
+    }));
     const toReload = Array.from(new Set([p.rootPath, ...p.expandedPaths]));
     await Promise.all(toReload.map((dir) => get().loadDirectory(pane, dir)));
   },
@@ -1585,6 +1605,35 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
     const nextCfg = { ...get().config, icon_style };
     set({ config: nextCfg });
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  updateTerminalConfig: async (patch) => {
+    const nextCfg = { ...get().config, ...patch };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  openTerminalHere: async (dir) => {
+    const cfg = get().config;
+    const mode: TerminalLaunchMode = cfg.terminal_mode ?? "system";
+    if (mode === "builtin") {
+      get().launchInSshWorkspace({
+        kind: "session",
+        session: {
+          kind: "local",
+          title: pathBaseName(dir) || "Local Shell",
+          cwd: dir,
+        },
+      });
+      return;
+    }
+    try {
+      const customCmd =
+        mode === "custom" ? cfg.custom_terminal_command?.trim() || null : null;
+      await ipc.openLocalTerminalHere(dir, customCmd);
+    } catch (err) {
+      get().pushToast("error", String(err));
+    }
   },
 
   setViewModeStyle: async (view_mode) => {

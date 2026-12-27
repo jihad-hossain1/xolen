@@ -33,8 +33,8 @@ import { useXolenStore } from "./store/useXolenStore";
 import type { VfsEntry } from "./types/vfs";
 
 type PromptState =
-  | { kind: "new_folder"; parentDir?: string }
-  | { kind: "new_file"; parentDir?: string }
+  | { kind: "new_folder"; parentDir?: string; defaultName?: string }
+  | { kind: "new_file"; parentDir?: string; defaultName?: string }
   | { kind: "create_zip"; sources?: string[]; outputDir?: string }
   | { kind: "rename"; path: string; currentName: string }
   | null;
@@ -190,6 +190,9 @@ export const App: React.FC = () => {
       } else if (e.key === "Delete") {
         e.preventDefault();
         void deleteSelected(e.shiftKey);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        void refreshBothPanes();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "h") {
         e.preventDefault();
         void toggleShowHidden();
@@ -297,8 +300,12 @@ export const App: React.FC = () => {
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
               }
               onBatchRename={openBatchRenameForActive}
-              onNewFolder={(parentDir) => setPrompt({ kind: "new_folder", parentDir })}
-              onNewTextFile={(parentDir) => setPrompt({ kind: "new_file", parentDir })}
+              onNewFolder={(parentDir, defaultName) =>
+                setPrompt({ kind: "new_folder", parentDir, defaultName })
+              }
+              onNewTextFile={(parentDir, defaultName) =>
+                setPrompt({ kind: "new_file", parentDir, defaultName })
+              }
               onCreateZip={(sources, outputDir) =>
                 setPrompt({ kind: "create_zip", sources, outputDir })
               }
@@ -323,8 +330,12 @@ export const App: React.FC = () => {
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
               }
               onBatchRename={openBatchRenameForActive}
-              onNewFolder={(parentDir) => setPrompt({ kind: "new_folder", parentDir })}
-              onNewTextFile={(parentDir) => setPrompt({ kind: "new_file", parentDir })}
+              onNewFolder={(parentDir, defaultName) =>
+                setPrompt({ kind: "new_folder", parentDir, defaultName })
+              }
+              onNewTextFile={(parentDir, defaultName) =>
+                setPrompt({ kind: "new_file", parentDir, defaultName })
+              }
               onCreateZip={(sources, outputDir) =>
                 setPrompt({ kind: "create_zip", sources, outputDir })
               }
@@ -341,8 +352,12 @@ export const App: React.FC = () => {
                 setPrompt({ kind: "rename", path: entry.path, currentName: entry.name })
               }
               onBatchRename={openBatchRenameForActive}
-              onNewFolder={(parentDir) => setPrompt({ kind: "new_folder", parentDir })}
-              onNewTextFile={(parentDir) => setPrompt({ kind: "new_file", parentDir })}
+              onNewFolder={(parentDir, defaultName) =>
+                setPrompt({ kind: "new_folder", parentDir, defaultName })
+              }
+              onNewTextFile={(parentDir, defaultName) =>
+                setPrompt({ kind: "new_file", parentDir, defaultName })
+              }
               onCreateZip={(sources, outputDir) =>
                 setPrompt({ kind: "create_zip", sources, outputDir })
               }
@@ -492,8 +507,10 @@ export const App: React.FC = () => {
         <PromptDialog
           title="New Folder"
           label="Folder name"
+          initialValue={prompt.defaultName ?? ""}
           placeholder="new-folder"
           confirmLabel="Create"
+          selectMode="all"
           onConfirm={(name) => void createNewFolder(name, prompt.parentDir)}
           onClose={() => setPrompt(null)}
         />
@@ -503,9 +520,10 @@ export const App: React.FC = () => {
         <PromptDialog
           title="New Text File (any extension)"
           label="Filename with extension (e.g. notes.md, script.sh, config.json)"
-          initialValue="untitled.txt"
+          initialValue={prompt.defaultName !== undefined ? prompt.defaultName : "untitled.txt"}
           placeholder="notes.md"
           confirmLabel="Create"
+          selectMode="stem"
           checkboxLabel="Open in Text Editor after creating"
           checkboxDefault={true}
           onConfirm={(name, openAfter) =>
@@ -530,6 +548,7 @@ export const App: React.FC = () => {
           label="New name"
           initialValue={prompt.currentName}
           confirmLabel="Rename"
+          selectMode="stem"
           onConfirm={(name) => void renamePath(prompt.path, name)}
           onClose={() => setPrompt(null)}
         />

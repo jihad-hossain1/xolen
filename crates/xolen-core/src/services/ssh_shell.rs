@@ -403,3 +403,225 @@ pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XolenResult<()> 
         ))
     }
 }
+
+/// Splits a custom terminal command template safely (respecting single/double quotes)
+/// and replaces any `{dir}` placeholder with `dir`.
+pub fn build_custom_terminal_args(template: &str, dir: &str) -> Option<(String, Vec<String>)> {
+    let trimmed = template.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+
+    for ch in trimmed.chars() {
+        match (quote, ch) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), c) => current.push(c),
+            (None, '"' | '\'') => quote = Some(ch),
+            (None, c) if c.is_whitespace() => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            (None, c) => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+
+    if tokens.is_empty() {
+        return None;
+    }
+    let bin = tokens.remove(0);
+    let args = tokens
+        .into_iter()
+        .map(|a| a.replace("{dir}", dir))
+        .collect();
+    Some((bin, args))
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn is_binary_in_path(bin: &str) -> bool {
+    let path_var = std::env::var_os("PATH").unwrap_or_default();
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(bin);
+        if candidate.is_file() {
+            return true;
+        }
+        #[cfg(target_os = "windows")]
+        {
+            if !bin.to_lowercase().ends_with(".exe") {
+                if dir.join(format!("{bin}.exe")).is_file() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Returns known system terminal executables currently found on `PATH`.
+pub fn list_installed_terminals() -> Vec<String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Vec::new()
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let candidates = ["wt", "pwsh", "powershell", "cmd"];
+        candidates
+            .iter()
+            .filter(|b| is_binary_in_path(b))
+            .map(|b| (*b).to_string())
+            .collect()
+    }
+    #[cfg(all(not(target_os = "android"), not(target_os = "ios"), not(target_os = "windows")))]
+    {
+        let candidates = [
+            "ptyxis",
+            "kgx",
+            "gnome-terminal",
+            "konsole",
+            "xfce4-terminal",
+            "tilix",
+            "kitty",
+            "alacritty",
+            "wezterm",
+            "foot",
+            "x-terminal-emulator",
+            "xterm",
+        ];
+        candidates
+            .iter()
+            .filter(|b| is_binary_in_path(b))
+            .map(|b| (*b).to_string())
+            .collect()
+    }
+}
+
+/// Opens the system default (or custom configured) external terminal at `dir`.
+pub fn open_local_terminal_here(dir: &str, custom_command: Option<&str>) -> XolenResult<()> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (dir, custom_command);
+        Err(XolenError::InvalidArgument(
+            "Opening an external terminal is not available on mobile".to_string(),
+        ))
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let target_dir = std::path::Path::new(dir);
+        if !target_dir.is_dir() {
+            return Err(XolenError::NotFound(dir.to_string()));
+        }
+
+        if let Some(raw_custom) = custom_command {
+            if let Some((bin, args)) = build_custom_terminal_args(raw_custom, dir) {
+                Command::new(&bin)
+                    .args(&args)
+                    .current_dir(target_dir)
+                    .spawn()
+                    .map_err(|e| {
+                        XolenError::CommandFailed(format!(
+                            "Failed to launch custom terminal \"{bin}\": {e}"
+                        ))
+                    })?;
+                return Ok(());
+            }
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            // 1. Windows Terminal (modern Windows 10/11 default)
+            if Command::new("wt.exe")
+                .args(["-d", dir])
+                .current_dir(target_dir)
+                .spawn()
+                .is_ok()
+            {
+                return Ok(());
+            }
+            // 2. PowerShell 7 (pwsh) or Windows PowerShell
+            for ps in ["pwsh", "powershell"] {
+                if Command::new("cmd")
+                    .args(["/C", "start", "", ps, "-NoExit", "-WorkingDirectory", dir])
+                    .current_dir(target_dir)
+                    .spawn()
+                    .is_ok()
+                {
+                    return Ok(());
+                }
+            }
+            // 3. Command Prompt fallback
+            Command::new("cmd")
+                .args(["/C", "start", "", "/D", dir, "cmd.exe"])
+                .current_dir(target_dir)
+                .spawn()
+                .map_err(|e| {
+                    XolenError::CommandFailed(format!("Failed to open Windows terminal: {e}"))
+                })?;
+            return Ok(());
+        }
+
+        #[cfg(not(target_os = "windows"))]
+        {
+            // Respect user's $TERMINAL first if set
+            if let Ok(term_env) = std::env::var("TERMINAL") {
+                if let Some((bin, args)) = build_custom_terminal_args(&term_env, dir) {
+                    if Command::new(&bin)
+                        .args(&args)
+                        .current_dir(target_dir)
+                        .spawn()
+                        .is_ok()
+                    {
+                        return Ok(());
+                    }
+                }
+            }
+
+            let candidates: Vec<(&str, Vec<String>)> = vec![
+                ("xdg-terminal-exec", vec![]),
+                ("ptyxis", vec![format!("--working-directory={dir}")]),
+                ("kgx", vec![format!("--working-directory={dir}")]),
+                ("gnome-terminal", vec![format!("--working-directory={dir}")]),
+                ("konsole", vec!["--workdir".to_string(), dir.to_string()]),
+                (
+                    "xfce4-terminal",
+                    vec![format!("--working-directory={dir}")],
+                ),
+                ("tilix", vec![format!("--working-directory={dir}")]),
+                (
+                    "alacritty",
+                    vec!["--working-directory".to_string(), dir.to_string()],
+                ),
+                ("kitty", vec!["--directory".to_string(), dir.to_string()]),
+                (
+                    "wezterm",
+                    vec!["start".to_string(), "--cwd".to_string(), dir.to_string()],
+                ),
+                ("foot", vec![format!("--working-directory={dir}")]),
+                ("x-terminal-emulator", vec![]),
+                ("xterm", vec![]),
+            ];
+
+            for (bin, args) in candidates {
+                if Command::new(bin)
+                    .args(&args)
+                    .current_dir(target_dir)
+                    .spawn()
+                    .is_ok()
+                {
+                    return Ok(());
+                }
+            }
+
+            Err(XolenError::CommandFailed(
+                "No supported system terminal emulator found. Configure a custom terminal command in Settings → View & Layout → Terminal.".to_string(),
+            ))
+        }
+    }
+}

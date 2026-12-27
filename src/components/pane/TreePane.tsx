@@ -34,6 +34,7 @@ import {
   normalizeViewMode,
 } from "../../lib/viewModes";
 import { ContextMenu } from "./ContextMenu";
+import { BlankSpaceContextMenu } from "./BlankSpaceContextMenu";
 import { ImageThumbnail } from "./ImageThumbnail";
 import { FileHoverTooltip } from "./FileHoverTooltip";
 import { EntryIcon } from "../common/EntryIcon";
@@ -47,8 +48,8 @@ interface TreePaneProps {
   onShareLan: (folderPath: string) => void;
   onRenameEntry: (entry: VfsEntry) => void;
   onBatchRename: () => void;
-  onNewFolder: (parentDir: string) => void;
-  onNewTextFile: (parentDir: string) => void;
+  onNewFolder: (parentDir: string, defaultName?: string) => void;
+  onNewTextFile: (parentDir: string, defaultName?: string) => void;
   onCreateZip: (sources: string[], outputDir: string) => void;
 }
 
@@ -131,6 +132,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
     y: number;
     entry: VfsEntry;
   } | null>(null);
+  const [blankMenu, setBlankMenu] = useState<{ x: number; y: number } | null>(null);
   const [selectedTrashIds, setSelectedTrashIds] = useState<string[]>([]);
   const [hoverTip, setHoverTip] = useState<{
     entry: VfsEntry;
@@ -271,6 +273,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
     onDragStart: () => {
       clearHoverTip();
       setContextMenu(null);
+      setBlankMenu(null);
       setActivePane(paneId);
     },
   });
@@ -310,7 +313,13 @@ export const TreePane: React.FC<TreePaneProps> = ({
       ) {
         return;
       }
-      if (contextMenu !== null || useViewerStore.getState().activeViewer !== null) return;
+      if (
+        contextMenu !== null ||
+        blankMenu !== null ||
+        useViewerStore.getState().activeViewer !== null
+      ) {
+        return;
+      }
       if (document.querySelector('[role="dialog"], [aria-modal="true"], .fixed.inset-0')) {
         return;
       }
@@ -431,6 +440,18 @@ export const TreePane: React.FC<TreePaneProps> = ({
     }
     clearSelection(paneId);
     setFocused(paneId, null);
+  };
+
+  const handleBlankSpaceContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-entry-item="true"], button, input, a, [role="menu"]')) {
+      return;
+    }
+    e.preventDefault();
+    clearHoverTip();
+    setContextMenu(null);
+    setActivePane(paneId);
+    setBlankMenu({ x: e.clientX, y: e.clientY });
   };
 
   return (
@@ -651,6 +672,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
         <div
           ref={parentRef}
           onClick={handleBlankSpaceClick}
+          onContextMenu={handleBlankSpaceContextMenu}
           onPointerDown={handleMarqueePointerDown}
           onScroll={clearHoverTip}
           className="min-h-0 flex-1 select-none overflow-y-auto"
@@ -821,6 +843,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
         <div
           ref={parentRef}
           onClick={handleBlankSpaceClick}
+          onContextMenu={handleBlankSpaceContextMenu}
           onPointerDown={handleMarqueePointerDown}
           onScroll={clearHoverTip}
           className="min-h-0 flex-1 select-none overflow-y-auto p-2"
@@ -1119,11 +1142,24 @@ export const TreePane: React.FC<TreePaneProps> = ({
       )}
 
       {/* Hover File Details Tooltip */}
-      {hoverTip && !contextMenu && (
+      {hoverTip && !contextMenu && !blankMenu && (
         <FileHoverTooltip
           entry={hoverTip.entry}
           x={hoverTip.x}
           y={hoverTip.y}
+        />
+      )}
+
+      {/* Blank-Space Windows-Style Context Menu */}
+      {blankMenu && (
+        <BlankSpaceContextMenu
+          paneId={paneId}
+          x={blankMenu.x}
+          y={blankMenu.y}
+          onClose={() => setBlankMenu(null)}
+          onNewFolder={onNewFolder}
+          onNewTextFile={onNewTextFile}
+          onOpenProperties={onOpenProperties}
         />
       )}
 

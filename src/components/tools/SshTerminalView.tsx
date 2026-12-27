@@ -98,6 +98,7 @@ interface SessionTab {
   id: string;
   kind: "local" | "ssh";
   title: string;
+  cwd?: string | null;
   host?: SshHost;
   sshOpts?: SshHostExecOptions;
   startupCommand?: string | null;
@@ -428,6 +429,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       id: paneId,
       kind: initialSession.kind,
       title: initialSession.title,
+      cwd: initialSession.cwd ?? null,
       host: initialSession.host,
       sshOpts: initialSession.sshOpts,
       startupCommand: initialSession.startupCommand ?? null,
@@ -454,6 +456,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
         id: paneId,
         kind: s.kind,
         title: s.title,
+        cwd: s.cwd ?? null,
         host: s.host,
         sshOpts: s.sshOpts,
         startupCommand: s.startupCommand ?? null,
@@ -1847,6 +1850,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                               }
                             : undefined
                         }
+                        cwd={session.cwd}
                         sshOpts={session.sshOpts}
                         startupCommand={session.startupCommand}
                         onExit={(exitCode) => {

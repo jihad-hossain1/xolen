@@ -39,7 +39,8 @@ use xolen_core::services::sqlite_reader::{
     list_tables, query_table_page, SqlitePageResult, SqliteTableInfo,
 };
 use xolen_core::services::ssh_shell::{
-    list_local_ssh_keys, load_ssh_workspace, open_external_ssh_terminal, run_local_command,
+    list_installed_terminals, list_local_ssh_keys, load_ssh_workspace,
+    open_external_ssh_terminal, open_local_terminal_here, run_local_command,
     run_ssh_command, run_ssh_host_command, save_ssh_workspace, SshExecResult,
     SshHostExecOptions, SshWorkspaceData,
 };
@@ -777,6 +778,16 @@ fn ssh_open_external(opts: SshHostExecOptions) -> XolenResult<()> {
 }
 
 #[tauri::command]
+fn open_local_terminal_here_cmd(dir: String, custom_command: Option<String>) -> XolenResult<()> {
+    open_local_terminal_here(&dir, custom_command.as_deref())
+}
+
+#[tauri::command]
+fn list_installed_terminals_cmd() -> Vec<String> {
+    list_installed_terminals()
+}
+
+#[tauri::command]
 async fn ssh_test_connection(opts: SshHostExecOptions) -> XolenResult<()> {
     test_ssh_connection(&opts).await
 }
@@ -1073,6 +1084,8 @@ pub fn run() {
             ssh_exec_host,
             ssh_exec_local,
             ssh_open_external,
+            open_local_terminal_here_cmd,
+            list_installed_terminals_cmd,
             ssh_test_connection,
             pty_start_local,
             pty_start_ssh,
