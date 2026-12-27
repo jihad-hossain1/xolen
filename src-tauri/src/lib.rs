@@ -43,7 +43,9 @@ use xolen_core::services::ssh_shell::{
     run_ssh_command, run_ssh_host_command, save_ssh_workspace, SshExecResult,
     SshHostExecOptions, SshWorkspaceData,
 };
-use xolen_core::services::thumbnails::get_image_thumbnail_data_uri;
+use xolen_core::services::thumbnails::{
+    get_image_dimensions, get_image_thumbnail_data_uri, ImageDimensions,
+};
 use xolen_core::services::vault::{VaultEntry, VaultService, VaultStatus};
 use xolen_core::tools::batch_rename::{
     apply_batch_rename, preview_batch_rename, BatchRenamePreviewItem, BatchRenameRule,
@@ -481,6 +483,13 @@ async fn viewer_get_thumbnail(path: String, max_dim: Option<u32>) -> XolenResult
     })
     .await
     .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn viewer_get_image_dimensions(path: String) -> XolenResult<ImageDimensions> {
+    tokio::task::spawn_blocking(move || get_image_dimensions(Path::new(&path)))
+        .await
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 // --- Phase 3: Disk Map, Encrypted Vault, App Manager, Git ---
@@ -995,6 +1004,7 @@ pub fn run() {
             viewer_sqlite_tables,
             viewer_sqlite_page,
             viewer_get_thumbnail,
+            viewer_get_image_dimensions,
             tool_disk_map,
             tool_disk_overview_targets,
             tool_disk_overview_scan_dir,

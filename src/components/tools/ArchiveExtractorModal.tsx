@@ -2,14 +2,13 @@ import React, { useEffect, useState } from "react";
 import {
   Archive,
   CornerLeftUp,
-  File,
-  Folder,
   FolderOpen,
   KeyRound,
   Minus,
   RefreshCw,
   X,
 } from "lucide-react";
+import { EntryIcon } from "../common/EntryIcon";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { formatBytes, joinPath, parentPath, pathBaseName } from "../../lib/format";
 import { useXolenStore } from "../../store/useXolenStore";
@@ -286,11 +285,14 @@ export const ArchiveExtractorModal: React.FC = () => {
                       onClick={() => handleOpenEntry(entry)}
                       className="flex min-w-0 flex-1 items-center gap-2 text-left"
                     >
-                      {entry.kind === "directory" ? (
-                        <Folder className="h-4 w-4 shrink-0 text-amber-400" />
-                      ) : (
-                        <File className="h-4 w-4 shrink-0 text-zinc-400" />
-                      )}
+                      <EntryIcon
+                        isDir={entry.kind === "directory"}
+                        isArchive={entry.kind === "archive"}
+                        isSymlink={entry.is_symlink}
+                        name={entry.name}
+                        extension={entry.extension}
+                        className="h-4 w-4"
+                      />
                       <span className="truncate text-zinc-200">{entry.name}</span>
                     </button>
 

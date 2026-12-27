@@ -142,7 +142,30 @@ export type ThemeId =
   | "xolen"
   | "nord"
   | "dracula"
-  | "solarized-light";
+  | "solarized-light"
+  | "catppuccin-mocha"
+  | "tokyo-night"
+  | "gruvbox-dark"
+  | "one-dark"
+  | "rose-pine"
+  | "monokai-pro"
+  | "everforest"
+  | "kanagawa"
+  | "solarized-dark"
+  | "github-dark"
+  | "catppuccin-latte"
+  | "gruvbox-light"
+  | "rose-pine-dawn"
+  | "github-light"
+  | "nord-light";
+
+export type IconStyleId =
+  | "outline"
+  | "filled"
+  | "flat"
+  | "macos"
+  | "neon"
+  | "minimal";
 
 export type ViewModeStyle =
   | "extra_large_icons"
@@ -184,6 +207,7 @@ export interface AppConfig {
   root_mode: boolean;
   toolbar_buttons: string[];
   theme?: ThemeId;
+  icon_style?: IconStyleId;
   dual_pane?: boolean;
   view_mode?: ViewModeStyle;
   group_by?: GroupByMode;

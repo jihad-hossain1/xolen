@@ -145,7 +145,353 @@
   --scrollbar-thumb-hover: #93a1a1;
 }
 
+/* 7. Catppuccin Mocha */
+:root[data-theme="catppuccin-mocha"] {
+  color-scheme: dark;
+  --color-zinc-950: #11111b;
+  --color-zinc-900: #1e1e2e;
+  --color-zinc-800: #313244;
+  --color-zinc-700: #45475a;
+  --color-zinc-600: #585b70;
+  --color-zinc-500: #7f849c;
+  --color-zinc-400: #a6adc8;
+  --color-zinc-300: #bac2de;
+  --color-zinc-200: #cdd6f4;
+  --color-zinc-100: #f5e0dc;
+  --color-amber-500: #cba6f7;
+  --color-amber-400: #d5b8f9;
+  --color-amber-300: #e2cdfb;
+  --color-amber-200: #efe2fd;
+  --color-amber-100: #f5e0dc;
+  --scrollbar-track: #11111b;
+  --scrollbar-thumb: #313244;
+  --scrollbar-thumb-hover: #45475a;
+}
+
+/* 8. Tokyo Night */
+:root[data-theme="tokyo-night"] {
+  color-scheme: dark;
+  --color-zinc-950: #16161e;
+  --color-zinc-900: #1a1b26;
+  --color-zinc-800: #24283b;
+  --color-zinc-700: #414868;
+  --color-zinc-600: #565f89;
+  --color-zinc-500: #737aa2;
+  --color-zinc-400: #9aa5ce;
+  --color-zinc-300: #a9b1d6;
+  --color-zinc-200: #c0caf5;
+  --color-zinc-100: #e0e8ff;
+  --color-amber-500: #7aa2f7;
+  --color-amber-400: #89b4fa;
+  --color-amber-300: #a6c8ff;
+  --color-amber-200: #c8deff;
+  --color-amber-100: #e0e8ff;
+  --scrollbar-track: #16161e;
+  --scrollbar-thumb: #24283b;
+  --scrollbar-thumb-hover: #414868;
+}
+
+/* 9. Gruvbox Dark */
+:root[data-theme="gruvbox-dark"] {
+  color-scheme: dark;
+  --color-zinc-950: #1d2021;
+  --color-zinc-900: #282828;
+  --color-zinc-800: #3c3836;
+  --color-zinc-700: #504945;
+  --color-zinc-600: #665c54;
+  --color-zinc-500: #928374;
+  --color-zinc-400: #a89984;
+  --color-zinc-300: #d5c4a1;
+  --color-zinc-200: #ebdbb2;
+  --color-zinc-100: #fbf1c7;
+  --color-amber-500: #fabd2f;
+  --color-amber-400: #fbc84a;
+  --color-amber-300: #fcd675;
+  --color-amber-200: #fde6a8;
+  --color-amber-100: #fbf1c7;
+  --scrollbar-track: #1d2021;
+  --scrollbar-thumb: #3c3836;
+  --scrollbar-thumb-hover: #504945;
+}
+
+/* 10. One Dark Pro */
+:root[data-theme="one-dark"] {
+  color-scheme: dark;
+  --color-zinc-950: #21252b;
+  --color-zinc-900: #282c34;
+  --color-zinc-800: #333842;
+  --color-zinc-700: #4b5263;
+  --color-zinc-600: #5c6370;
+  --color-zinc-500: #7f848e;
+  --color-zinc-400: #9da5b4;
+  --color-zinc-300: #abb2bf;
+  --color-zinc-200: #d7dae0;
+  --color-zinc-100: #f0f2f5;
+  --color-amber-500: #61afef;
+  --color-amber-400: #74bbf2;
+  --color-amber-300: #93cbf6;
+  --color-amber-200: #bce0fa;
+  --color-amber-100: #e6f4fe;
+  --scrollbar-track: #21252b;
+  --scrollbar-thumb: #333842;
+  --scrollbar-thumb-hover: #4b5263;
+}
+
+/* 11. Rosé Pine */
+:root[data-theme="rose-pine"] {
+  color-scheme: dark;
+  --color-zinc-950: #191724;
+  --color-zinc-900: #1f1d2e;
+  --color-zinc-800: #26233a;
+  --color-zinc-700: #403d52;
+  --color-zinc-600: #524f67;
+  --color-zinc-500: #6e6a86;
+  --color-zinc-400: #908caa;
+  --color-zinc-300: #c4c0d8;
+  --color-zinc-200: #e0def4;
+  --color-zinc-100: #f4f2fc;
+  --color-amber-500: #ebbcba;
+  --color-amber-400: #f0c9c7;
+  --color-amber-300: #f5d8d7;
+  --color-amber-200: #fae7e6;
+  --color-amber-100: #fff5f5;
+  --scrollbar-track: #191724;
+  --scrollbar-thumb: #26233a;
+  --scrollbar-thumb-hover: #403d52;
+}
+
+/* 12. Monokai Pro */
+:root[data-theme="monokai-pro"] {
+  color-scheme: dark;
+  --color-zinc-950: #221f22;
+  --color-zinc-900: #2d2a2e;
+  --color-zinc-800: #403e41;
+  --color-zinc-700: #5b595c;
+  --color-zinc-600: #727072;
+  --color-zinc-500: #939293;
+  --color-zinc-400: #b2b0b2;
+  --color-zinc-300: #d5d4d5;
+  --color-zinc-200: #edeceb;
+  --color-zinc-100: #fcfcfa;
+  --color-amber-500: #ffd866;
+  --color-amber-400: #ffe085;
+  --color-amber-300: #ffe9a3;
+  --color-amber-200: #fff2c7;
+  --color-amber-100: #fcfcfa;
+  --scrollbar-track: #221f22;
+  --scrollbar-thumb: #403e41;
+  --scrollbar-thumb-hover: #5b595c;
+}
+
+/* 13. Everforest Dark */
+:root[data-theme="everforest"] {
+  color-scheme: dark;
+  --color-zinc-950: #232a2e;
+  --color-zinc-900: #2d353b;
+  --color-zinc-800: #374145;
+  --color-zinc-700: #4f585e;
+  --color-zinc-600: #667277;
+  --color-zinc-500: #859289;
+  --color-zinc-400: #9da9a0;
+  --color-zinc-300: #c5c9b8;
+  --color-zinc-200: #d3c6aa;
+  --color-zinc-100: #ede6d3;
+  --color-amber-500: #a7c080;
+  --color-amber-400: #b6cc94;
+  --color-amber-300: #c7d9ab;
+  --color-amber-200: #dce8c8;
+  --color-amber-100: #f0f5e6;
+  --scrollbar-track: #232a2e;
+  --scrollbar-thumb: #374145;
+  --scrollbar-thumb-hover: #4f585e;
+}
+
+/* 14. Kanagawa Wave */
+:root[data-theme="kanagawa"] {
+  color-scheme: dark;
+  --color-zinc-950: #16161d;
+  --color-zinc-900: #1f1f28;
+  --color-zinc-800: #2a2a37;
+  --color-zinc-700: #363646;
+  --color-zinc-600: #54546d;
+  --color-zinc-500: #727169;
+  --color-zinc-400: #9e9b93;
+  --color-zinc-300: #c8c093;
+  --color-zinc-200: #dcd7ba;
+  --color-zinc-100: #f2ecbc;
+  --color-amber-500: #e6c384;
+  --color-amber-400: #ebd09b;
+  --color-amber-300: #f2dfb6;
+  --color-amber-200: #f7edd4;
+  --color-amber-100: #fcf6e8;
+  --scrollbar-track: #16161d;
+  --scrollbar-thumb: #2a2a37;
+  --scrollbar-thumb-hover: #363646;
+}
+
+/* 15. Solarized Dark */
+:root[data-theme="solarized-dark"] {
+  color-scheme: dark;
+  --color-zinc-950: #00212b;
+  --color-zinc-900: #002b36;
+  --color-zinc-800: #073642;
+  --color-zinc-700: #154d5c;
+  --color-zinc-600: #3c6975;
+  --color-zinc-500: #586e75;
+  --color-zinc-400: #839496;
+  --color-zinc-300: #93a1a1;
+  --color-zinc-200: #cbd5d1;
+  --color-zinc-100: #eee8d5;
+  --color-amber-500: #2aa198;
+  --color-amber-400: #3cb8ae;
+  --color-amber-300: #5fd1c7;
+  --color-amber-200: #97e6df;
+  --color-amber-100: #d1f7f4;
+  --scrollbar-track: #00212b;
+  --scrollbar-thumb: #073642;
+  --scrollbar-thumb-hover: #154d5c;
+}
+
+/* 16. GitHub Dark */
+:root[data-theme="github-dark"] {
+  color-scheme: dark;
+  --color-zinc-950: #0d1117;
+  --color-zinc-900: #161b22;
+  --color-zinc-800: #21262d;
+  --color-zinc-700: #30363d;
+  --color-zinc-600: #484f58;
+  --color-zinc-500: #6e7681;
+  --color-zinc-400: #8b949e;
+  --color-zinc-300: #b1bac4;
+  --color-zinc-200: #d0d7de;
+  --color-zinc-100: #f0f6fc;
+  --color-amber-500: #58a6ff;
+  --color-amber-400: #79c0ff;
+  --color-amber-300: #a5d6ff;
+  --color-amber-200: #cae8ff;
+  --color-amber-100: #f0f6fc;
+  --scrollbar-track: #0d1117;
+  --scrollbar-thumb: #21262d;
+  --scrollbar-thumb-hover: #30363d;
+}
+
+/* 17. Catppuccin Latte */
+:root[data-theme="catppuccin-latte"] {
+  color-scheme: light;
+  --color-zinc-950: #eff1f5;
+  --color-zinc-900: #e6e9ef;
+  --color-zinc-800: #dce0e8;
+  --color-zinc-700: #ccd0da;
+  --color-zinc-600: #acb0be;
+  --color-zinc-500: #7c7f93;
+  --color-zinc-400: #6c6f85;
+  --color-zinc-300: #5c5f77;
+  --color-zinc-200: #4c4f69;
+  --color-zinc-100: #303347;
+  --color-amber-500: #8839ef;
+  --color-amber-400: #722bd4;
+  --color-amber-300: #5d1fb5;
+  --color-amber-200: #481591;
+  --color-amber-100: #303347;
+  --scrollbar-track: #e6e9ef;
+  --scrollbar-thumb: #ccd0da;
+  --scrollbar-thumb-hover: #acb0be;
+}
+
+/* 18. Gruvbox Light */
+:root[data-theme="gruvbox-light"] {
+  color-scheme: light;
+  --color-zinc-950: #fbf1c7;
+  --color-zinc-900: #f2e5bc;
+  --color-zinc-800: #ebdbb2;
+  --color-zinc-700: #d5c4a1;
+  --color-zinc-600: #bdae93;
+  --color-zinc-500: #7c6f64;
+  --color-zinc-400: #665c54;
+  --color-zinc-300: #504945;
+  --color-zinc-200: #3c3836;
+  --color-zinc-100: #282828;
+  --color-amber-500: #b57614;
+  --color-amber-400: #9d630d;
+  --color-amber-300: #825008;
+  --color-amber-200: #633c04;
+  --color-amber-100: #282828;
+  --scrollbar-track: #f2e5bc;
+  --scrollbar-thumb: #d5c4a1;
+  --scrollbar-thumb-hover: #bdae93;
+}
+
+/* 19. Rosé Pine Dawn */
+:root[data-theme="rose-pine-dawn"] {
+  color-scheme: light;
+  --color-zinc-950: #faf4ed;
+  --color-zinc-900: #f2e9e1;
+  --color-zinc-800: #e8ded6;
+  --color-zinc-700: #dfdad9;
+  --color-zinc-600: #b4acc0;
+  --color-zinc-500: #9893a5;
+  --color-zinc-400: #797593;
+  --color-zinc-300: #575279;
+  --color-zinc-200: #403c5e;
+  --color-zinc-100: #2a2740;
+  --color-amber-500: #b4637a;
+  --color-amber-400: #9d4f66;
+  --color-amber-300: #853c52;
+  --color-amber-200: #692c3e;
+  --color-amber-100: #2a2740;
+  --scrollbar-track: #f2e9e1;
+  --scrollbar-thumb: #dfdad9;
+  --scrollbar-thumb-hover: #b4acc0;
+}
+
+/* 20. GitHub Light */
+:root[data-theme="github-light"] {
+  color-scheme: light;
+  --color-zinc-950: #ffffff;
+  --color-zinc-900: #f6f8fa;
+  --color-zinc-800: #eaeef2;
+  --color-zinc-700: #d0d7de;
+  --color-zinc-600: #afb8c1;
+  --color-zinc-500: #6e7781;
+  --color-zinc-400: #57606a;
+  --color-zinc-300: #424a53;
+  --color-zinc-200: #24292f;
+  --color-zinc-100: #1b1f24;
+  --color-amber-500: #0969da;
+  --color-amber-400: #0550ae;
+  --color-amber-300: #033d8b;
+  --color-amber-200: #0a3069;
+  --color-amber-100: #1b1f24;
+  --scrollbar-track: #f6f8fa;
+  --scrollbar-thumb: #d0d7de;
+  --scrollbar-thumb-hover: #afb8c1;
+}
+
+/* 21. Nord Snow Storm */
+:root[data-theme="nord-light"] {
+  color-scheme: light;
+  --color-zinc-950: #eceff4;
+  --color-zinc-900: #e5e9f0;
+  --color-zinc-800: #d8dee9;
+  --color-zinc-700: #c3cbd9;
+  --color-zinc-600: #9aa5b8;
+  --color-zinc-500: #6c7a94;
+  --color-zinc-400: #4c566a;
+  --color-zinc-300: #434c5e;
+  --color-zinc-200: #3b4252;
+  --color-zinc-100: #2e3440;
+  --color-amber-500: #5e81ac;
+  --color-amber-400: #4b6e99;
+  --color-amber-300: #3c5b82;
+  --color-amber-200: #2d4666;
+  --color-amber-100: #2e3440;
+  --scrollbar-track: #e5e9f0;
+  --scrollbar-thumb: #c3cbd9;
+  --scrollbar-thumb-hover: #9aa5b8;
+}
+
 /* Keep light-theme contrast crisp on primary accent buttons */
+:root[data-theme-mode="light"] .text-zinc-950,
 :root[data-theme="light"] .text-zinc-950,
 :root[data-theme="solarized-light"] .text-zinc-950 {
   color: #ffffff;
@@ -377,6 +723,10 @@ body,
   color: #38bdf8;
 }
 
+:root[data-theme-mode="light"] .hljs-keyword,
+:root[data-theme-mode="light"] .hljs-selector-tag,
+:root[data-theme-mode="light"] .hljs-built_in,
+:root[data-theme-mode="light"] .hljs-type,
 :root[data-theme="light"] .hljs-keyword,
 :root[data-theme="light"] .hljs-selector-tag,
 :root[data-theme="light"] .hljs-built_in,
@@ -388,6 +738,8 @@ body,
   color: #7c3aed;
 }
 
+:root[data-theme-mode="light"] .hljs-string,
+:root[data-theme-mode="light"] .hljs-attr,
 :root[data-theme="light"] .hljs-string,
 :root[data-theme="light"] .hljs-attr,
 :root[data-theme="solarized-light"] .hljs-string,
@@ -395,6 +747,8 @@ body,
   color: #047857;
 }
 
+:root[data-theme-mode="light"] .hljs-number,
+:root[data-theme-mode="light"] .hljs-literal,
 :root[data-theme="light"] .hljs-number,
 :root[data-theme="light"] .hljs-literal,
 :root[data-theme="solarized-light"] .hljs-number,
@@ -402,6 +756,8 @@ body,
   color: #c2410c;
 }
 
+:root[data-theme-mode="light"] .hljs-title,
+:root[data-theme-mode="light"] .hljs-section,
 :root[data-theme="light"] .hljs-title,
 :root[data-theme="light"] .hljs-section,
 :root[data-theme="solarized-light"] .hljs-title,

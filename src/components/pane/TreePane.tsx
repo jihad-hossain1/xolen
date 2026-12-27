@@ -1,22 +1,14 @@
 import React, { useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
-  Archive,
   ArrowLeft,
   ArrowRight,
   ChevronDown,
   ChevronRight,
   CornerLeftUp,
   Unplug,
-  File,
-  FileCode2,
-  FileImage,
-  FileText,
-  Folder,
-  FolderOpen,
   HardDrive,
   Home,
-  Link2,
   MoreVertical,
   RotateCcw,
   Star,
@@ -34,6 +26,10 @@ import {
   normalizeViewMode,
 } from "../../lib/viewModes";
 import { ContextMenu } from "./ContextMenu";
+import { ImageThumbnail } from "./ImageThumbnail";
+import { FileHoverTooltip } from "./FileHoverTooltip";
+import { EntryIcon } from "../common/EntryIcon";
+import { isPreviewableImage } from "../../lib/imagePreview";
 import type { PaneId, VfsEntry } from "../../types/vfs";
 
 interface TreePaneProps {
@@ -54,31 +50,34 @@ interface FlatTreeRow {
   isExpanded: boolean;
 }
 
-function getEntryIcon(entry: VfsEntry, isExpanded: boolean, sizeClass = "h-4 w-4") {
-  if (entry.kind === "directory") {
-    return isExpanded ? (
-      <FolderOpen className={`${sizeClass} shrink-0 text-amber-400`} />
-    ) : (
-      <Folder className={`${sizeClass} shrink-0 text-amber-400`} />
+function getEntryIcon(
+  entry: VfsEntry,
+  isExpanded: boolean,
+  sizeClass = "h-4 w-4",
+  thumbBoxClass?: string,
+  thumbMaxDim = 160,
+) {
+  if (isPreviewableImage(entry)) {
+    return (
+      <ImageThumbnail
+        entry={entry}
+        boxClassName={thumbBoxClass ?? sizeClass}
+        fallbackIconClassName={sizeClass}
+        maxDim={thumbMaxDim}
+      />
     );
   }
-  if (entry.kind === "archive") {
-    return <Archive className={`${sizeClass} shrink-0 text-purple-400`} />;
-  }
-  if (entry.is_symlink) {
-    return <Link2 className={`${sizeClass} shrink-0 text-cyan-400`} />;
-  }
-  const ext = entry.extension ?? "";
-  if (["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"].includes(ext)) {
-    return <FileImage className={`${sizeClass} shrink-0 text-emerald-400`} />;
-  }
-  if (["rs", "ts", "tsx", "js", "jsx", "py", "json", "toml", "yaml", "sh", "c", "cpp"].includes(ext)) {
-    return <FileCode2 className={`${sizeClass} shrink-0 text-sky-400`} />;
-  }
-  if (["md", "txt", "log", "pdf"].includes(ext)) {
-    return <FileText className={`${sizeClass} shrink-0 text-zinc-300`} />;
-  }
-  return <File className={`${sizeClass} shrink-0 text-zinc-400`} />;
+  return (
+    <EntryIcon
+      isDir={entry.kind === "directory"}
+      isExpanded={isExpanded}
+      isArchive={entry.kind === "archive"}
+      isSymlink={entry.is_symlink}
+      name={entry.name}
+      extension={entry.extension}
+      className={sizeClass}
+    />
+  );
 }
 
 export const TreePane: React.FC<TreePaneProps> = ({
@@ -121,9 +120,32 @@ export const TreePane: React.FC<TreePaneProps> = ({
     entry: VfsEntry;
   } | null>(null);
   const [selectedTrashIds, setSelectedTrashIds] = useState<string[]>([]);
+  const [hoverTip, setHoverTip] = useState<{
+    entry: VfsEntry;
+    x: number;
+    y: number;
+  } | null>(null);
 
   const parentRef = useRef<HTMLDivElement>(null);
   const longPressTimer = useRef<number | null>(null);
+  const hoverTimer = useRef<number | null>(null);
+
+  const clearHoverTip = () => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+    setHoverTip(null);
+  };
+
+  const scheduleHoverTip = (entry: VfsEntry, x: number, y: number) => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+    }
+    hoverTimer.current = window.setTimeout(() => {
+      setHoverTip({ entry, x, y });
+    }, 350);
+  };
 
   const clearLongPress = () => {
     if (longPressTimer.current !== null) {
@@ -433,6 +455,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
         <div
           ref={parentRef}
           onClick={handleBlankSpaceClick}
+          onScroll={clearHoverTip}
           className="min-h-0 flex-1 overflow-y-auto"
         >
           {pane.error && (
@@ -510,6 +533,12 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       }, 500);
                     }}
                     onTouchMove={clearLongPress}
+                    onMouseEnter={(e) => scheduleHoverTip(entry, e.clientX, e.clientY)}
+                    onMouseMove={(e) => {
+                      if (!hoverTip) scheduleHoverTip(entry, e.clientX, e.clientY);
+                    }}
+                    onMouseLeave={clearHoverTip}
+                    onMouseDown={clearHoverTip}
                     onTouchEnd={clearLongPress}
                     onTouchCancel={clearLongPress}
                     className={`group flex cursor-pointer items-center justify-between gap-2 pr-2 text-xs ${
@@ -652,6 +681,28 @@ export const TreePane: React.FC<TreePaneProps> = ({
                             ? "h-6 w-6"
                             : "h-4 w-4";
 
+                const thumbBoxClass =
+                  viewModeStyle === "extra_large_icons"
+                    ? "h-24 w-full"
+                    : viewModeStyle === "large_icons"
+                      ? "h-20 w-full"
+                      : viewModeStyle === "medium_icons"
+                        ? "h-14 w-full"
+                        : viewModeStyle === "tiles"
+                          ? "h-9 w-9"
+                          : viewModeStyle === "content"
+                            ? "h-7 w-7"
+                            : "h-4 w-4";
+
+                const thumbMaxDim =
+                  viewModeStyle === "extra_large_icons"
+                    ? 256
+                    : viewModeStyle === "large_icons"
+                      ? 192
+                      : viewModeStyle === "medium_icons"
+                        ? 144
+                        : 96;
+
                 return (
                   <div key={group.key || "__all__"}>
                     {groupByMode !== "none" && (
@@ -687,8 +738,16 @@ export const TreePane: React.FC<TreePaneProps> = ({
                               handleOpenEntry(entry, false);
                             }
                           },
+                          onMouseEnter: (e: React.MouseEvent) =>
+                            scheduleHoverTip(entry, e.clientX, e.clientY),
+                          onMouseMove: (e: React.MouseEvent) => {
+                            if (!hoverTip) scheduleHoverTip(entry, e.clientX, e.clientY);
+                          },
+                          onMouseLeave: clearHoverTip,
+                          onMouseDown: clearHoverTip,
                           onContextMenu: (e: React.MouseEvent) => {
                             e.preventDefault();
+                            clearHoverTip();
                             setFocused(paneId, entry.path);
                             setContextMenu({ x: e.clientX, y: e.clientY, entry });
                           },
@@ -700,7 +759,6 @@ export const TreePane: React.FC<TreePaneProps> = ({
                               key={entry.path}
                               {...commonHandlers}
                               className={`group relative flex cursor-pointer flex-col items-center gap-1.5 rounded-md border p-2 text-center text-xs ${baseState}`}
-                              title={entry.name}
                             >
                               {showCheckboxes && (
                                 <input
@@ -710,10 +768,10 @@ export const TreePane: React.FC<TreePaneProps> = ({
                                   onChange={() =>
                                     toggleSelect(paneId, entry.path, entry.kind === "directory")
                                   }
-                                  className={`absolute left-1.5 top-1.5 h-3.5 w-3.5 cursor-pointer accent-amber-500 transition-opacity ${checkboxVisibilityClass(isSelected)}`}
+                                  className={`absolute left-1.5 top-1.5 z-10 h-3.5 w-3.5 cursor-pointer accent-amber-500 transition-opacity ${checkboxVisibilityClass(isSelected)}`}
                                 />
                               )}
-                              {getEntryIcon(entry, false, iconSize)}
+                              {getEntryIcon(entry, false, iconSize, thumbBoxClass, thumbMaxDim)}
                               <span
                                 className={`line-clamp-2 w-full break-words text-[11px] leading-tight ${
                                   entry.is_hidden ? "opacity-60" : ""
@@ -744,7 +802,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                                   className={`h-3.5 w-3.5 shrink-0 cursor-pointer accent-amber-500 transition-opacity ${checkboxVisibilityClass(isSelected)}`}
                                 />
                               )}
-                              {getEntryIcon(entry, false, iconSize)}
+                              {getEntryIcon(entry, false, iconSize, thumbBoxClass, thumbMaxDim)}
                               <div className="min-w-0 flex-1">
                                 <div className={`truncate font-medium ${entry.is_hidden ? "opacity-60" : ""}`}>
                                   {displayName}
@@ -779,7 +837,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                                     className={`h-3.5 w-3.5 shrink-0 cursor-pointer accent-amber-500 transition-opacity ${checkboxVisibilityClass(isSelected)}`}
                                   />
                                 )}
-                                {getEntryIcon(entry, false, iconSize)}
+                                {getEntryIcon(entry, false, iconSize, thumbBoxClass, thumbMaxDim)}
                                 <div className="min-w-0 flex-1">
                                   <div className={`truncate font-medium ${entry.is_hidden ? "opacity-60" : ""}`}>
                                     {displayName}
@@ -851,6 +909,15 @@ export const TreePane: React.FC<TreePaneProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Hover File Details Tooltip */}
+      {hoverTip && !contextMenu && (
+        <FileHoverTooltip
+          entry={hoverTip.entry}
+          x={hoverTip.x}
+          y={hoverTip.y}
+        />
       )}
 
       {/* Right-Click Context Menu */}

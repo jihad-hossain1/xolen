@@ -4,6 +4,7 @@ import {
   Check,
   Columns2,
   Eye,
+  Folder,
   Info,
   LayoutGrid,
   Palette,
@@ -16,7 +17,9 @@ import {
 import { useXolenStore } from "../../store/useXolenStore";
 import { AboutTab } from "./AboutTab";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
+import { ICON_STYLE_OPTIONS, normalizeIconStyle } from "../../lib/iconStyles";
 import { normalizeThemeId, resolveTheme, THEME_OPTIONS } from "../../lib/themes";
+import { EntryIcon } from "../common/EntryIcon";
 import {
   GROUP_BY_OPTIONS,
   normalizeGroupBy,
@@ -83,6 +86,7 @@ const TABS: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
 export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   const config = useXolenStore((s) => s.config);
   const setTheme = useXolenStore((s) => s.setTheme);
+  const setIconStyle = useXolenStore((s) => s.setIconStyle);
   const setDualPane = useXolenStore((s) => s.setDualPane);
   const setViewModeStyle = useXolenStore((s) => s.setViewModeStyle);
   const setGroupBy = useXolenStore((s) => s.setGroupBy);
@@ -95,6 +99,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   const unhideAllFolders = useXolenStore((s) => s.unhideAllFolders);
 
   const [activeTab, setActiveTab] = useState<SettingsTab>("appearance");
+  const [themeFilter, setThemeFilter] = useState<"all" | "dark" | "light">("all");
   const [archiveTools, setArchiveTools] = useState<ArchiveToolStatus | null>(null);
 
   useEffect(() => {
@@ -106,7 +111,13 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
   }, [activeTab]);
 
   const activeTheme = normalizeThemeId(config.theme);
+  const activeIconStyle = normalizeIconStyle(config.icon_style);
   const resolvedTheme = resolveTheme(activeTheme);
+  const filteredThemes = THEME_OPTIONS.filter((t) => {
+    if (themeFilter === "all") return true;
+    if (t.id === "system") return true;
+    return themeFilter === "light" ? Boolean(t.isLight) : !t.isLight;
+  });
   const dualPane = config.dual_pane ?? true;
   const viewMode = normalizeViewMode(config.view_mode);
   const groupBy = normalizeGroupBy(config.group_by);
@@ -167,51 +178,127 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
           <div className="flex-1 space-y-5 overflow-y-auto p-4 text-xs">
             {/* Appearance Tab */}
             {activeTab === "appearance" && (
-              <div>
-                <div className="mb-2 flex items-center justify-between">
-                  <h3 className="flex items-center gap-1.5 font-semibold text-zinc-200">
-                    <Palette className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Appearance &amp; Theme</span>
-                  </h3>
-                  {activeTheme === "system" && (
-                    <span className="rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
-                      System currently: {resolvedTheme === "light" ? "Light" : "Dark"}
+              <div className="space-y-6">
+                {/* Directory & File Icon Styles */}
+                <div>
+                  <div className="mb-2 flex items-center justify-between">
+                    <h3 className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                      <Folder className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Directory &amp; File Icon Style</span>
+                    </h3>
+                    <span className="text-[10px] text-zinc-500">
+                      Applies across file panes, SFTP, Disk Map &amp; dialogs
                     </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {THEME_OPTIONS.map((t) => {
-                    const isSelected = activeTheme === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => void setTheme(t.id)}
-                        className={`flex flex-col gap-1.5 rounded-md border p-2.5 text-left transition-colors ${
-                          isSelected
-                            ? "border-amber-500 bg-amber-500/10"
-                            : "border-zinc-800 bg-zinc-950 hover:border-zinc-700"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-1">
-                            {t.swatches.map((hex, i) => (
-                              <span
-                                key={i}
-                                style={{ backgroundColor: hex }}
-                                className="h-3.5 w-3.5 rounded-full border border-zinc-600/60"
-                              />
-                            ))}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {ICON_STYLE_OPTIONS.map((opt) => {
+                      const isSelected = activeIconStyle === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => void setIconStyle(opt.id)}
+                          className={`flex flex-col gap-2 rounded-md border p-2.5 text-left transition-colors ${
+                            isSelected
+                              ? "border-amber-500 bg-amber-500/10"
+                              : "border-zinc-800 bg-zinc-950 hover:border-zinc-700"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 rounded bg-zinc-900/90 px-2 py-1">
+                              <EntryIcon category="folder" styleOverride={opt.id} className="h-4 w-4" />
+                              <EntryIcon category="folder-open" styleOverride={opt.id} className="h-4 w-4" />
+                              <EntryIcon category="code" styleOverride={opt.id} className="h-4 w-4" />
+                              <EntryIcon category="image" styleOverride={opt.id} className="h-4 w-4" />
+                              <EntryIcon category="archive" styleOverride={opt.id} className="h-4 w-4" />
+                            </div>
+                            {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
                           </div>
-                          {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                        </div>
-                        <div className="font-semibold text-zinc-100">{t.name}</div>
-                        <div className="line-clamp-2 text-[10px] text-zinc-400">
-                          {t.description}
-                        </div>
-                      </button>
-                    );
-                  })}
+                          <div>
+                            <div className="font-semibold text-zinc-100">{opt.name}</div>
+                            <div className="line-clamp-2 text-[10px] text-zinc-400">
+                              {opt.description}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Appearance & Theme Presets */}
+                <div>
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                        <Palette className="h-3.5 w-3.5 text-amber-400" />
+                        <span>Appearance &amp; Theme</span>
+                      </h3>
+                      <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                        {THEME_OPTIONS.length} presets
+                      </span>
+                      {activeTheme === "system" && (
+                        <span className="rounded bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-400">
+                          System: {resolvedTheme === "light" ? "Light" : "Dark"}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-950 p-0.5 text-[11px]">
+                      {(["all", "dark", "light"] as const).map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() => setThemeFilter(f)}
+                          className={`rounded px-2 py-0.5 capitalize transition-colors ${
+                            themeFilter === f
+                              ? "bg-amber-500 font-semibold text-zinc-950"
+                              : "text-zinc-400 hover:text-zinc-200"
+                          }`}
+                        >
+                          {f}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {filteredThemes.map((t) => {
+                      const isSelected = activeTheme === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => void setTheme(t.id)}
+                          className={`flex flex-col gap-1.5 rounded-md border p-2.5 text-left transition-colors ${
+                            isSelected
+                              ? "border-amber-500 bg-amber-500/10"
+                              : "border-zinc-800 bg-zinc-950 hover:border-zinc-700"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1">
+                              {t.swatches.map((hex, i) => (
+                                <span
+                                  key={i}
+                                  style={{ backgroundColor: hex }}
+                                  className="h-3.5 w-3.5 rounded-full border border-zinc-600/60"
+                                />
+                              ))}
+                              {t.id !== "system" && (
+                                <span className="ml-1 rounded bg-zinc-800/80 px-1 py-0.2 text-[9px] uppercase text-zinc-400">
+                                  {t.isLight ? "Light" : "Dark"}
+                                </span>
+                              )}
+                            </div>
+                            {isSelected && <Check className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                          </div>
+                          <div className="truncate font-semibold text-zinc-100">{t.name}</div>
+                          <div className="line-clamp-2 text-[10px] text-zinc-400">
+                            {t.description}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}

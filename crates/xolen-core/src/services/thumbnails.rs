@@ -7,8 +7,22 @@ use std::time::UNIX_EPOCH;
 
 use base64::Engine;
 use image::ImageFormat;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{XolenError, XolenResult};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageDimensions {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Reads full-resolution image dimensions from the file header without decoding pixels.
+pub fn get_image_dimensions(path: &Path) -> XolenResult<ImageDimensions> {
+    let (width, height) = image::image_dimensions(path)
+        .map_err(|e| XolenError::CommandFailed(format!("Image dimension read failed: {e}")))?;
+    Ok(ImageDimensions { width, height })
+}
 
 fn cache_dir() -> PathBuf {
     crate::platform::app_cache_dir().join("thumbnails")

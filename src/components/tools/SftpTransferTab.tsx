@@ -7,7 +7,6 @@ import {
   CornerLeftUp,
   Eye,
   EyeOff,
-  File,
   Folder,
   FolderOpen,
   FolderPlus,
@@ -25,6 +24,7 @@ import { formatBytes, parentPath } from "../../lib/format";
 import { resolveEffectiveHostConfig } from "../../lib/sshWorkspace";
 import { useXolenStore } from "../../store/useXolenStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
+import { EntryIcon } from "../common/EntryIcon";
 import type {
   RemoteUserInfo,
   SftpEntry,
@@ -687,11 +687,14 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
                     ) : (
                       <Square className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
                     )}
-                    {entry.kind === "directory" ? (
-                      <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    ) : (
-                      <File className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                    )}
+                    <EntryIcon
+                      isDir={entry.kind === "directory"}
+                      isArchive={entry.kind === "archive"}
+                      isSymlink={entry.is_symlink}
+                      name={entry.name}
+                      extension={entry.extension}
+                      className="h-3.5 w-3.5"
+                    />
                     <span
                       className={`truncate text-zinc-200 ${
                         entry.is_hidden ? "opacity-70" : ""
@@ -934,11 +937,11 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
                       ) : (
                         <Square className="h-3.5 w-3.5 shrink-0 text-zinc-600" />
                       )}
-                      {entry.is_dir ? (
-                        <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      ) : (
-                        <File className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                      )}
+                      <EntryIcon
+                        isDir={entry.is_dir}
+                        name={entry.name}
+                        className="h-3.5 w-3.5"
+                      />
                       <span
                         className={`truncate text-zinc-200 ${
                           entry.name.startsWith(".") ? "opacity-70" : ""
@@ -1056,11 +1059,11 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
                   const entry = remoteEntries.find((e) => e.path === p);
                   return (
                     <div key={p} className="flex items-center gap-2 truncate text-zinc-200">
-                      {entry?.is_dir ? (
-                        <Folder className="h-3 w-3 shrink-0 text-amber-400" />
-                      ) : (
-                        <File className="h-3 w-3 shrink-0 text-zinc-400" />
-                      )}
+                      <EntryIcon
+                        isDir={Boolean(entry?.is_dir)}
+                        name={entry?.name ?? p}
+                        className="h-3 w-3"
+                      />
                       <span className="truncate">{p}</span>
                       {entry?.is_dir && (
                         <span className="shrink-0 rounded bg-rose-500/20 px-1 text-[9px] text-rose-300">

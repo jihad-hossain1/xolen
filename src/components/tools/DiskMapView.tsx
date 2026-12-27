@@ -4,8 +4,6 @@ import {
   Check,
   Copy,
   CornerLeftUp,
-  File,
-  Folder,
   FolderOpen,
   HardDrive,
   LayoutGrid,
@@ -22,6 +20,7 @@ import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 import { DevCleanupPanel } from "./DevCleanupPanel";
 import { ContainerCleanupPanel } from "./ContainerCleanupPanel";
 import { DiskMapOverview } from "./DiskMapOverview";
+import { EntryIcon } from "../common/EntryIcon";
 import type { DiskNode } from "../../types/vfs";
 
 const TREEMAP_COLORS = [
@@ -445,11 +444,11 @@ export const DiskMapView: React.FC = () => {
                       onClick={() => drillInto(child)}
                       className="flex min-w-0 flex-1 items-center gap-2 text-left"
                     >
-                      {child.is_dir ? (
-                        <Folder className="h-4 w-4 shrink-0 text-amber-400" />
-                      ) : (
-                        <File className="h-4 w-4 shrink-0 text-zinc-400" />
-                      )}
+                      <EntryIcon
+                        isDir={child.is_dir}
+                        name={child.name}
+                        className="h-4 w-4"
+                      />
                       <span className="truncate font-medium text-zinc-200">{child.name}</span>
                     </button>
 

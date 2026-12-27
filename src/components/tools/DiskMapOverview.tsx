@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo } from "react";
 import {
-  Folder,
   FolderOpen,
   HardDrive,
   Lock,
@@ -8,6 +7,7 @@ import {
   Play,
   RefreshCw,
 } from "lucide-react";
+import { EntryIcon } from "../common/EntryIcon";
 import { formatBytes } from "../../lib/format";
 import {
   buildStackedSegments,
@@ -434,7 +434,7 @@ export const DiskMapOverview: React.FC<DiskMapOverviewProps> = ({
                         {item.is_restricted ? (
                           <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-500" />
                         ) : (
-                          <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          <EntryIcon isDir className="h-3.5 w-3.5" />
                         )}
                         <span
                           className="truncate font-medium text-zinc-200"

@@ -189,8 +189,11 @@ export const ipc = {
   sqlitePage: (path: string, table: string, limit: number, offset: number) =>
     invoke<SqlitePageResult>("viewer_sqlite_page", { path, table, limit, offset }),
 
-  getThumbnail: (path: string, maxDim = 64) =>
+  getThumbnail: (path: string, maxDim = 96) =>
     invoke<string>("viewer_get_thumbnail", { path, maxDim }),
+
+  getImageDimensions: (path: string) =>
+    invoke<{ width: number; height: number }>("viewer_get_image_dimensions", { path }),
 
   // --- Phase 3: Disk Map, Vault, App Manager, Git ---
   diskMap: (rootPath: string, maxDepth = 4) =>

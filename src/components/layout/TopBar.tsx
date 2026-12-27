@@ -476,9 +476,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
 
           {showThemeMenu && (
-            <div className="absolute right-0 top-8 z-50 w-52 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
-              <div className="border-b border-zinc-800 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
-                Theme
+            <div className="absolute right-0 top-8 z-50 max-h-80 w-56 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
+              <div className="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-900 px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+                Themes ({THEME_OPTIONS.length})
               </div>
               {THEME_OPTIONS.map((t) => (
                 <button

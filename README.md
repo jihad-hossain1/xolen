@@ -58,11 +58,13 @@ A fast, **X-plore-inspired dual-pane file manager for Linux**, built with **Taur
 - **Built-in SSH Shell:** Clicking **SSH** in the TopBar opens a dropdown with **Quick Connect** (opens the compact **SSH Quick-Launch dialog** with single-line `user@host[:port]` Quick Connect, searchable saved hosts with instant Connect / SFTP / External Terminal actions, open workspace switcher, Local Shell, and **Open Full SSH Workspace**) and **Open SSH Workspace** (directly opens or focuses the dedicated full-area SSH workspace page), backed by an interactive PTY SSH workspace with saved hosts, groups, keychain identities, snippets, SFTP transfer tab, split panes, live terminal themes, **offline-first JSON Export/Import (with Host IP duplicate detection)** & **optional Cloud Sync via external APIs + SWR** (`login`, `register`, `forgot-password`, `me` session, `configs` prefetch/sync), **Smart Tab keyword & most-used command suggestions** (ranked by usage frequency, saved snippets, and built-in Linux/Docker/Git commands with automatic pass-through to remote bash/zsh for file paths), plus an **Android-only full-viewport mobile terminal dock** (compact session pill bar, customizable scrollable quick-key strip, sticky `Ctrl`/`Alt` modifiers, full 2-column extended keyboard with `tmux` macros & `F1–F12`, Snippets/History tabs, font size & font family picker, and touch-drag cursor mode).
 - **Embedded LAN Web File Server (WiFi / PC Browser Access):** Toggleable **Axum** HTTP server serving a responsive dark Web UI (browse, download, multi-file upload) with path-traversal protection, optional **PIN auth**, LAN IP detection, and a live **QR code** for phone/tablet access.
 
-### 7. Themes & Customization
-- **7 Built-in Themes:**
+### 7. Themes, Icon Styles & Customization
+- **22 Built-in Themes (System Auto + 14 Dark + 7 Light):**
   - **System (Auto)** *(default)* — tracks your OS Light/Dark theme live (`Paper Light` ↔ `Obsidian Dark`)
-  - **Obsidian Dark** · **Paper Light** · **XOLEN Classic** (slate-teal) · **Nord** · **Dracula** · **Solarized Light**
-  - Switch via **Settings** (visual swatch cards) or the quick **Palette** dropdown in the **Top Bar**.
+  - **Dark Presets:** Obsidian Dark · XOLEN Classic · Nord · Dracula · Catppuccin Mocha · Tokyo Night · Gruvbox Dark · One Dark Pro · Rosé Pine · Monokai Pro · Everforest Dark · Kanagawa Wave · Solarized Dark · GitHub Dark
+  - **Light Presets:** Paper Light · Solarized Light · Catppuccin Latte · Gruvbox Light · Rosé Pine Dawn · GitHub Light · Nord Snow Storm
+  - Switch via **Settings → Appearance** (with **All / Dark / Light** filter pills & swatch cards) or the scrollable **Palette** dropdown in the **Top Bar**.
+- **6 Directory & File Icon Styles:** Choose from **Classic Outline**, **Filled Solid**, **Vibrant Flat**, **macOS Layered**, **Neon Cyber**, and **Minimal Monochrome** in **Settings → Appearance** (with live 5-icon previews); applies immediately across file panes, SFTP, Disk Map, Search, Archive Extractor, and Folder Picker.
 - **Configurable Center Action Bar:** Show/hide individual toolbar buttons in Settings.
 - **Persistence:** App settings stored in `~/.config/xolen/config.json` (plus `localStorage` theme cache for flash-free startup).
 

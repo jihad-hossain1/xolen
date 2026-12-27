@@ -3,6 +3,7 @@ import { CornerLeftUp, Folder, HardDrive, Home, ShieldAlert, X } from "lucide-re
 import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { parentPath, splitPathBreadcrumbs } from "../../lib/format";
 import { useXolenStore } from "../../store/useXolenStore";
+import { EntryIcon } from "../common/EntryIcon";
 import type { VfsEntry } from "../../types/vfs";
 
 interface FolderPickerDialogProps {
@@ -256,7 +257,7 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
                   onClick={() => setCurrentPath(dir.path)}
                   className="flex w-full items-center gap-2 rounded px-2.5 py-1.5 text-left text-zinc-200 hover:bg-zinc-800"
                 >
-                  <Folder className="h-4 w-4 shrink-0 text-amber-400" />
+                  <EntryIcon isDir className="h-4 w-4" />
                   <span className="truncate">{dir.name}</span>
                 </button>
               ))}

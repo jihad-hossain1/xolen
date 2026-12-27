@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { Folder, File, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes, parentPath } from "../../lib/format";
 import { useXolenStore } from "../../store/useXolenStore";
+import { EntryIcon } from "../common/EntryIcon";
 import type { SearchHit } from "../../types/vfs";
 
 interface SearchDialogProps {
@@ -152,11 +153,14 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 truncate">
-                  {hit.entry.kind === "directory" ? (
-                    <Folder className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                  ) : (
-                    <File className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                  )}
+                  <EntryIcon
+                    isDir={hit.entry.kind === "directory"}
+                    isArchive={hit.entry.kind === "archive"}
+                    isSymlink={hit.entry.is_symlink}
+                    name={hit.entry.name}
+                    extension={hit.entry.extension}
+                    className="h-3.5 w-3.5"
+                  />
                   <span className="font-medium text-zinc-100">{hit.entry.name}</span>
                   <span className="truncate font-mono text-[11px] text-zinc-500">
                     {hit.entry.path}

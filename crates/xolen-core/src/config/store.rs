@@ -16,6 +16,10 @@ fn default_theme() -> String {
     "system".to_string()
 }
 
+fn default_icon_style() -> String {
+    "outline".to_string()
+}
+
 fn default_true() -> bool {
     true
 }
@@ -56,6 +60,8 @@ pub struct AppConfig {
     pub toolbar_buttons: Vec<String>,
     #[serde(default = "default_theme")]
     pub theme: String,
+    #[serde(default = "default_icon_style")]
+    pub icon_style: String,
     #[serde(default = "default_true")]
     pub dual_pane: bool,
     #[serde(default = "default_view_mode")]
@@ -131,6 +137,7 @@ impl Default for AppConfig {
                 "refresh".to_string(),
             ],
             theme: default_theme(),
+            icon_style: default_icon_style(),
             dual_pane: true,
             view_mode: default_view_mode(),
             group_by: default_group_by(),

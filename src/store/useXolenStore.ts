@@ -22,6 +22,7 @@ import type {
   DriveInfo,
   GitRepoSummary,
   GroupByMode,
+  IconStyleId,
   JobKind,
   JobProgress,
   ListOptions,
@@ -269,6 +270,7 @@ interface XolenStore {
   toggleDualPane: () => Promise<void>;
   setDualPane: (enabled: boolean) => Promise<void>;
   setTheme: (theme: ThemeId) => Promise<void>;
+  setIconStyle: (iconStyle: IconStyleId) => Promise<void>;
   setSort: (field: SortField, order: SortOrder) => Promise<void>;
   setViewModeStyle: (mode: ViewModeStyle) => Promise<void>;
   setGroupBy: (groupBy: GroupByMode) => Promise<void>;
@@ -360,6 +362,7 @@ const DEFAULT_CONFIG: AppConfig = {
     "refresh",
   ],
   theme: readCachedTheme(),
+  icon_style: "outline",
   dual_pane: true,
   view_mode: "details",
   group_by: "none",
@@ -1494,6 +1497,12 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   setTheme: async (theme) => {
     applyThemeToDocument(theme);
     const nextCfg = { ...get().config, theme };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  setIconStyle: async (icon_style) => {
+    const nextCfg = { ...get().config, icon_style };
     set({ config: nextCfg });
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   },

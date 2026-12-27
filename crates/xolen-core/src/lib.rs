@@ -458,6 +458,35 @@ mod tests {
     }
 
     #[test]
+    fn image_dimensions_reads_png_header() {
+        let dir = TempDir::new().unwrap();
+        let img_path = dir.path().join("sample.png");
+        let img = image::RgbImage::new(12, 8);
+        img.save(&img_path).unwrap();
+
+        let dims = crate::services::thumbnails::get_image_dimensions(&img_path).unwrap();
+        assert_eq!(dims.width, 12);
+        assert_eq!(dims.height, 8);
+    }
+
+    #[test]
+    fn app_config_defaults_missing_icon_style_to_outline() {
+        let legacy_json = r#"{
+            "favorites": [],
+            "hidden_paths": [],
+            "show_hidden": false,
+            "folders_first": true,
+            "sort_field": "name",
+            "sort_order": "asc",
+            "root_mode": false,
+            "toolbar_buttons": []
+        }"#;
+        let cfg: crate::config::store::AppConfig = serde_json::from_str(legacy_json).unwrap();
+        assert_eq!(cfg.theme, "system");
+        assert_eq!(cfg.icon_style, "outline");
+    }
+
+    #[test]
     fn lan_server_parses_device_label_from_user_agent() {
         assert_eq!(
             crate::services::lan_server::parse_device_label(Some(
