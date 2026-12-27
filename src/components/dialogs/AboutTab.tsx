@@ -3,18 +3,34 @@ import {
   Archive,
   Check,
   Copy,
+  Download,
+  ExternalLink,
   Eye,
   FolderKanban,
   Globe,
   HardDrive,
   Info,
   Keyboard,
+  Loader2,
   Lock,
   Palette,
+  RefreshCw,
+  ShieldCheck,
   Terminal,
   Wrench,
 } from "lucide-react";
 import pkg from "../../../package.json";
+import {
+  formatBytesCompact,
+  formatLastCheckedLabel,
+  getPackageKindLabel,
+} from "../../lib/updater";
+import {
+  downloadAndInstallUpdate,
+  refreshDetectedPackageKind,
+  runUpdateCheck,
+} from "../../lib/updaterActions";
+import { ipc, isTauriRuntime } from "../../lib/ipc";
 import { useXolenStore } from "../../store/useXolenStore";
 import { XolenLogo } from "../common/XolenLogo";
 
@@ -130,7 +146,41 @@ const SHORTCUTS = [
 
 export const AboutTab: React.FC = () => {
   const platform = useXolenStore((s) => s.platform);
+  const config = useXolenStore((s) => s.config);
+  const updateUpdaterConfig = useXolenStore((s) => s.updateUpdaterConfig);
+  const updateCheckResult = useXolenStore((s) => s.updateCheckResult);
+  const updateCheckLoading = useXolenStore((s) => s.updateCheckLoading);
+  const updateCheckError = useXolenStore((s) => s.updateCheckError);
+  const updatePackageKind = useXolenStore((s) => s.updatePackageKind);
+  const updateDownloading = useXolenStore((s) => s.updateDownloading);
+  const updateInstalling = useXolenStore((s) => s.updateInstalling);
+  const updateProgress = useXolenStore((s) => s.updateProgress);
+  const updateDownloadedPath = useXolenStore((s) => s.updateDownloadedPath);
   const [copied, setCopied] = useState(false);
+
+  React.useEffect(() => {
+    if (!updatePackageKind) {
+      void refreshDetectedPackageKind();
+    }
+  }, [updatePackageKind]);
+
+  const progressPct =
+    updateProgress && updateProgress.total_bytes > 0
+      ? Math.min(
+          100,
+          Math.round((updateProgress.downloaded_bytes / updateProgress.total_bytes) * 100),
+        )
+      : 0;
+
+  const openReleaseUrl = (url: string) => {
+    if (isTauriRuntime() && platform.platform !== "android" && platform.platform !== "ios") {
+      void ipc.openSystem(url).catch(() => {
+        window.open(url, "_blank", "noopener,noreferrer");
+      });
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  };
 
   const version = pkg.version;
   const platformLabel =
@@ -208,6 +258,182 @@ export const AboutTab: React.FC = () => {
             </>
           )}
         </button>
+      </div>
+
+      {/* Updates & Self-Reinstall Card */}
+      <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+              <span className="text-xs font-semibold text-zinc-100">
+                Updates &amp; Self-Reinstall
+              </span>
+              <span className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300">
+                {getPackageKindLabel(updatePackageKind || platform.platform)}
+              </span>
+            </div>
+            <p className="text-[11px] text-zinc-400">
+              Last checked:{" "}
+              <span className="text-zinc-200">
+                {formatLastCheckedLabel(config.update_last_checked_secs)}
+              </span>
+            </p>
+            {updateCheckResult?.update_available && (
+              <p className="text-[11px] font-medium text-amber-400">
+                New version v{updateCheckResult.latest_version} available
+                {updateCheckResult.asset?.sha256 ? " · SHA-256 verified manifest" : ""}
+              </p>
+            )}
+            {updateCheckResult && !updateCheckResult.update_available && (
+              <p className="text-[11px] text-emerald-400">
+                Up to date (v{pkg.version}).
+              </p>
+            )}
+            {updateCheckError && (
+              <p className="text-[11px] text-rose-400">{updateCheckError}</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={updateCheckLoading || updateDownloading || updateInstalling}
+              onClick={() => void runUpdateCheck({ manual: true })}
+              className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-[11px] font-medium text-zinc-100 hover:bg-zinc-700 disabled:opacity-60"
+            >
+              {updateCheckLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
+              )}
+              Check for Updates
+            </button>
+
+            {updateCheckResult && (
+              <button
+                type="button"
+                disabled={updateDownloading || updateInstalling}
+                onClick={() => void downloadAndInstallUpdate(updateCheckResult)}
+                className="flex items-center gap-1.5 rounded bg-amber-500 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-950 hover:bg-amber-400 disabled:opacity-60"
+              >
+                {updateDownloading || updateInstalling ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                {updateDownloading
+                  ? "Downloading…"
+                  : updateInstalling
+                    ? "Installing…"
+                    : updateDownloadedPath
+                      ? "Install Now"
+                      : updateCheckResult.update_available
+                        ? `Update to v${updateCheckResult.latest_version}`
+                        : "Reinstall Latest"}
+              </button>
+            )}
+
+            {updateCheckResult?.release_url && (
+              <button
+                type="button"
+                onClick={() => openReleaseUrl(updateCheckResult.release_url)}
+                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-800"
+                title="Open release notes on GitHub"
+              >
+                <ExternalLink className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {updateDownloading && updateProgress && (
+          <div className="space-y-1">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+              <div
+                className="h-full bg-amber-500 transition-all"
+                style={{ width: `${updateProgress.total_bytes > 0 ? progressPct : 30}%` }}
+              />
+            </div>
+            <div className="flex justify-between font-mono text-[10px] text-zinc-400">
+              <span className="truncate">{updateProgress.file_name}</span>
+              <span>
+                {formatBytesCompact(updateProgress.downloaded_bytes)}
+                {updateProgress.total_bytes > 0
+                  ? ` / ${formatBytesCompact(updateProgress.total_bytes)} (${progressPct}%)`
+                  : ""}
+              </span>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <label className="flex cursor-pointer items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-2">
+            <div>
+              <div className="font-medium text-zinc-200">Auto-check (12h)</div>
+              <div className="text-[10px] text-zinc-400">Check on startup</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={config.update_auto_check ?? true}
+              onChange={(e) =>
+                void updateUpdaterConfig({ update_auto_check: e.target.checked })
+              }
+              className="h-3.5 w-3.5 accent-amber-500"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-2">
+            <div>
+              <div className="font-medium text-zinc-200">Auto-download</div>
+              <div className="text-[10px] text-zinc-400">Stage verified file</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={config.update_auto_download ?? false}
+              onChange={(e) =>
+                void updateUpdaterConfig({ update_auto_download: e.target.checked })
+              }
+              className="h-3.5 w-3.5 accent-amber-500"
+            />
+          </label>
+
+          <label className="flex cursor-pointer items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900/60 px-2.5 py-2">
+            <div>
+              <div className="font-medium text-zinc-200">Anonymous stats</div>
+              <div className="text-[10px] text-zinc-400">Install ID &amp; version only</div>
+            </div>
+            <input
+              type="checkbox"
+              checked={config.update_telemetry_enabled ?? true}
+              onChange={(e) =>
+                void updateUpdaterConfig({ update_telemetry_enabled: e.target.checked })
+              }
+              className="h-3.5 w-3.5 accent-amber-500"
+            />
+          </label>
+        </div>
+
+        {config.update_skipped_version && (
+          <div className="flex items-center justify-between rounded border border-zinc-800 bg-zinc-900/40 px-2.5 py-1.5 text-[11px] text-zinc-400">
+            <span>
+              Skipped version:{" "}
+              <code className="text-zinc-200">v{config.update_skipped_version}</code>
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                void updateUpdaterConfig({
+                  update_skipped_version: "",
+                  update_snoozed_until_secs: 0,
+                })
+              }
+              className="text-amber-400 hover:underline"
+            >
+              Reset skip
+            </button>
+          </div>
+        )}
       </div>
 
       {/* All Features */}

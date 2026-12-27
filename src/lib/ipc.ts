@@ -47,6 +47,10 @@ import type {
   SshWorkspaceData,
   TextFileContent,
   TrashEntry,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateInstallOutcome,
+  InstallPingPayload,
   VaultEntry,
   VaultInitResult,
   VaultStatus,
@@ -499,4 +503,23 @@ export const ipc = {
 
   onSftpProgress: (cb: (payload: SftpTransferProgress) => void): Promise<UnlistenFn> =>
     listen<SftpTransferProgress>("sftp-progress", (ev) => cb(ev.payload)),
+
+  updaterPackageKind: () => invoke<string>("updater_package_kind"),
+
+  updaterCheck: (currentVersion: string) =>
+    invoke<UpdateCheckResult>("updater_check", { currentVersion }),
+
+  updaterDownload: (url: string, fileName: string, expectedSha256: string | null) =>
+    invoke<string>("updater_download", { url, fileName, expectedSha256 }),
+
+  updaterInstall: (filePath: string, packageKind: string) =>
+    invoke<UpdateInstallOutcome>("updater_install", { filePath, packageKind }),
+
+  updaterPing: (pingUrl: string, payload: InstallPingPayload) =>
+    invoke<void>("updater_ping", { pingUrl, payload }),
+
+  onUpdaterProgress: (
+    cb: (payload: UpdateDownloadProgress) => void,
+  ): Promise<UnlistenFn> =>
+    listen<UpdateDownloadProgress>("updater:progress", (ev) => cb(ev.payload)),
 };

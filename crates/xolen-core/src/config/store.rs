@@ -186,6 +186,20 @@ pub struct AppConfig {
     pub search_history: Vec<SearchHistoryEntry>,
     #[serde(default)]
     pub search_presets: Vec<SearchFilterPreset>,
+    #[serde(default = "default_true")]
+    pub update_auto_check: bool,
+    #[serde(default)]
+    pub update_auto_download: bool,
+    #[serde(default = "default_true")]
+    pub update_telemetry_enabled: bool,
+    #[serde(default)]
+    pub update_install_id: String,
+    #[serde(default)]
+    pub update_last_checked_secs: u64,
+    #[serde(default)]
+    pub update_skipped_version: String,
+    #[serde(default)]
+    pub update_snoozed_until_secs: u64,
 }
 
 impl Default for AppConfig {
@@ -259,6 +273,13 @@ impl Default for AppConfig {
             lan_server_profiles: Vec::new(),
             search_history: Vec::new(),
             search_presets: Vec::new(),
+            update_auto_check: true,
+            update_auto_download: false,
+            update_telemetry_enabled: true,
+            update_install_id: String::new(),
+            update_last_checked_secs: 0,
+            update_skipped_version: String::new(),
+            update_snoozed_until_secs: 0,
         }
     }
 }

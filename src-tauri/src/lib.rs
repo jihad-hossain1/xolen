@@ -57,6 +57,11 @@ use xolen_core::services::ssh_shell::{
 use xolen_core::services::thumbnails::{
     get_image_dimensions, get_image_thumbnail_data_uri, ImageDimensions,
 };
+use xolen_core::services::updater::{
+    check_for_updates, detect_package_kind, download_update, install_update_package,
+    send_install_ping, InstallPingPayload, UpdateCheckResult, UpdateDownloadProgress,
+    UpdateInstallOutcome,
+};
 use xolen_core::services::vault::{VaultEntry, VaultInitResult, VaultService, VaultStatus};
 use xolen_core::tools::batch_rename::{
     apply_batch_rename, preview_batch_rename, BatchRenamePreviewItem, BatchRenameRule,
@@ -387,6 +392,45 @@ fn tool_search_cancel(state: State<'_, AppState>, search_id: String) {
     if let Some(token) = state.searches.lock().unwrap().remove(&search_id) {
         token.cancel();
     }
+}
+
+#[tauri::command]
+async fn updater_package_kind() -> XolenResult<String> {
+    tokio::task::spawn_blocking(detect_package_kind)
+        .await
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))
+}
+
+#[tauri::command]
+async fn updater_check(current_version: String) -> XolenResult<UpdateCheckResult> {
+    check_for_updates(&current_version).await
+}
+
+#[tauri::command]
+async fn updater_download(
+    app: tauri::AppHandle,
+    url: String,
+    file_name: String,
+    expected_sha256: Option<String>,
+) -> XolenResult<String> {
+    let app_handle = app.clone();
+    let on_progress = Arc::new(move |evt: UpdateDownloadProgress| {
+        let _ = app_handle.emit("updater:progress", evt);
+    });
+    let path = download_update(&url, &file_name, expected_sha256.as_deref(), Some(on_progress)).await?;
+    Ok(path.to_string_lossy().to_string())
+}
+
+#[tauri::command]
+async fn updater_install(file_path: String, package_kind: String) -> XolenResult<UpdateInstallOutcome> {
+    tokio::task::spawn_blocking(move || install_update_package(Path::new(&file_path), &package_kind))
+        .await
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+async fn updater_ping(ping_url: String, payload: InstallPingPayload) -> XolenResult<()> {
+    send_install_ping(&ping_url, payload).await
 }
 
 #[tauri::command]
@@ -1266,6 +1310,11 @@ pub fn run() {
             tool_batch_rename_apply,
             tool_search,
             tool_search_cancel,
+            updater_package_kind,
+            updater_check,
+            updater_download,
+            updater_install,
+            updater_ping,
             config_load,
             config_save,
             archive_tool_status,

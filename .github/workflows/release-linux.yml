@@ -110,6 +110,7 @@ jobs:
       VITE_FEEDBACK_API_KEY: ${{ secrets.VITE_FEEDBACK_API_KEY }}
       VITE_SSH_SYNC_API_URL: ${{ secrets.VITE_SSH_SYNC_API_URL || vars.VITE_SSH_SYNC_API_URL }}
       VITE_SSH_SYNC_API_KEY: ${{ secrets.VITE_SSH_SYNC_API_KEY }}
+      VITE_UPDATE_PING_URL: ${{ secrets.VITE_UPDATE_PING_URL || vars.VITE_UPDATE_PING_URL }}
     steps:
       - uses: actions/checkout@v7
 

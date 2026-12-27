@@ -282,6 +282,13 @@ export interface AppConfig {
   lan_server_profiles?: LanServerProfile[];
   search_history?: SearchHistoryEntry[];
   search_presets?: SearchFilterPreset[];
+  update_auto_check?: boolean;
+  update_auto_download?: boolean;
+  update_telemetry_enabled?: boolean;
+  update_install_id?: string;
+  update_last_checked_secs?: number;
+  update_skipped_version?: string;
+  update_snoozed_until_secs?: number;
 }
 
 export interface LanServerProfile {
@@ -720,6 +727,51 @@ export interface ContainerScanResult {
   docker_available: boolean;
   podman_available: boolean;
   images: ContainerImageInfo[];
+}
+
+export interface UpdateAsset {
+  name: string;
+  url: string;
+  size: number;
+  sha256?: string | null;
+  signature?: string | null;
+}
+
+export interface UpdateCheckResult {
+  current_version: string;
+  latest_version: string;
+  update_available: boolean;
+  package_kind: string;
+  os: string;
+  arch: string;
+  notes: string;
+  published_at?: string | null;
+  release_url: string;
+  asset?: UpdateAsset | null;
+  source: string;
+}
+
+export interface UpdateDownloadProgress {
+  file_name: string;
+  downloaded_bytes: number;
+  total_bytes: number;
+  done: boolean;
+}
+
+export interface UpdateInstallOutcome {
+  action: "relaunched" | "installer_launched" | "installed" | "android_bridge" | "open_browser" | string;
+  file_path: string;
+  message: string;
+}
+
+export interface InstallPingPayload {
+  install_id: string;
+  version: string;
+  os: string;
+  arch: string;
+  package_kind: string;
+  event: "check" | "updated" | string;
+  timestamp_secs: number;
 }
 
 

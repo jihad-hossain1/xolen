@@ -1670,4 +1670,135 @@ ubuntu:x:1000:1000::/home/ubuntu:/bin/bash
         delete_managed_key_in_dir(tmp.path(), "id-test-1").unwrap();
         assert!(!std::path::Path::new(&paths.key_path).exists());
     }
+
+    #[test]
+    fn updater_semver_and_newer_version() {
+        use crate::services::updater::{is_newer_version, parse_semver};
+
+        assert_eq!(parse_semver("1.2.3"), Some((1, 2, 3)));
+        assert_eq!(parse_semver("v1.2.3"), Some((1, 2, 3)));
+        assert_eq!(parse_semver("V2.4.0-beta.1+meta"), Some((2, 4, 0)));
+        assert_eq!(parse_semver("invalid"), None);
+
+        assert!(is_newer_version("1.2.3", "1.2.4"));
+        assert!(is_newer_version("1.2.3", "v1.3.0"));
+        assert!(is_newer_version("1.2.3", "2.0.0"));
+        assert!(!is_newer_version("1.2.3", "1.2.3"));
+        assert!(!is_newer_version("1.2.3", "1.2.2"));
+    }
+
+    #[test]
+    fn updater_sha256_matches_nist_vectors() {
+        use crate::services::updater::sha256_bytes_hex;
+
+        assert_eq!(
+            sha256_bytes_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            sha256_bytes_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    #[test]
+    fn updater_verify_file_sha256_rejects_mismatch() {
+        use crate::services::updater::verify_file_sha256;
+
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("pkg.bin");
+        std::fs::write(&file, b"abc").unwrap();
+
+        let good = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(verify_file_sha256(&file, good).is_ok());
+        assert!(verify_file_sha256(&file, &good.to_uppercase()).is_ok());
+        assert!(verify_file_sha256(&file, "").is_ok());
+
+        let bad = "0000000000000000000000000000000000000000000000000000000000000000";
+        assert!(verify_file_sha256(&file, bad).is_err());
+    }
+
+    #[test]
+    fn updater_manifest_and_github_fallback_parsing() {
+        use crate::services::updater::{parse_github_release_json, parse_manifest_json};
+
+        let manifest = r#"{
+          "version": "v2.0.0",
+          "notes": "Big release",
+          "published_at": "2026-12-27T00:00:00Z",
+          "platforms": {
+            "linux-x86_64-appimage": {
+              "name": "XOLEN_2.0.0_amd64.AppImage",
+              "url": "https://example.com/XOLEN_2.0.0_amd64.AppImage",
+              "size": 12345,
+              "sha256": "abcd"
+            }
+          }
+        }"#;
+        let parsed = parse_manifest_json(manifest, "1.9.0", "linux", "x86_64", "appimage").unwrap();
+        assert!(parsed.update_available);
+        assert_eq!(parsed.latest_version, "2.0.0");
+        assert_eq!(parsed.source, "manifest");
+        assert_eq!(parsed.asset.as_ref().unwrap().sha256.as_deref(), Some("abcd"));
+
+        let gh = r#"{
+          "tag_name": "v2.1.0",
+          "body": "Notes here",
+          "assets": [
+            { "name": "XOLEN-2.1.0-setup-light.exe", "browser_download_url": "https://example.com/light.exe", "size": 5000 },
+            { "name": "XOLEN-2.1.0-portable.zip", "browser_download_url": "https://example.com/portable.zip", "size": 4500 }
+          ]
+        }"#;
+        let gh_res = parse_github_release_json(gh, "2.0.0", "windows", "x86_64", "windows-portable").unwrap();
+        assert!(gh_res.update_available);
+        assert_eq!(gh_res.source, "github-api");
+        assert_eq!(gh_res.asset.as_ref().unwrap().name, "XOLEN-2.1.0-portable.zip");
+    }
+
+    #[test]
+    fn updater_select_asset_per_platform() {
+        use crate::services::updater::{select_asset_for_platform, UpdateAsset};
+
+        let make = |name: &str| UpdateAsset {
+            name: name.to_string(),
+            url: format!("https://example.com/{name}"),
+            size: 100,
+            sha256: None,
+            signature: None,
+        };
+        let assets = vec![
+            make("XOLEN_1.0.0_amd64.AppImage"),
+            make("XOLEN_1.0.0_amd64.deb"),
+            make("XOLEN-1.0.0-1.x86_64.rpm"),
+            make("XOLEN-1.0.0-setup-light.exe"),
+            make("XOLEN-1.0.0-portable.zip"),
+            make("XOLEN-1.0.0-arm64-devsigned.apk"),
+            make("XOLEN-1.0.0-arm64.apk"),
+        ];
+
+        assert_eq!(
+            select_asset_for_platform(&assets, "linux", "x86_64", "deb").unwrap().name,
+            "XOLEN_1.0.0_amd64.deb"
+        );
+        assert_eq!(
+            select_asset_for_platform(&assets, "linux", "x86_64", "rpm").unwrap().name,
+            "XOLEN-1.0.0-1.x86_64.rpm"
+        );
+        assert_eq!(
+            select_asset_for_platform(&assets, "linux", "x86_64", "appimage").unwrap().name,
+            "XOLEN_1.0.0_amd64.AppImage"
+        );
+        assert_eq!(
+            select_asset_for_platform(&assets, "windows", "x86_64", "windows-installer").unwrap().name,
+            "XOLEN-1.0.0-setup-light.exe"
+        );
+        assert_eq!(
+            select_asset_for_platform(&assets, "windows", "x86_64", "windows-portable").unwrap().name,
+            "XOLEN-1.0.0-portable.zip"
+        );
+        assert_eq!(
+            select_asset_for_platform(&assets, "android", "aarch64", "android-apk").unwrap().name,
+            "XOLEN-1.0.0-arm64.apk"
+        );
+    }
 }

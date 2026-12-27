@@ -43,6 +43,8 @@ import type {
   TerminalLaunchMode,
   ThemeId,
   TrashEntry,
+  UpdateCheckResult,
+  UpdateDownloadProgress,
   VfsEntry,
   ViewModeStyle,
 } from "../types/vfs";
@@ -197,6 +199,15 @@ interface XolenStore {
     pendingRequest?: SshWorkspaceLaunchRequest | null;
   }>;
   activeSshWorkspaceId: string | null;
+  updateCheckResult: UpdateCheckResult | null;
+  updateCheckLoading: boolean;
+  updateCheckError: string | null;
+  updatePackageKind: string;
+  updateProgress: UpdateDownloadProgress | null;
+  updateDownloading: boolean;
+  updateInstalling: boolean;
+  updateDownloadedPath: string | null;
+  updateBannerDismissed: boolean;
 
   init: () => Promise<void>;
   setActivePane: (pane: PaneId) => void;
@@ -298,6 +309,36 @@ interface XolenStore {
   updateSearchConfig: (
     patch: Partial<Pick<AppConfig, "search_history" | "search_presets">>,
   ) => Promise<void>;
+  updateUpdaterConfig: (
+    patch: Partial<
+      Pick<
+        AppConfig,
+        | "update_auto_check"
+        | "update_auto_download"
+        | "update_telemetry_enabled"
+        | "update_install_id"
+        | "update_last_checked_secs"
+        | "update_skipped_version"
+        | "update_snoozed_until_secs"
+      >
+    >,
+  ) => Promise<void>;
+  setUpdateState: (
+    patch: Partial<
+      Pick<
+        XolenStore,
+        | "updateCheckResult"
+        | "updateCheckLoading"
+        | "updateCheckError"
+        | "updatePackageKind"
+        | "updateProgress"
+        | "updateDownloading"
+        | "updateInstalling"
+        | "updateDownloadedPath"
+        | "updateBannerDismissed"
+      >
+    >,
+  ) => void;
 
   toggleShowHidden: () => Promise<void>;
   toggleRootMode: () => Promise<void>;
@@ -571,6 +612,15 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   activeGitTabId: null,
   sshWorkspaces: [],
   activeSshWorkspaceId: null,
+  updateCheckResult: null,
+  updateCheckLoading: false,
+  updateCheckError: null,
+  updatePackageKind: "",
+  updateProgress: null,
+  updateDownloading: false,
+  updateInstalling: false,
+  updateDownloadedPath: null,
+  updateBannerDismissed: false,
   rootUnlocked: false,
   rootPromptOpen: false,
   rootPromptReason: null,
@@ -1560,6 +1610,14 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
     set({ config: nextCfg });
     if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
   },
+
+  updateUpdaterConfig: async (patch) => {
+    const nextCfg = { ...get().config, ...patch };
+    set({ config: nextCfg });
+    if (isTauriRuntime()) await ipc.saveConfig(nextCfg);
+  },
+
+  setUpdateState: (patch) => set(patch),
 
   toggleShowHidden: async () => {
     const nextCfg = { ...get().config, show_hidden: !get().config.show_hidden };

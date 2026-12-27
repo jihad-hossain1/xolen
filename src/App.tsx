@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { ipc } from "./lib/ipc";
 import { TopBar } from "./components/layout/TopBar";
+import { UpdateBanner } from "./components/layout/UpdateBanner";
 import { WorkspaceTabBar } from "./components/layout/WorkspaceTabBar";
 import { AppSplashScreen } from "./components/layout/AppSplashScreen";
 import { CenterToolbar } from "./components/layout/CenterToolbar";
@@ -37,6 +38,12 @@ import {
   isInsideLocalZoomScope,
 } from "./lib/uiZoom";
 import { parentPath } from "./lib/format";
+import { shouldRunAutoCheck } from "./lib/updater";
+import {
+  detectVersionUpgradeAndPing,
+  refreshDetectedPackageKind,
+  runUpdateCheck,
+} from "./lib/updaterActions";
 import { useXolenStore } from "./store/useXolenStore";
 import type { VfsEntry } from "./types/vfs";
 
@@ -49,6 +56,7 @@ type PromptState =
 
 export const App: React.FC = () => {
   const init = useXolenStore((s) => s.init);
+  const initialized = useXolenStore((s) => s.initialized);
   const platformName = useXolenStore((s) => s.platform.platform);
   const currentTheme = useXolenStore((s) => normalizeThemeId(s.config.theme));
   const uiZoom = useXolenStore((s) => clampUiZoom(s.config.ui_zoom));
@@ -107,6 +115,26 @@ export const App: React.FC = () => {
   useEffect(() => {
     void init();
   }, [init]);
+
+  // Throttled 12h auto-update check + post-upgrade anonymous ping
+  useEffect(() => {
+    if (!initialized) return;
+    let disposed = false;
+    const timer = window.setTimeout(() => {
+      if (disposed) return;
+      void refreshDetectedPackageKind();
+      void detectVersionUpgradeAndPing();
+      const cfg = useXolenStore.getState().config;
+      const nowSecs = Math.floor(Date.now() / 1000);
+      if (shouldRunAutoCheck(cfg, nowSecs)) {
+        void runUpdateCheck({ manual: false, allowAutoDownload: true });
+      }
+    }, 2500);
+    return () => {
+      disposed = true;
+      window.clearTimeout(timer);
+    };
+  }, [initialized]);
 
   // Global listener for LAN Web Server uploads: notify who shared + which files, and refresh panes
   useEffect(() => {
@@ -328,6 +356,8 @@ export const App: React.FC = () => {
       />
 
       <WorkspaceTabBar />
+
+      <UpdateBanner />
 
       <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
         {/* File Explorer (kept mounted while tool pages are active) */}

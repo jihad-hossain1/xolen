@@ -11,4 +11,5 @@ pub mod sqlite_reader;
 pub mod ssh_keychain;
 pub mod ssh_shell;
 pub mod thumbnails;
+pub mod updater;
 pub mod vault;
