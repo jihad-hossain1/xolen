@@ -1,13 +1,14 @@
 use std::fs;
-use std::net::SocketAddr;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::body::Body;
-use axum::extract::{ConnectInfo, Multipart, Query, State};
+use axum::extract::{ConnectInfo, Multipart, Query, Request, State};
 use axum::http::{header, HeaderMap, StatusCode};
+use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -18,9 +19,16 @@ use tokio::sync::oneshot;
 use tokio_util::io::ReaderStream;
 
 use crate::error::{XolenError, XolenResult};
+use crate::services::lan_network::{
+    canonicalize_ip, compile_allowlist, format_host_for_url, is_ip_allowed, parse_bind_ip, IpRule,
+};
 
 fn default_true() -> bool {
     true
+}
+
+fn default_bind_ip() -> String {
+    "0.0.0.0".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,11 +38,41 @@ pub struct LanServerStatus {
     #[serde(default)]
     pub local_url: Option<String>,
     pub port: u16,
+    #[serde(default = "default_bind_ip")]
+    pub bind_ip: String,
+    #[serde(default)]
+    pub allowed_ips: Vec<String>,
+    #[serde(default = "default_true")]
+    pub allow_localhost: bool,
+    #[serde(default)]
+    pub mdns_enabled: bool,
     pub root_dir: Option<String>,
     pub pin_protected: bool,
     #[serde(default = "default_true")]
     pub exclude_hidden: bool,
     pub qr_svg: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanClientEvent {
+    pub client_ip: String,
+    pub allowed: bool,
+    pub device_label: String,
+    pub last_path: String,
+    pub timestamp_secs: u64,
+    pub hits: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct LanServerStartOptions {
+    pub root_dir: PathBuf,
+    pub port: u16,
+    pub bind_ip: Option<String>,
+    pub pin: Option<String>,
+    pub exclude_hidden: bool,
+    pub allowed_ips: Vec<String>,
+    pub allow_localhost: bool,
+    pub mdns_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,19 +83,31 @@ pub struct PortCheckResult {
     pub message: Option<String>,
 }
 
-/// Checks whether `port` can be bound on `0.0.0.0` on the current device.
-/// If unavailable, suggests the next free port nearby.
-pub fn check_port_available(port: u16) -> PortCheckResult {
+/// Checks whether `port` can be bound on `bind_ip` (defaults to `0.0.0.0`).
+/// If unavailable, suggests the next free port nearby on the same bind IP.
+pub fn check_port_available(port: u16, bind_ip: Option<&str>) -> PortCheckResult {
+    let parsed_ip = match parse_bind_ip(bind_ip) {
+        Ok(ip) => ip,
+        Err(msg) => {
+            return PortCheckResult {
+                port,
+                available: false,
+                suggested_port: None,
+                message: Some(msg),
+            };
+        }
+    };
+
     if port == 0 {
         return PortCheckResult {
             port,
             available: false,
-            suggested_port: find_available_port(8080),
+            suggested_port: find_available_port(parsed_ip, 8080),
             message: Some("Port must be between 1 and 65535".to_string()),
         };
     }
 
-    match std::net::TcpListener::bind(("0.0.0.0", port)) {
+    match std::net::TcpListener::bind(SocketAddr::new(parsed_ip, port)) {
         Ok(listener) => {
             drop(listener);
             PortCheckResult {
@@ -72,24 +122,24 @@ pub fn check_port_available(port: u16) -> PortCheckResult {
             PortCheckResult {
                 port,
                 available: false,
-                suggested_port: find_available_port(start),
-                message: Some(format!("Port {port} is already in use ({e})")),
+                suggested_port: find_available_port(parsed_ip, start),
+                message: Some(format!("Port {port} is already in use on {parsed_ip} ({e})")),
             }
         }
     }
 }
 
-fn find_available_port(start: u16) -> Option<u16> {
+fn find_available_port(bind_ip: IpAddr, start: u16) -> Option<u16> {
     let end = start.saturating_add(20);
     for candidate in start..=end {
         if candidate == 0 {
             continue;
         }
-        if std::net::TcpListener::bind(("0.0.0.0", candidate)).is_ok() {
+        if std::net::TcpListener::bind(SocketAddr::new(bind_ip, candidate)).is_ok() {
             return Some(candidate);
         }
     }
-    std::net::TcpListener::bind(("0.0.0.0", 0))
+    std::net::TcpListener::bind(SocketAddr::new(bind_ip, 0))
         .ok()
         .and_then(|l| l.local_addr().ok())
         .map(|a| a.port())
@@ -132,13 +182,21 @@ pub fn parse_device_label(user_agent: Option<&str>) -> String {
     }
 }
 
+struct AllowlistState {
+    compiled: Vec<IpRule>,
+    allow_localhost: bool,
+}
+
 #[derive(Clone)]
 struct ServerInnerState {
     root_dir: PathBuf,
     pin: Option<String>,
     exclude_hidden: bool,
+    allowlist: Arc<RwLock<AllowlistState>>,
     uploads: Arc<Mutex<Vec<LanUploadEvent>>>,
+    clients: Arc<Mutex<Vec<LanClientEvent>>>,
     on_upload: Option<Arc<dyn Fn(LanUploadEvent) + Send + Sync>>,
+    on_client: Option<Arc<dyn Fn(LanClientEvent) + Send + Sync>>,
 }
 
 struct MdnsHandle {
@@ -147,7 +205,7 @@ struct MdnsHandle {
 }
 
 fn start_mdns_responder(lan_ip: std::net::IpAddr, port: u16) -> Option<MdnsHandle> {
-    if lan_ip.is_loopback() {
+    if lan_ip.is_loopback() || lan_ip.is_unspecified() {
         return None;
     }
     let daemon = mdns_sd::ServiceDaemon::new().ok()?;
@@ -174,6 +232,8 @@ fn start_mdns_responder(lan_ip: std::net::IpAddr, port: u16) -> Option<MdnsHandl
 struct RunningHandle {
     shutdown_tx: oneshot::Sender<()>,
     mdns: Option<MdnsHandle>,
+    advertised_ip: IpAddr,
+    allowlist: Arc<RwLock<AllowlistState>>,
     status: LanServerStatus,
 }
 
@@ -181,6 +241,7 @@ struct RunningHandle {
 pub struct LanServerManager {
     active: Mutex<Option<RunningHandle>>,
     uploads: Arc<Mutex<Vec<LanUploadEvent>>>,
+    clients: Arc<Mutex<Vec<LanClientEvent>>>,
 }
 
 #[derive(Deserialize)]
@@ -253,6 +314,67 @@ fn safe_resolve(root: &Path, rel: &str) -> Result<PathBuf, StatusCode> {
         }
     }
     Ok(root.join(cleaned))
+}
+
+async fn ip_access_middleware(
+    State(state): State<Arc<ServerInnerState>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    req: Request,
+    next: Next,
+) -> Response {
+    // Strictly trust the TCP socket peer address — never X-Forwarded-For / X-Real-IP.
+    let peer_ip = canonicalize_ip(addr.ip());
+    let peer_str = peer_ip.to_string();
+    let allowed = {
+        let guard = state.allowlist.read().unwrap();
+        is_ip_allowed(peer_ip, &guard.compiled, guard.allow_localhost)
+    };
+    let device_label = parse_device_label(
+        req.headers()
+            .get(header::USER_AGENT)
+            .and_then(|v| v.to_str().ok()),
+    );
+    let last_path = req.uri().path().to_string();
+    let timestamp_secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let event = {
+        let mut log = state.clients.lock().unwrap();
+        let prev_hits = log
+            .iter()
+            .find(|c| c.client_ip == peer_str)
+            .map(|c| c.hits)
+            .unwrap_or(0);
+        log.retain(|c| c.client_ip != peer_str);
+        let evt = LanClientEvent {
+            client_ip: peer_str,
+            allowed,
+            device_label,
+            last_path,
+            timestamp_secs,
+            hits: prev_hits.saturating_add(1),
+        };
+        log.insert(0, evt.clone());
+        log.truncate(50);
+        evt
+    };
+
+    if let Some(cb) = &state.on_client {
+        cb(event);
+    }
+
+    if !allowed {
+        return Response::builder()
+            .status(StatusCode::FORBIDDEN)
+            .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Body::from("403 Forbidden\n"))
+            .unwrap_or_else(|_| StatusCode::FORBIDDEN.into_response());
+    }
+
+    next.run(req).await
 }
 
 async fn index_html() -> Html<&'static str> {
@@ -393,7 +515,7 @@ async fn api_upload(
         let event = LanUploadEvent {
             id: uuid::Uuid::new_v4().to_string(),
             sender_name,
-            client_ip: addr.ip().to_string(),
+            client_ip: canonicalize_ip(addr.ip()).to_string(),
             device_label,
             target_dir: dest_dir.to_string_lossy().to_string(),
             files: uploaded_files.clone(),
@@ -438,6 +560,10 @@ impl LanServerManager {
                 url: None,
                 local_url: None,
                 port: 8080,
+                bind_ip: default_bind_ip(),
+                allowed_ips: Vec::new(),
+                allow_localhost: true,
+                mdns_enabled: false,
                 root_dir: None,
                 pin_protected: false,
                 exclude_hidden: true,
@@ -454,26 +580,126 @@ impl LanServerManager {
         self.uploads.lock().unwrap().clear();
     }
 
+    pub fn recent_clients(&self) -> Vec<LanClientEvent> {
+        self.clients.lock().unwrap().clone()
+    }
+
+    pub fn clear_clients(&self) {
+        self.clients.lock().unwrap().clear();
+    }
+
+    /// Hot-reloads the client IP allowlist live while the server is running.
+    pub fn update_access_control(
+        &self,
+        allowed_ips: Vec<String>,
+        allow_localhost: bool,
+    ) -> XolenResult<LanServerStatus> {
+        let clean_rules: Vec<String> = allowed_ips
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let compiled = compile_allowlist(&clean_rules).map_err(XolenError::InvalidArgument)?;
+
+        let mut guard = self.active.lock().unwrap();
+        if let Some(handle) = guard.as_mut() {
+            {
+                let mut al = handle.allowlist.write().unwrap();
+                al.compiled = compiled;
+                al.allow_localhost = allow_localhost;
+            }
+            handle.status.allowed_ips = clean_rules;
+            handle.status.allow_localhost = allow_localhost;
+            return Ok(handle.status.clone());
+        }
+        Ok(LanServerStatus {
+            running: false,
+            url: None,
+            local_url: None,
+            port: 8080,
+            bind_ip: default_bind_ip(),
+            allowed_ips: clean_rules,
+            allow_localhost,
+            mdns_enabled: false,
+            root_dir: None,
+            pin_protected: false,
+            exclude_hidden: true,
+            qr_svg: None,
+        })
+    }
+
+    /// Enables or disables mDNS (`xolen.local`) broadcast live while running.
+    pub fn set_mdns_enabled(&self, enabled: bool) -> LanServerStatus {
+        let mut guard = self.active.lock().unwrap();
+        if let Some(handle) = guard.as_mut() {
+            if enabled {
+                if handle.mdns.is_none() {
+                    handle.mdns = start_mdns_responder(handle.advertised_ip, handle.status.port);
+                }
+            } else if let Some(mdns) = handle.mdns.take() {
+                let _ = mdns.daemon.unregister(&mdns.fullname);
+                let _ = mdns.daemon.shutdown();
+            }
+            handle.status.mdns_enabled = handle.mdns.is_some();
+            handle.status.local_url = handle
+                .mdns
+                .as_ref()
+                .map(|_| format!("http://xolen.local:{}", handle.status.port));
+            return handle.status.clone();
+        }
+        LanServerStatus {
+            running: false,
+            url: None,
+            local_url: None,
+            port: 8080,
+            bind_ip: default_bind_ip(),
+            allowed_ips: Vec::new(),
+            allow_localhost: true,
+            mdns_enabled: false,
+            root_dir: None,
+            pin_protected: false,
+            exclude_hidden: true,
+            qr_svg: None,
+        }
+    }
+
     pub async fn start(
         &self,
-        root_dir: PathBuf,
-        port: u16,
-        pin: Option<String>,
-        exclude_hidden: bool,
+        opts: LanServerStartOptions,
         on_upload: Option<Arc<dyn Fn(LanUploadEvent) + Send + Sync>>,
+        on_client: Option<Arc<dyn Fn(LanClientEvent) + Send + Sync>>,
     ) -> XolenResult<LanServerStatus> {
-        if !root_dir.is_dir() {
-            return Err(XolenError::NotFound(root_dir.to_string_lossy().to_string()));
+        if !opts.root_dir.is_dir() {
+            return Err(XolenError::NotFound(
+                opts.root_dir.to_string_lossy().to_string(),
+            ));
         }
+        let bind_ip_addr =
+            parse_bind_ip(opts.bind_ip.as_deref()).map_err(XolenError::InvalidArgument)?;
+        let clean_rules: Vec<String> = opts
+            .allowed_ips
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let compiled_rules = compile_allowlist(&clean_rules).map_err(XolenError::InvalidArgument)?;
+
         self.stop();
 
-        let clean_pin = pin.filter(|s| !s.trim().is_empty());
+        let clean_pin = opts.pin.filter(|s| !s.trim().is_empty());
+        let allowlist = Arc::new(RwLock::new(AllowlistState {
+            compiled: compiled_rules,
+            allow_localhost: opts.allow_localhost,
+        }));
         let state = Arc::new(ServerInnerState {
-            root_dir: root_dir.clone(),
+            root_dir: opts.root_dir.clone(),
             pin: clean_pin.clone(),
-            exclude_hidden,
+            exclude_hidden: opts.exclude_hidden,
+            allowlist: allowlist.clone(),
             uploads: self.uploads.clone(),
+            clients: self.clients.clone(),
             on_upload,
+            on_client,
         });
 
         let app = Router::new()
@@ -482,17 +708,32 @@ impl LanServerManager {
             .route("/api/list", get(api_list))
             .route("/api/download", get(api_download))
             .route("/api/upload", post(api_upload))
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                ip_access_middleware,
+            ))
             .with_state(state);
 
-        let bind_addr = SocketAddr::from(([0, 0, 0, 0], port));
+        let bind_addr = SocketAddr::new(bind_ip_addr, opts.port);
         let listener = tokio::net::TcpListener::bind(bind_addr).await?;
         let actual_port = listener.local_addr()?.port();
 
-        let lan_ip_addr = local_ip_address::local_ip()
-            .unwrap_or_else(|_| std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
-        let lan_ip = lan_ip_addr.to_string();
-        let url = format!("http://{lan_ip}:{actual_port}");
-        let mdns = start_mdns_responder(lan_ip_addr, actual_port);
+        let advertised_ip = if bind_ip_addr.is_unspecified() {
+            local_ip_address::local_ip()
+                .map(canonicalize_ip)
+                .unwrap_or_else(|_| IpAddr::V4(Ipv4Addr::LOCALHOST))
+        } else {
+            bind_ip_addr
+        };
+        let url = format!("http://{}:{actual_port}", format_host_for_url(advertised_ip));
+
+        // Auto-disable mDNS broadcast when an IP allowlist is active unless explicitly enabled.
+        let want_mdns = opts.mdns_enabled.unwrap_or(clean_rules.is_empty());
+        let mdns = if want_mdns {
+            start_mdns_responder(advertised_ip, actual_port)
+        } else {
+            None
+        };
         let local_url = mdns
             .as_ref()
             .map(|_| format!("http://xolen.local:{actual_port}"));
@@ -515,15 +756,21 @@ impl LanServerManager {
             url: Some(url),
             local_url,
             port: actual_port,
-            root_dir: Some(root_dir.to_string_lossy().to_string()),
+            bind_ip: bind_ip_addr.to_string(),
+            allowed_ips: clean_rules,
+            allow_localhost: opts.allow_localhost,
+            mdns_enabled: mdns.is_some(),
+            root_dir: Some(opts.root_dir.to_string_lossy().to_string()),
             pin_protected: clean_pin.is_some(),
-            exclude_hidden,
+            exclude_hidden: opts.exclude_hidden,
             qr_svg,
         };
 
         *self.active.lock().unwrap() = Some(RunningHandle {
             shutdown_tx: tx,
             mdns,
+            advertised_ip,
+            allowlist,
             status: status.clone(),
         });
 
@@ -539,6 +786,7 @@ impl LanServerManager {
             }
         }
         self.uploads.lock().unwrap().clear();
+        self.clients.lock().unwrap().clear();
         self.status()
     }
 }

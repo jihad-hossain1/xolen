@@ -27,8 +27,13 @@ use xolen_core::services::file_viewer::{
 use xolen_core::services::git_explorer::{
     git_checkout_branch, git_commit_diff, inspect_git_repo, GitRepoSummary,
 };
+use xolen_core::services::lan_network::{
+    detect_firewall_status, execute_firewall_action, list_local_interfaces,
+    list_passive_neighbors, scan_lan_subnet, FirewallStatus, LanPeerInfo, NetworkInterfaceInfo,
+};
 use xolen_core::services::lan_server::{
-    check_port_available, LanServerManager, LanServerStatus, LanUploadEvent, PortCheckResult,
+    check_port_available, LanClientEvent, LanServerManager, LanServerStartOptions,
+    LanServerStatus, LanUploadEvent, PortCheckResult,
 };
 use xolen_core::services::pty_manager::PtyManager;
 use xolen_core::services::sftp_client::{
@@ -689,28 +694,108 @@ fn lan_server_status(state: State<'_, AppState>) -> LanServerStatus {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn lan_server_start(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     root_dir: String,
     port: u16,
+    bind_ip: Option<String>,
     pin: Option<String>,
     exclude_hidden: Option<bool>,
+    allowed_ips: Option<Vec<String>>,
+    allow_localhost: Option<bool>,
+    mdns_enabled: Option<bool>,
 ) -> XolenResult<LanServerStatus> {
-    let app_handle = app.clone();
+    let upload_handle = app.clone();
     let on_upload = std::sync::Arc::new(move |evt: LanUploadEvent| {
-        let _ = app_handle.emit("lan:upload", evt);
+        let _ = upload_handle.emit("lan:upload", evt);
+    });
+    let client_handle = app.clone();
+    let on_client = std::sync::Arc::new(move |evt: LanClientEvent| {
+        let _ = client_handle.emit("lan:client", evt);
     });
     state
         .lan_server
         .start(
-            std::path::PathBuf::from(root_dir),
-            port,
-            pin,
-            exclude_hidden.unwrap_or(true),
+            LanServerStartOptions {
+                root_dir: std::path::PathBuf::from(root_dir),
+                port,
+                bind_ip,
+                pin,
+                exclude_hidden: exclude_hidden.unwrap_or(true),
+                allowed_ips: allowed_ips.unwrap_or_default(),
+                allow_localhost: allow_localhost.unwrap_or(true),
+                mdns_enabled,
+            },
             Some(on_upload),
+            Some(on_client),
         )
         .await
+}
+
+#[tauri::command]
+fn lan_server_update_access(
+    state: State<'_, AppState>,
+    allowed_ips: Vec<String>,
+    allow_localhost: bool,
+) -> XolenResult<LanServerStatus> {
+    state
+        .lan_server
+        .update_access_control(allowed_ips, allow_localhost)
+}
+
+#[tauri::command]
+fn lan_server_set_mdns(state: State<'_, AppState>, enabled: bool) -> LanServerStatus {
+    state.lan_server.set_mdns_enabled(enabled)
+}
+
+#[tauri::command]
+fn lan_server_clients(state: State<'_, AppState>) -> Vec<LanClientEvent> {
+    state.lan_server.recent_clients()
+}
+
+#[tauri::command]
+fn lan_server_clear_clients(state: State<'_, AppState>) {
+    state.lan_server.clear_clients();
+}
+
+#[tauri::command]
+fn lan_server_list_interfaces() -> Vec<NetworkInterfaceInfo> {
+    list_local_interfaces()
+}
+
+#[tauri::command]
+fn lan_server_list_neighbors() -> Vec<LanPeerInfo> {
+    list_passive_neighbors()
+}
+
+#[tauri::command]
+async fn lan_server_scan_lan(target_ip: Option<String>) -> Vec<LanPeerInfo> {
+    scan_lan_subnet(target_ip.as_deref()).await
+}
+
+#[tauri::command]
+fn lan_server_firewall_status(
+    port: u16,
+    bind_ip: String,
+    allowed_ips: Vec<String>,
+) -> FirewallStatus {
+    detect_firewall_status(port, &bind_ip, &allowed_ips)
+}
+
+#[tauri::command]
+async fn lan_server_firewall_action(
+    action: String,
+    port: u16,
+    bind_ip: String,
+    allowed_ips: Vec<String>,
+) -> XolenResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        execute_firewall_action(&action, port, &bind_ip, &allowed_ips)
+    })
+    .await
+    .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
 }
 
 #[tauri::command]
@@ -729,9 +814,21 @@ fn lan_server_stop(state: State<'_, AppState>) -> LanServerStatus {
 }
 
 #[tauri::command]
-fn lan_server_check_port(state: State<'_, AppState>, port: u16) -> PortCheckResult {
+fn lan_server_check_port(
+    state: State<'_, AppState>,
+    port: u16,
+    bind_ip: Option<String>,
+) -> PortCheckResult {
     let current = state.lan_server.status();
-    if current.running && current.port == port {
+    let req_bind = bind_ip
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("0.0.0.0");
+    if current.running
+        && current.port == port
+        && (current.bind_ip == req_bind || current.bind_ip == "0.0.0.0")
+    {
         return PortCheckResult {
             port,
             available: true,
@@ -739,7 +836,7 @@ fn lan_server_check_port(state: State<'_, AppState>, port: u16) -> PortCheckResu
             message: Some("Currently used by XOLEN LAN Server".to_string()),
         };
     }
-    check_port_available(port)
+    check_port_available(port, bind_ip.as_deref())
 }
 
 #[tauri::command]
@@ -1153,6 +1250,15 @@ pub fn run() {
             lan_server_start,
             lan_server_stop,
             lan_server_check_port,
+            lan_server_update_access,
+            lan_server_set_mdns,
+            lan_server_clients,
+            lan_server_clear_clients,
+            lan_server_list_interfaces,
+            lan_server_list_neighbors,
+            lan_server_scan_lan,
+            lan_server_firewall_status,
+            lan_server_firewall_action,
             lan_server_uploads,
             lan_server_clear_uploads,
             ssh_exec_command,

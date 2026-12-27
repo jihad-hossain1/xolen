@@ -56,6 +56,15 @@ fn default_ui_zoom() -> u16 {
     100
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LanIpHistoryEntry {
+    pub value: String,
+    #[serde(default)]
+    pub label: Option<String>,
+    #[serde(default)]
+    pub last_used_secs: u64,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub favorites: Vec<FavoriteItem>,
@@ -98,6 +107,10 @@ pub struct AppConfig {
     pub archive_extract_subfolder: bool,
     #[serde(default = "default_ui_zoom")]
     pub ui_zoom: u16,
+    #[serde(default)]
+    pub lan_bind_ip_history: Vec<LanIpHistoryEntry>,
+    #[serde(default)]
+    pub lan_allowed_ip_history: Vec<LanIpHistoryEntry>,
 }
 
 impl Default for AppConfig {
@@ -166,6 +179,8 @@ impl Default for AppConfig {
             archive_default_encryption: default_archive_encryption(),
             archive_extract_subfolder: false,
             ui_zoom: default_ui_zoom(),
+            lan_bind_ip_history: Vec::new(),
+            lan_allowed_ip_history: Vec::new(),
         }
     }
 }

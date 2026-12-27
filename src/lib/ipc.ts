@@ -14,18 +14,23 @@ import type {
   DiskUsageItem,
   DiskUsageTarget,
   DriveInfo,
+  FirewallStatus,
   GeneratedSshKeypair,
   GitRepoSummary,
   HexChunk,
   ImportedKeyBundle,
   JobKind,
   JobProgress,
+  LanClientEvent,
+  LanPeerInfo,
+  LanServerStartOptions,
   LanServerStatus,
   LanUploadEvent,
   LinuxAppInfo,
   ListOptions,
   ManagedKeyPaths,
   MimeHandlerInfo,
+  NetworkInterfaceInfo,
   PlatformCapabilities,
   PortCheckResult,
   SearchHit,
@@ -275,13 +280,49 @@ export const ipc = {
   // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH ---
   lanServerStatus: () => invoke<LanServerStatus>("lan_server_status"),
 
-  lanServerStart: (rootDir: string, port: number, pin: string | null, excludeHidden = true) =>
-    invoke<LanServerStatus>("lan_server_start", { rootDir, port, pin, excludeHidden }),
+  lanServerStart: (opts: LanServerStartOptions) =>
+    invoke<LanServerStatus>("lan_server_start", {
+      rootDir: opts.rootDir,
+      port: opts.port,
+      bindIp: opts.bindIp ?? null,
+      pin: opts.pin,
+      excludeHidden: opts.excludeHidden ?? true,
+      allowedIps: opts.allowedIps ?? [],
+      allowLocalhost: opts.allowLocalhost ?? true,
+      mdnsEnabled: opts.mdnsEnabled ?? null,
+    }),
 
   lanServerStop: () => invoke<LanServerStatus>("lan_server_stop"),
 
-  lanServerCheckPort: (port: number) =>
-    invoke<PortCheckResult>("lan_server_check_port", { port }),
+  lanServerCheckPort: (port: number, bindIp?: string | null) =>
+    invoke<PortCheckResult>("lan_server_check_port", { port, bindIp: bindIp ?? null }),
+
+  lanServerUpdateAccess: (allowedIps: string[], allowLocalhost: boolean) =>
+    invoke<LanServerStatus>("lan_server_update_access", { allowedIps, allowLocalhost }),
+
+  lanServerSetMdns: (enabled: boolean) =>
+    invoke<LanServerStatus>("lan_server_set_mdns", { enabled }),
+
+  lanServerClients: () => invoke<LanClientEvent[]>("lan_server_clients"),
+
+  lanServerClearClients: () => invoke<void>("lan_server_clear_clients"),
+
+  lanServerListInterfaces: () => invoke<NetworkInterfaceInfo[]>("lan_server_list_interfaces"),
+
+  lanServerListNeighbors: () => invoke<LanPeerInfo[]>("lan_server_list_neighbors"),
+
+  lanServerScanLan: (targetIp?: string | null) =>
+    invoke<LanPeerInfo[]>("lan_server_scan_lan", { targetIp: targetIp ?? null }),
+
+  lanServerFirewallStatus: (port: number, bindIp: string, allowedIps: string[]) =>
+    invoke<FirewallStatus>("lan_server_firewall_status", { port, bindIp, allowedIps }),
+
+  lanServerFirewallAction: (
+    action: "apply" | "remove",
+    port: number,
+    bindIp: string,
+    allowedIps: string[],
+  ) => invoke<string>("lan_server_firewall_action", { action, port, bindIp, allowedIps }),
 
   lanServerUploads: () => invoke<LanUploadEvent[]>("lan_server_uploads"),
 
@@ -289,6 +330,9 @@ export const ipc = {
 
   onLanUpload: (cb: (event: LanUploadEvent) => void): Promise<UnlistenFn> =>
     listen<LanUploadEvent>("lan:upload", (e) => cb(e.payload)),
+
+  onLanClient: (cb: (event: LanClientEvent) => void): Promise<UnlistenFn> =>
+    listen<LanClientEvent>("lan:client", (e) => cb(e.payload)),
 
   sshExec: (host: string, port: number | null, username: string | null, command: string) =>
     invoke<SshExecResult>("ssh_exec_command", { host, port, username, command }),

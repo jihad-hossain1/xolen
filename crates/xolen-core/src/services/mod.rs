@@ -3,6 +3,7 @@ pub mod dev_cleanup;
 pub mod disk_map;
 pub mod file_viewer;
 pub mod git_explorer;
+pub mod lan_network;
 pub mod lan_server;
 pub mod pty_manager;
 pub mod sftp_client;

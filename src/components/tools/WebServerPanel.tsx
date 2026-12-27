@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Activity,
   AlertCircle,
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
@@ -10,6 +12,11 @@ import {
   Info,
   Loader2,
   Power,
+  Radar,
+  RefreshCw,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
   Trash2,
   Upload,
   Wifi,
@@ -17,9 +24,25 @@ import {
 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes } from "../../lib/format";
+import {
+  deriveSubnetCidr,
+  removeIpHistoryEntry,
+  updateIpHistoryLabel,
+  upsertIpHistory,
+  validateIpOrCidr,
+} from "../../lib/lanIp";
 import { useXolenStore } from "../../store/useXolenStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
-import type { LanServerStatus, LanUploadEvent, PortCheckResult } from "../../types/vfs";
+import { LanIpCombobox } from "./LanIpCombobox";
+import type {
+  FirewallStatus,
+  LanClientEvent,
+  LanPeerInfo,
+  LanServerStatus,
+  LanUploadEvent,
+  NetworkInterfaceInfo,
+  PortCheckResult,
+} from "../../types/vfs";
 
 interface WebServerPanelProps {
   defaultRoot: string;
@@ -33,18 +56,47 @@ interface QuickDirOption {
 
 export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onClose }) => {
   const homeDir = useXolenStore((s) => s.homeDir);
+  const platform = useXolenStore((s) => s.platform);
   const panes = useXolenStore((s) => s.panes);
   const drives = useXolenStore((s) => s.drives);
   const favorites = useXolenStore((s) => s.config.favorites);
+  const bindHistory = useXolenStore((s) => s.config.lan_bind_ip_history) ?? [];
+  const allowedHistory = useXolenStore((s) => s.config.lan_allowed_ip_history) ?? [];
+  const updateLanConfig = useXolenStore((s) => s.updateLanConfig);
   const activePane = useXolenStore((s) => s.activePane);
   const navigateRoot = useXolenStore((s) => s.navigateRoot);
   const selectWorkspacePage = useXolenStore((s) => s.selectWorkspacePage);
   const pushToast = useXolenStore((s) => s.pushToast);
 
+  const isMobile = platform.platform === "android" || platform.platform === "ios";
+  const isLinuxDesktop = platform.platform === "linux" && !isMobile;
+
   const [status, setStatus] = useState<LanServerStatus | null>(null);
   const [uploads, setUploads] = useState<LanUploadEvent[]>([]);
+  const [clients, setClients] = useState<LanClientEvent[]>([]);
   const [rootDir, setRootDir] = useState(defaultRoot);
   const [showPicker, setShowPicker] = useState(false);
+
+  const [bindIp, setBindIp] = useState("0.0.0.0");
+  const [allowedIps, setAllowedIps] = useState<string[]>([]);
+  const [allowInput, setAllowInput] = useState("");
+  const [pendingPublicRule, setPendingPublicRule] = useState<{
+    normalized: string;
+    label?: string | null;
+  } | null>(null);
+  const [allowLocalhost, setAllowLocalhost] = useState(true);
+  const [mdnsOverride, setMdnsOverride] = useState<boolean | null>(null);
+
+  const [interfaces, setInterfaces] = useState<NetworkInterfaceInfo[]>([]);
+  const [peers, setPeers] = useState<LanPeerInfo[]>([]);
+  const [prefetching, setPrefetching] = useState(false);
+  const [scanningLan, setScanningLan] = useState(false);
+
+  const [firewallStatus, setFirewallStatus] = useState<FirewallStatus | null>(null);
+  const [firewallBusy, setFirewallBusy] = useState<"apply" | "remove" | null>(null);
+  const [copiedKey, setCopiedKey] = useState<"ip" | "local" | "fw-apply" | "fw-remove" | null>(
+    null,
+  );
 
   const [portInput, setPortInput] = useState("8080");
   const [portCheck, setPortCheck] = useState<PortCheckResult | null>(null);
@@ -54,7 +106,6 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
   const [showPin, setShowPin] = useState(false);
   const [excludeHidden, setExcludeHidden] = useState(true);
 
-  const [copiedKey, setCopiedKey] = useState<"ip" | "local" | null>(null);
   const [showInfo, setShowInfo] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,6 +115,25 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
     if (!Number.isInteger(n) || n < 1 || n > 65535) return null;
     return n;
   }, [portInput]);
+
+  const bindValidation = useMemo(() => {
+    const clean = bindIp.trim() || "0.0.0.0";
+    return validateIpOrCidr(clean, false);
+  }, [bindIp]);
+
+  const effectiveMdns = status?.running
+    ? Boolean(status.mdns_enabled)
+    : mdnsOverride !== null
+      ? mdnsOverride
+      : allowedIps.length === 0;
+
+  const primarySubnet = useMemo(() => {
+    const candidate =
+      bindIp.trim() && bindIp.trim() !== "0.0.0.0"
+        ? bindIp.trim()
+        : interfaces.find((i) => !i.is_ipv6 && !i.is_loopback)?.ip ?? "";
+    return candidate ? deriveSubnetCidr(candidate) : null;
+  }, [bindIp, interfaces]);
 
   const quickDirOptions = useMemo<QuickDirOption[]>(() => {
     const seen = new Set<string>();
@@ -88,31 +158,86 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
     return list;
   }, [defaultRoot, homeDir, panes.left.rootPath, panes.right.rootPath, drives, favorites]);
 
+  const prefetchNetwork = useCallback(async () => {
+    setPrefetching(true);
+    try {
+      const [ifaces, neighbors] = await Promise.all([
+        ipc.lanServerListInterfaces().catch(() => []),
+        ipc.lanServerListNeighbors().catch(() => []),
+      ]);
+      setInterfaces(ifaces);
+      setPeers((prev) => {
+        const map = new Map<string, LanPeerInfo>();
+        for (const p of prev) map.set(p.ip, p);
+        for (const n of neighbors) {
+          const existing = map.get(n.ip);
+          map.set(n.ip, existing ? { ...existing, ...n, mac: n.mac ?? existing.mac } : n);
+        }
+        return Array.from(map.values()).sort((a, b) => a.ip.localeCompare(b.ip));
+      });
+    } finally {
+      setPrefetching(false);
+    }
+  }, []);
+
+  const refreshFirewallStatus = useCallback(
+    async (portVal: number, bindVal: string, rules: string[]) => {
+      if (!isLinuxDesktop) return;
+      try {
+        const fw = await ipc.lanServerFirewallStatus(portVal, bindVal || "0.0.0.0", rules);
+        setFirewallStatus(fw);
+      } catch {
+        setFirewallStatus(null);
+      }
+    },
+    [isLinuxDesktop],
+  );
+
   useEffect(() => {
     ipc.lanServerStatus().then((st) => {
       setStatus(st);
       if (st.root_dir) setRootDir(st.root_dir);
       if (st.port) setPortInput(String(st.port));
+      if (st.bind_ip) setBindIp(st.bind_ip);
+      if (Array.isArray(st.allowed_ips)) setAllowedIps(st.allowed_ips);
+      if (typeof st.allow_localhost === "boolean") setAllowLocalhost(st.allow_localhost);
       if (typeof st.exclude_hidden === "boolean") setExcludeHidden(st.exclude_hidden);
     });
     ipc
       .lanServerUploads()
       .then(setUploads)
       .catch(() => {});
+    ipc
+      .lanServerClients()
+      .then(setClients)
+      .catch(() => {});
 
-    let unlisten: (() => void) | null = null;
+    void prefetchNetwork();
+
+    let unlistenUpload: (() => void) | null = null;
+    let unlistenClient: (() => void) | null = null;
     ipc
       .onLanUpload((evt) => {
         setUploads((prev) => [evt, ...prev].slice(0, 50));
       })
       .then((fn) => {
-        unlisten = fn;
+        unlistenUpload = fn;
       })
       .catch(() => {});
+    ipc
+      .onLanClient((evt) => {
+        setClients((prev) => [evt, ...prev.filter((c) => c.client_ip !== evt.client_ip)].slice(0, 50));
+      })
+      .then((fn) => {
+        unlistenClient = fn;
+      })
+      .catch(() => {});
+
     return () => {
-      unlisten?.();
+      unlistenUpload?.();
+      unlistenClient?.();
     };
-  }, []);
+  }, [prefetchNetwork]);
 
   useEffect(() => {
     if (!status?.running && defaultRoot && !rootDir) {
@@ -120,24 +245,25 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
     }
   }, [defaultRoot, rootDir, status?.running]);
 
-  // Debounced device port availability check while server is stopped
+  // Debounced device port availability check against selected bind IP while server is stopped
   useEffect(() => {
     if (status?.running) {
       setPortCheck(null);
       setCheckingPort(false);
       return;
     }
-    if (parsedPort === null) {
+    if (parsedPort === null || !bindValidation.valid) {
       setPortCheck(null);
       setCheckingPort(false);
       return;
     }
 
+    const cleanBind = bindIp.trim() || "0.0.0.0";
     let cancelled = false;
     setCheckingPort(true);
     const timer = window.setTimeout(() => {
       ipc
-        .lanServerCheckPort(parsedPort)
+        .lanServerCheckPort(parsedPort, cleanBind)
         .then((res) => {
           if (!cancelled) setPortCheck(res);
         })
@@ -153,16 +279,140 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [parsedPort, status?.running]);
+  }, [parsedPort, bindIp, bindValidation.valid, status?.running]);
 
-  const handleCopyUrl = async (value: string, key: "ip" | "local") => {
+  // Keep firewall status & tailored commands up to date (Linux desktop only)
+  useEffect(() => {
+    if (!isLinuxDesktop || parsedPort === null || !bindValidation.valid) return;
+    const timer = window.setTimeout(() => {
+      void refreshFirewallStatus(parsedPort, bindIp.trim() || "0.0.0.0", allowedIps);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [isLinuxDesktop, parsedPort, bindIp, bindValidation.valid, allowedIps, refreshFirewallStatus]);
+
+  const handleScanLan = async () => {
+    setScanningLan(true);
+    try {
+      const target =
+        bindIp.trim() && bindIp.trim() !== "0.0.0.0" ? bindIp.trim() : null;
+      const found = await ipc.lanServerScanLan(target);
+      setPeers(found);
+      pushToast(
+        "success",
+        found.length === 0
+          ? "Scan finished — no other LAN devices responded"
+          : `Found ${found.length} LAN device${found.length === 1 ? "" : "s"}`,
+      );
+    } catch (err) {
+      pushToast("error", `LAN scan failed: ${String(err)}`);
+    } finally {
+      setScanningLan(false);
+    }
+  };
+
+  const applyLiveAccessControl = async (nextRules: string[], nextAllowLocal: boolean) => {
+    if (!status?.running) return;
+    try {
+      const next = await ipc.lanServerUpdateAccess(nextRules, nextAllowLocal);
+      setStatus(next);
+      pushToast("success", "Updated allowed client IPs live");
+    } catch (err) {
+      pushToast("error", `Failed to update access control: ${String(err)}`);
+    }
+  };
+
+  const commitAllowedRule = async (
+    raw: string,
+    label?: string | null,
+    skipPublicConfirm = false,
+  ) => {
+    const check = validateIpOrCidr(raw, true);
+    if (!check.valid) {
+      setError(check.error || "Invalid IP address or CIDR");
+      return;
+    }
+    if (!check.isPrivate && !skipPublicConfirm) {
+      setPendingPublicRule({ normalized: check.normalized, label });
+      return;
+    }
+
+    setPendingPublicRule(null);
+    setError(null);
+    const exists = allowedIps.some((r) => r.toLowerCase() === check.normalized.toLowerCase());
+    const nextRules = exists ? allowedIps : [...allowedIps, check.normalized];
+    setAllowedIps(nextRules);
+    setAllowInput("");
+
+    const nextHistory = upsertIpHistory(allowedHistory, check.normalized, label);
+    await updateLanConfig({ lan_allowed_ip_history: nextHistory });
+
+    if (status?.running) {
+      await applyLiveAccessControl(nextRules, allowLocalhost);
+    }
+  };
+
+  const handleRemoveAllowedRule = async (rule: string) => {
+    const nextRules = allowedIps.filter((r) => r !== rule);
+    setAllowedIps(nextRules);
+    if (status?.running) {
+      await applyLiveAccessControl(nextRules, allowLocalhost);
+    }
+  };
+
+  const handleToggleAllowLocalhost = async (checked: boolean) => {
+    setAllowLocalhost(checked);
+    if (status?.running) {
+      await applyLiveAccessControl(allowedIps, checked);
+    }
+  };
+
+  const handleToggleMdns = async (checked: boolean) => {
+    setMdnsOverride(checked);
+    if (status?.running) {
+      try {
+        const next = await ipc.lanServerSetMdns(checked);
+        setStatus(next);
+        pushToast(
+          "info",
+          checked ? "mDNS (xolen.local) broadcast enabled" : "mDNS broadcast disabled",
+        );
+      } catch (err) {
+        pushToast("error", `Failed to update mDNS: ${String(err)}`);
+      }
+    }
+  };
+
+  const handleCopyText = async (
+    value: string,
+    key: "ip" | "local" | "fw-apply" | "fw-remove",
+    msg: string,
+  ) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedKey(key);
-      pushToast("success", "Copied LAN server address to clipboard");
+      pushToast("success", msg);
       window.setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1500);
     } catch {
       pushToast("error", "Could not access system clipboard");
+    }
+  };
+
+  const handleFirewallAction = async (action: "apply" | "remove") => {
+    if (parsedPort === null) return;
+    setFirewallBusy(action);
+    try {
+      const msg = await ipc.lanServerFirewallAction(
+        action,
+        parsedPort,
+        bindIp.trim() || "0.0.0.0",
+        allowedIps,
+      );
+      pushToast("success", msg);
+      await refreshFirewallStatus(parsedPort, bindIp.trim() || "0.0.0.0", allowedIps);
+    } catch (err) {
+      pushToast("error", String(err));
+    } finally {
+      setFirewallBusy(null);
     }
   };
 
@@ -173,6 +423,7 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
         const next = await ipc.lanServerStop();
         setStatus(next);
         setUploads([]);
+        setClients([]);
         return;
       }
 
@@ -180,32 +431,57 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
         setError("Please select a shared folder before starting the server.");
         return;
       }
+      if (!bindValidation.valid) {
+        setError(bindValidation.error || "Invalid bind IP address.");
+        return;
+      }
       if (parsedPort === null) {
         setError("Port must be a number between 1 and 65535.");
         return;
       }
 
+      const cleanBind = bindValidation.normalized || "0.0.0.0";
+
       // Final synchronous device port check right before binding
       setCheckingPort(true);
-      const check = await ipc.lanServerCheckPort(parsedPort);
+      const check = await ipc.lanServerCheckPort(parsedPort, cleanBind);
       setPortCheck(check);
       setCheckingPort(false);
       if (!check.available) {
         setError(
           check.suggested_port
-            ? `Port ${parsedPort} is already in use. Try port ${check.suggested_port}.`
-            : `Port ${parsedPort} is already in use.`,
+            ? `Port ${parsedPort} is already in use on ${cleanBind}. Try port ${check.suggested_port}.`
+            : `Port ${parsedPort} is already in use on ${cleanBind}.`,
         );
         return;
       }
 
-      const next = await ipc.lanServerStart(
-        rootDir.trim(),
-        parsedPort,
-        pin.trim() || null,
+      const next = await ipc.lanServerStart({
+        rootDir: rootDir.trim(),
+        port: parsedPort,
+        bindIp: cleanBind,
+        pin: pin.trim() || null,
         excludeHidden,
-      );
+        allowedIps,
+        allowLocalhost,
+        mdnsEnabled: mdnsOverride,
+      });
       setStatus(next);
+      setClients([]);
+
+      // Save bind IP & allowed IPs into history
+      let nextBindHistory = bindHistory;
+      if (cleanBind !== "0.0.0.0") {
+        nextBindHistory = upsertIpHistory(nextBindHistory, cleanBind);
+      }
+      let nextAllowedHistory = allowedHistory;
+      for (const rule of allowedIps) {
+        nextAllowedHistory = upsertIpHistory(nextAllowedHistory, rule);
+      }
+      await updateLanConfig({
+        lan_bind_ip_history: nextBindHistory,
+        lan_allowed_ip_history: nextAllowedHistory,
+      });
     } catch (err) {
       setCheckingPort(false);
       setError(String(err));
@@ -215,7 +491,9 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
   const selectedQuickPath = quickDirOptions.some((o) => o.path === rootDir) ? rootDir : "";
   const isPortBlocked =
     !status?.running &&
-    (parsedPort === null || (portCheck !== null && portCheck.port === parsedPort && !portCheck.available));
+    (parsedPort === null ||
+      !bindValidation.valid ||
+      (portCheck !== null && portCheck.port === parsedPort && !portCheck.available));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-zinc-900">
@@ -223,6 +501,19 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
         <div className="flex items-center gap-2">
           <Wifi className={`h-4 w-4 ${status?.running ? "text-emerald-400" : "text-zinc-400"}`} />
           <span className="font-semibold text-zinc-100">WiFi / LAN Web File Server</span>
+          {status?.running && (
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                (status.allowed_ips?.length ?? 0) > 0
+                  ? "bg-amber-500/20 text-amber-300"
+                  : "bg-emerald-500/15 text-emerald-300"
+              }`}
+            >
+              {(status.allowed_ips?.length ?? 0) > 0
+                ? `Restricted (${status.allowed_ips?.length})`
+                : "Open LAN"}
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5">
           <button
@@ -247,8 +538,20 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-5">
-        <div className="mx-auto w-full max-w-xl space-y-4 text-xs">
-          {error && <div className="rounded bg-rose-500/15 px-3 py-2 text-rose-300">{error}</div>}
+        <div className="mx-auto w-full max-w-2xl space-y-4 text-xs">
+          {error && (
+            <div className="flex items-center justify-between gap-2 rounded bg-rose-500/15 px-3 py-2 text-rose-300">
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => setError(null)}
+                className="rounded p-0.5 hover:bg-rose-500/20"
+                aria-label="Dismiss error"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
           <div className="space-y-3">
             {/* Shared Folder with quick-select dropdown and browse dialog */}
@@ -306,6 +609,79 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
               </div>
             </div>
 
+            {/* Bind IP / Network Interface */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="lan-bind-ip" className="text-zinc-400">
+                  Bind IP / Interface{" "}
+                  <span className="text-[10px] text-zinc-500">
+                    (0.0.0.0 = all interfaces, 127.0.0.1 = this device only)
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  disabled={prefetching}
+                  onClick={() => void prefetchNetwork()}
+                  className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+                  title="Refresh local network interfaces and neighbor table"
+                >
+                  <RefreshCw className={`h-3 w-3 ${prefetching ? "animate-spin" : ""}`} />
+                  <span>Refresh IPs</span>
+                </button>
+              </div>
+
+              <LanIpCombobox
+                id="lan-bind-ip"
+                mode="bind"
+                value={bindIp}
+                onChange={(next) => {
+                  setBindIp(next);
+                  setError(null);
+                }}
+                onCommit={(ip, label) => {
+                  setBindIp(ip);
+                  if (ip.trim() && ip.trim() !== "0.0.0.0") {
+                    const nextHist = upsertIpHistory(bindHistory, ip, label);
+                    void updateLanConfig({ lan_bind_ip_history: nextHist });
+                  }
+                }}
+                placeholder="0.0.0.0 (or pick Wi-Fi / Ethernet / VPN IP)"
+                disabled={status?.running}
+                history={bindHistory}
+                onRemoveHistory={(ip) => {
+                  void updateLanConfig({
+                    lan_bind_ip_history: removeIpHistoryEntry(bindHistory, ip),
+                  });
+                }}
+                onEditHistoryLabel={(ip, label) => {
+                  void updateLanConfig({
+                    lan_bind_ip_history: updateIpHistoryLabel(bindHistory, ip, label),
+                  });
+                }}
+                onClearHistory={() => {
+                  void updateLanConfig({ lan_bind_ip_history: [] });
+                }}
+                interfaces={interfaces}
+                peers={peers}
+              />
+
+              {!bindValidation.valid && bindIp.trim() && (
+                <div className="flex items-center gap-1 text-[11px] text-rose-400">
+                  <AlertCircle className="h-3 w-3 shrink-0" />
+                  <span>{bindValidation.error}</span>
+                </div>
+              )}
+              {bindValidation.valid && !bindValidation.isPrivate && (
+                <div className="flex items-center gap-1 text-[11px] text-amber-300">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  <span>
+                    Public/non-private bind IP selected. Make sure you restrict client IPs or use a
+                    firewall.
+                  </span>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {/* Port with real-time device availability check */}
               <div className="space-y-1">
@@ -353,7 +729,7 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                       portCheck.available ? (
                         <span className="flex items-center gap-1 text-emerald-400">
                           <CheckCircle2 className="h-3 w-3 shrink-0" />
-                          Port {parsedPort} is available
+                          Port {parsedPort} is available on {bindIp.trim() || "0.0.0.0"}
                         </span>
                       ) : (
                         <span className="flex flex-wrap items-center gap-1.5 text-rose-400">
@@ -408,6 +784,203 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
               </div>
             </div>
 
+            {/* Dedicated / Allowed Client IPs (Access Control) */}
+            <div className="space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                  <Shield className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Allowed Client IPs (Access Control)</span>
+                  {status?.running && (
+                    <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-normal text-emerald-300">
+                      Live
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {primarySubnet && !allowedIps.includes(primarySubnet) && (
+                    <button
+                      type="button"
+                      onClick={() => void commitAllowedRule(primarySubnet, "Local Subnet")}
+                      className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-mono text-[10px] text-zinc-300 hover:bg-zinc-700 hover:text-amber-300"
+                      title={`Allow entire local subnet ${primarySubnet}`}
+                    >
+                      + {primarySubnet}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={scanningLan}
+                    onClick={() => void handleScanLan()}
+                    className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+                    title="Actively probe your local /24 subnet for reachable devices"
+                  >
+                    {scanningLan ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <Radar className="h-3 w-3 text-emerald-400" />
+                    )}
+                    <span>{scanningLan ? "Scanning…" : "Scan LAN"}</span>
+                  </button>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-zinc-400">
+                Leave empty to allow any device on the network. Add exact IPv4/IPv6 addresses or
+                CIDR subnets (e.g. <span className="font-mono text-zinc-200">192.168.1.42</span> or{" "}
+                <span className="font-mono text-zinc-200">192.168.1.0/24</span>) to block all
+                other clients. Changes apply immediately even while running.
+              </p>
+
+              <LanIpCombobox
+                id="lan-allowed-ip"
+                mode="client"
+                value={allowInput}
+                onChange={(next) => {
+                  setAllowInput(next);
+                  setPendingPublicRule(null);
+                  setError(null);
+                }}
+                onCommit={(ip, label) => {
+                  void commitAllowedRule(ip, label);
+                }}
+                placeholder="Search saved / discovered IPs or enter IP / CIDR"
+                history={allowedHistory}
+                onRemoveHistory={(ip) => {
+                  void updateLanConfig({
+                    lan_allowed_ip_history: removeIpHistoryEntry(allowedHistory, ip),
+                  });
+                }}
+                onEditHistoryLabel={(ip, label) => {
+                  void updateLanConfig({
+                    lan_allowed_ip_history: updateIpHistoryLabel(allowedHistory, ip, label),
+                  });
+                }}
+                onClearHistory={() => {
+                  void updateLanConfig({ lan_allowed_ip_history: [] });
+                }}
+                interfaces={interfaces}
+                peers={peers}
+                commitLabel="Allow"
+              />
+
+              {pendingPublicRule && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-200">
+                  <div className="flex items-center gap-1.5">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span>
+                      <strong className="font-mono">{pendingPublicRule.normalized}</strong> is
+                      outside private/LAN IP ranges. Allow it anyway?
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void commitAllowedRule(
+                          pendingPublicRule.normalized,
+                          pendingPublicRule.label,
+                          true,
+                        )
+                      }
+                      className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-semibold text-zinc-950 hover:bg-amber-400"
+                    >
+                      Allow anyway
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingPublicRule(null)}
+                      className="rounded border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:bg-zinc-800"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {allowedIps.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {allowedIps.map((rule) => {
+                    const check = validateIpOrCidr(rule, true);
+                    const savedLabel = allowedHistory.find(
+                      (h) => h.value.toLowerCase() === rule.toLowerCase(),
+                    )?.label;
+                    return (
+                      <span
+                        key={rule}
+                        className={`inline-flex items-center gap-1.5 rounded border px-2 py-1 font-mono text-[11px] ${
+                          check.isPrivate
+                            ? "border-amber-500/40 bg-amber-500/10 text-amber-200"
+                            : "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                        }`}
+                      >
+                        <span>{rule}</span>
+                        {savedLabel && (
+                          <span className="font-sans text-[10px] text-zinc-400">
+                            ({savedLabel})
+                          </span>
+                        )}
+                        {!check.isPrivate && (
+                          <span className="rounded bg-rose-500/20 px-1 text-[9px] uppercase">
+                            public
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveAllowedRule(rule)}
+                          className="rounded p-0.5 hover:bg-zinc-800 hover:text-zinc-100"
+                          title={`Remove ${rule}`}
+                          aria-label={`Remove ${rule}`}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAllowedIps([]);
+                      if (status?.running) {
+                        void applyLiveAccessControl([], allowLocalhost);
+                      }
+                    }}
+                    className="rounded px-1.5 py-1 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-rose-400"
+                  >
+                    Clear all
+                  </button>
+                </div>
+              ) : (
+                <div className="text-[11px] text-zinc-500">
+                  No IP restrictions — all devices on the reachable network can access this server.
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-3 pt-1">
+                <label className="flex cursor-pointer select-none items-center gap-1.5 text-[11px] text-zinc-300">
+                  <input
+                    type="checkbox"
+                    checked={allowLocalhost}
+                    onChange={(e) => void handleToggleAllowLocalhost(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-amber-500"
+                  />
+                  <span>Always allow localhost (127.0.0.1 / ::1)</span>
+                </label>
+
+                <label
+                  className="flex cursor-pointer select-none items-center gap-1.5 text-[11px] text-zinc-300"
+                  title="Auto-disabled when an IP allowlist is active so restricted servers are not advertised broadly"
+                >
+                  <input
+                    type="checkbox"
+                    checked={effectiveMdns}
+                    onChange={(e) => void handleToggleMdns(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-amber-500"
+                  />
+                  <span>Broadcast mDNS (xolen.local)</span>
+                </label>
+              </div>
+            </div>
+
             <label
               className={`flex w-fit cursor-pointer select-none items-center gap-2 rounded border border-zinc-700/80 bg-zinc-950/70 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-800/60 ${
                 status?.running ? "cursor-default opacity-60" : ""
@@ -442,7 +1015,7 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
           {status?.running && status.url && (
             <div className="flex flex-col items-center gap-3 rounded-lg border border-emerald-500/30 bg-zinc-950 p-4 text-center">
               <div className="text-zinc-400">
-                Open this address from your phone or another PC on the same WiFi/LAN:
+                Open this address from an authorized device on the same WiFi/LAN:
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <div className="rounded bg-zinc-900 px-3 py-1.5 font-mono text-sm font-semibold text-amber-400 select-all">
@@ -450,7 +1023,13 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                 </div>
                 <button
                   type="button"
-                  onClick={() => void handleCopyUrl(status.url!, "ip")}
+                  onClick={() =>
+                    void handleCopyText(
+                      status.url!,
+                      "ip",
+                      "Copied LAN server address to clipboard",
+                    )
+                  }
                   className={`flex items-center gap-1.5 rounded border px-2.5 py-1.5 text-xs font-medium transition ${
                     copiedKey === "ip"
                       ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
@@ -479,7 +1058,13 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                     </div>
                     <button
                       type="button"
-                      onClick={() => void handleCopyUrl(status.local_url!, "local")}
+                      onClick={() =>
+                        void handleCopyText(
+                          status.local_url!,
+                          "local",
+                          "Copied .local domain address to clipboard",
+                        )
+                      }
                       className={`flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium transition ${
                         copiedKey === "local"
                           ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-300"
@@ -511,13 +1096,244 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                   dangerouslySetInnerHTML={{ __html: status.qr_svg }}
                 />
               )}
-              {status.pin_protected && (
-                <span className="text-[11px] text-emerald-400">PIN protection active</span>
-              )}
-              {status.exclude_hidden !== false && (
-                <span className="text-[11px] text-zinc-400">
-                  Hidden files &amp; folders excluded
+              <div className="flex flex-wrap items-center justify-center gap-2 text-[11px]">
+                <span className="rounded bg-zinc-900 px-2 py-0.5 font-mono text-zinc-400">
+                  Bound: {status.bind_ip ?? "0.0.0.0"}:{status.port}
                 </span>
+                {status.pin_protected && (
+                  <span className="rounded bg-emerald-500/15 px-2 py-0.5 text-emerald-400">
+                    PIN protected
+                  </span>
+                )}
+                {(status.allowed_ips?.length ?? 0) > 0 && (
+                  <span className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-300">
+                    {status.allowed_ips?.length} IP rule
+                    {status.allowed_ips?.length === 1 ? "" : "s"} active
+                  </span>
+                )}
+                {status.exclude_hidden !== false && (
+                  <span className="rounded bg-zinc-900 px-2 py-0.5 text-zinc-400">
+                    Hidden excluded
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Live Connections & Blocked Attempts */}
+          {(status?.running || clients.length > 0) && (
+            <div className="rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                  <Activity className="h-3.5 w-3.5 text-sky-400" />
+                  <span>Connections &amp; Blocked Attempts</span>
+                  {clients.length > 0 && (
+                    <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+                      {clients.length}
+                    </span>
+                  )}
+                </div>
+                {clients.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void ipc.lanServerClearClients();
+                      setClients([]);
+                    }}
+                    className="flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                    title="Clear connections log"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Clear</span>
+                  </button>
+                )}
+              </div>
+
+              {clients.length === 0 ? (
+                <div className="py-2 text-center text-[11px] text-zinc-500">
+                  No incoming client connections yet. Allowed and blocked IPs will appear here live.
+                </div>
+              ) : (
+                <div className="max-h-56 divide-y divide-zinc-800/80 overflow-y-auto">
+                  {clients.map((evt) => {
+                    const timeStr = new Date(evt.timestamp_secs * 1000).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      second: "2-digit",
+                    });
+                    const hasExactRule = allowedIps.some(
+                      (r) => r.toLowerCase() === evt.client_ip.toLowerCase(),
+                    );
+                    return (
+                      <div
+                        key={evt.client_ip}
+                        className="flex items-center justify-between gap-2 py-2"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            {evt.allowed ? (
+                              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                                <ShieldCheck className="h-3 w-3" />
+                                Allowed
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded bg-rose-500/15 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+                                <ShieldAlert className="h-3 w-3" />
+                                Blocked
+                              </span>
+                            )}
+                            <span className="font-mono font-semibold text-zinc-100">
+                              {evt.client_ip}
+                            </span>
+                            <span className="text-zinc-500">
+                              {evt.device_label} · {evt.hits} hit{evt.hits === 1 ? "" : "s"} ·{" "}
+                              {timeStr}
+                            </span>
+                          </div>
+                          <div className="truncate font-mono text-[10px] text-zinc-500">
+                            Last path: {evt.last_path}
+                          </div>
+                        </div>
+                        <div className="shrink-0">
+                          {!evt.allowed ? (
+                            <button
+                              type="button"
+                              onClick={() => void commitAllowedRule(evt.client_ip, evt.device_label)}
+                              className="rounded border border-emerald-500/50 bg-emerald-500/15 px-2 py-1 text-[10px] font-medium text-emerald-300 hover:bg-emerald-500/25"
+                            >
+                              Allow IP
+                            </button>
+                          ) : hasExactRule ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleRemoveAllowedRule(evt.client_ip)}
+                              className="rounded border border-rose-500/40 bg-rose-500/10 px-2 py-1 text-[10px] font-medium text-rose-300 hover:bg-rose-500/20"
+                            >
+                              Revoke
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Optional OS-Level Firewall Helper (Linux desktop only) */}
+          {isLinuxDesktop && firewallStatus && (
+            <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-semibold text-zinc-200">
+                  <ShieldCheck className="h-3.5 w-3.5 text-amber-400" />
+                  <span>OS Firewall Helper (Linux)</span>
+                  {firewallStatus.backend && (
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-normal ${
+                        firewallStatus.active
+                          ? "bg-emerald-500/15 text-emerald-300"
+                          : "bg-zinc-800 text-zinc-400"
+                      }`}
+                    >
+                      {firewallStatus.backend}
+                      {firewallStatus.active ? " · active" : " · inactive"}
+                    </span>
+                  )}
+                </div>
+                {parsedPort !== null && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void refreshFirewallStatus(parsedPort, bindIp.trim() || "0.0.0.0", allowedIps)
+                    }
+                    className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                    title="Re-check firewall status"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              {firewallStatus.rules_summary && (
+                <div className="text-[11px] text-zinc-400">{firewallStatus.rules_summary}</div>
+              )}
+
+              {firewallStatus.apply_command && (
+                <div className="space-y-1.5">
+                  <div className="flex items-start gap-2 rounded border border-zinc-800 bg-zinc-900/90 p-2">
+                    <code className="min-w-0 flex-1 break-all font-mono text-[10px] text-amber-300">
+                      {firewallStatus.apply_command}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyText(
+                          firewallStatus.apply_command!,
+                          "fw-apply",
+                          "Copied firewall apply command",
+                        )
+                      }
+                      className="shrink-0 rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+                      title="Copy apply command"
+                    >
+                      {copiedKey === "fw-apply" ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={firewallBusy !== null || parsedPort === null}
+                      onClick={() => void handleFirewallAction("apply")}
+                      className="flex items-center gap-1.5 rounded border border-amber-500/50 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25 disabled:opacity-50"
+                    >
+                      {firewallBusy === "apply" && <Loader2 className="h-3 w-3 animate-spin" />}
+                      <span>Apply via pkexec</span>
+                    </button>
+
+                    {firewallStatus.backend !== "nftables" && (
+                      <button
+                        type="button"
+                        disabled={firewallBusy !== null || parsedPort === null}
+                        onClick={() => void handleFirewallAction("remove")}
+                        className="flex items-center gap-1.5 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-zinc-700 disabled:opacity-50"
+                      >
+                        {firewallBusy === "remove" && <Loader2 className="h-3 w-3 animate-spin" />}
+                        <span>Remove via pkexec</span>
+                      </button>
+                    )}
+
+                    {firewallStatus.remove_command && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleCopyText(
+                            firewallStatus.remove_command!,
+                            "fw-remove",
+                            "Copied firewall remove/list command",
+                          )
+                        }
+                        className="flex items-center gap-1 rounded px-2 py-1 text-[10px] text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
+                      >
+                        {copiedKey === "fw-remove" ? (
+                          <Check className="h-3 w-3 text-emerald-400" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        <span>Copy remove cmd</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {firewallStatus.note && (
+                <div className="text-[10px] text-zinc-500">{firewallStatus.note}</div>
               )}
             </div>
           )}
@@ -650,8 +1466,8 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
 
             <p className="mb-3 text-zinc-300">
               Share any folder from this device with phones, tablets, or other computers on the{" "}
-              <strong className="text-zinc-100">same WiFi or LAN</strong> — no cables, cloud, or app
-              install needed.
+              <strong className="text-zinc-100">same WiFi or LAN</strong> — with strict interface
+              binding and dedicated client IP access control.
             </p>
 
             <ol className="mb-3 space-y-2 text-zinc-300">
@@ -660,9 +1476,10 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                   1
                 </span>
                 <span>
-                  <strong className="text-zinc-100">Choose a folder:</strong> Use the quick
-                  dropdown or click <strong className="text-zinc-100">Browse</strong> to pick what
-                  to share.
+                  <strong className="text-zinc-100">Choose folder &amp; Bind IP:</strong> Use{" "}
+                  <span className="font-mono text-zinc-100">0.0.0.0</span> for all interfaces, or
+                  pick a specific Wi-Fi/Ethernet/VPN interface or{" "}
+                  <span className="font-mono text-zinc-100">127.0.0.1</span>.
                 </span>
               </li>
               <li className="flex gap-2">
@@ -670,9 +1487,10 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                   2
                 </span>
                 <span>
-                  <strong className="text-zinc-100">Set Port &amp; optional PIN:</strong> XOLEN
-                  checks if the port is free automatically. Add a PIN to require a password in the
-                  browser.
+                  <strong className="text-zinc-100">Restrict client IPs:</strong> Search saved
+                  history, prefetched neighbors, or click{" "}
+                  <strong className="text-zinc-100">Scan LAN</strong> to allow only specific IPs or
+                  CIDR subnets. Updates apply live while running.
                 </span>
               </li>
               <li className="flex gap-2">
@@ -680,9 +1498,11 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                   3
                 </span>
                 <span>
-                  <strong className="text-zinc-100">Start &amp; connect:</strong> Scan the QR code
-                  or open the shown address (IP or{" "}
-                  <span className="font-mono text-sky-400">xolen.local</span>) on another device.
+                  <strong className="text-zinc-100">Live monitoring &amp; OS firewall:</strong> View
+                  allowed and blocked connection attempts in real time with one-click Allow/Revoke.
+                  On Linux desktop, optionally apply matching{" "}
+                  <span className="font-mono text-zinc-100">ufw/firewalld/nftables</span> rules via{" "}
+                  <span className="font-mono text-zinc-100">pkexec</span>.
                 </span>
               </li>
               <li className="flex gap-2">
@@ -690,15 +1510,17 @@ export const WebServerPanel: React.FC<WebServerPanelProps> = ({ defaultRoot, onC
                   4
                 </span>
                 <span>
-                  <strong className="text-zinc-100">Browse, download &amp; upload:</strong> Tap
-                  files to download or drag &amp; drop to upload right into the shared folder.
+                  <strong className="text-zinc-100">Security notes:</strong> XOLEN checks only the
+                  real TCP peer address (ignoring spoofable proxy headers) and auto-disables mDNS
+                  broadcast while IP restrictions are active.
                 </span>
               </li>
             </ol>
 
             <div className="mb-4 rounded-lg border border-zinc-800 bg-zinc-950/70 p-2.5 text-[11px] text-zinc-400">
-              <strong className="text-zinc-200">Tip:</strong> Files stay directly on your local
-              network and never touch the internet. Stop the server anytime to end sharing.
+              <strong className="text-zinc-200">Tip:</strong> Previously used bind and client IPs
+              are saved automatically (up to 20 each) with optional custom labels like &ldquo;My
+              Phone&rdquo;.
             </div>
 
             <div className="flex justify-end">

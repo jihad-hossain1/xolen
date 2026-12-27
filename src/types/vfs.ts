@@ -224,6 +224,14 @@ export interface AppConfig {
   archive_default_encryption?: ArchiveEncryptionMode;
   archive_extract_subfolder?: boolean;
   ui_zoom?: number;
+  lan_bind_ip_history?: LanIpHistoryEntry[];
+  lan_allowed_ip_history?: LanIpHistoryEntry[];
+}
+
+export interface LanIpHistoryEntry {
+  value: string;
+  label?: string | null;
+  last_used_secs: number;
 }
 
 export type PaneId = "left" | "right";
@@ -348,10 +356,63 @@ export interface LanServerStatus {
   url: string | null;
   local_url?: string | null;
   port: number;
+  bind_ip?: string;
+  allowed_ips?: string[];
+  allow_localhost?: boolean;
+  mdns_enabled?: boolean;
   root_dir: string | null;
   pin_protected: boolean;
   exclude_hidden?: boolean;
   qr_svg: string | null;
+}
+
+export interface LanClientEvent {
+  client_ip: string;
+  allowed: boolean;
+  device_label: string;
+  last_path: string;
+  timestamp_secs: number;
+  hits: number;
+}
+
+export interface NetworkInterfaceInfo {
+  name: string;
+  ip: string;
+  is_ipv6: boolean;
+  is_loopback: boolean;
+  is_private: boolean;
+  kind_hint: string;
+}
+
+export interface LanPeerInfo {
+  ip: string;
+  mac: string | null;
+  hostname: string | null;
+  interface: string | null;
+  source: string;
+  is_reachable: boolean;
+}
+
+export interface FirewallStatus {
+  supported: boolean;
+  backend: string | null;
+  active: boolean;
+  rules_summary: string | null;
+  apply_command: string | null;
+  remove_command: string | null;
+  commands_preview: string[];
+  note: string | null;
+}
+
+export interface LanServerStartOptions {
+  rootDir: string;
+  port: number;
+  bindIp?: string | null;
+  pin: string | null;
+  excludeHidden?: boolean;
+  allowedIps?: string[];
+  allowLocalhost?: boolean;
+  mdnsEnabled?: boolean | null;
 }
 
 export interface LanUploadedFile {

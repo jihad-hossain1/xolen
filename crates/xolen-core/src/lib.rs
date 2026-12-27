@@ -458,18 +458,21 @@ mod tests {
         let listener = std::net::TcpListener::bind(("0.0.0.0", 0)).unwrap();
         let bound_port = listener.local_addr().unwrap().port();
 
-        let busy = crate::services::lan_server::check_port_available(bound_port);
+        let busy = crate::services::lan_server::check_port_available(bound_port, Some("0.0.0.0"));
         assert!(!busy.available);
         assert_eq!(busy.port, bound_port);
         assert!(busy.suggested_port.is_some());
         assert_ne!(busy.suggested_port, Some(bound_port));
 
-        let invalid = crate::services::lan_server::check_port_available(0);
+        let invalid = crate::services::lan_server::check_port_available(0, None);
         assert!(!invalid.available);
         assert!(invalid.suggested_port.is_some());
 
+        let bad_ip = crate::services::lan_server::check_port_available(bound_port, Some("999.1.1.1"));
+        assert!(!bad_ip.available);
+
         drop(listener);
-        let free = crate::services::lan_server::check_port_available(bound_port);
+        let free = crate::services::lan_server::check_port_available(bound_port, Some("0.0.0.0"));
         assert!(free.available);
     }
 
@@ -484,7 +487,20 @@ mod tests {
 
         let mgr = LanServerManager::new();
         let st = mgr
-            .start(dir.path().to_path_buf(), 0, Some("4321".to_string()), true, None)
+            .start(
+                crate::services::lan_server::LanServerStartOptions {
+                    root_dir: dir.path().to_path_buf(),
+                    port: 0,
+                    bind_ip: Some("127.0.0.1".to_string()),
+                    pin: Some("4321".to_string()),
+                    exclude_hidden: true,
+                    allowed_ips: Vec::new(),
+                    allow_localhost: true,
+                    mdns_enabled: Some(false),
+                },
+                None,
+                None,
+            )
             .await
             .unwrap();
         assert!(st.running);
@@ -626,6 +642,172 @@ mod tests {
             crate::services::lan_server::parse_device_label(None),
             "Device"
         );
+    }
+
+    #[test]
+    fn lan_network_ip_cidr_and_private_validation() {
+        use crate::services::lan_network::{
+            canonicalize_ip, compile_allowlist, is_ip_allowed, is_private_or_local_ip,
+            is_private_or_local_rule, parse_ip_rule, validate_ip_rule,
+        };
+        use std::net::IpAddr;
+
+        // IPv4-mapped IPv6 canonicalization
+        let mapped: IpAddr = "::ffff:192.168.1.42".parse().unwrap();
+        assert_eq!(canonicalize_ip(mapped), "192.168.1.42".parse::<IpAddr>().unwrap());
+
+        // Exact & CIDR matching
+        let rules = compile_allowlist(&[
+            "192.168.1.42".to_string(),
+            "10.0.0.5/24".to_string(),
+            "fe80::1/64".to_string(),
+        ])
+        .unwrap();
+        assert!(is_ip_allowed("192.168.1.42".parse().unwrap(), &rules, false));
+        assert!(is_ip_allowed("::ffff:192.168.1.42".parse().unwrap(), &rules, false));
+        assert!(is_ip_allowed("10.0.0.250".parse().unwrap(), &rules, false));
+        assert!(!is_ip_allowed("10.0.1.5".parse().unwrap(), &rules, false));
+        assert!(is_ip_allowed("fe80::abcd".parse().unwrap(), &rules, false));
+        assert!(!is_ip_allowed("192.168.1.99".parse().unwrap(), &rules, false));
+
+        // Localhost toggle behavior
+        assert!(is_ip_allowed("127.0.0.1".parse().unwrap(), &rules, true));
+        assert!(is_ip_allowed("::1".parse().unwrap(), &rules, true));
+        assert!(!is_ip_allowed("127.0.0.1".parse().unwrap(), &rules, false));
+
+        // Empty allowlist allows all
+        assert!(is_ip_allowed("8.8.8.8".parse().unwrap(), &[], false));
+
+        // Private vs public classification
+        assert!(is_private_or_local_ip("192.168.1.1".parse().unwrap()));
+        assert!(is_private_or_local_ip("100.64.10.2".parse().unwrap())); // CGNAT / Tailscale
+        assert!(is_private_or_local_ip("fc00::1".parse().unwrap()));
+        assert!(!is_private_or_local_ip("8.8.8.8".parse().unwrap()));
+        assert!(!is_private_or_local_rule(&parse_ip_rule("0.0.0.0/0").unwrap()));
+        assert!(is_private_or_local_rule(&parse_ip_rule("192.168.0.0/16").unwrap()));
+        assert!(!validate_ip_rule("192.168.1.1/33").valid);
+        assert!(validate_ip_rule("192.168.1.42/24").is_cidr);
+        assert_eq!(validate_ip_rule("192.168.1.42/24").normalized, "192.168.1.0/24");
+    }
+
+    #[test]
+    fn lan_network_history_neighbors_scan_and_firewall_commands() {
+        use crate::config::store::LanIpHistoryEntry;
+        use crate::services::lan_network::{
+            build_firewall_commands, parse_ip_neigh, parse_proc_net_arp, subnet_scan_candidates,
+            upsert_ip_history,
+        };
+        use std::net::Ipv4Addr;
+
+        // History upsert dedupes, preserves labels, and enforces cap
+        let mut hist: Vec<LanIpHistoryEntry> = Vec::new();
+        upsert_ip_history(&mut hist, "192.168.1.10", Some("My Phone".into()), 100, 3);
+        upsert_ip_history(&mut hist, "192.168.1.20", None, 110, 3);
+        upsert_ip_history(&mut hist, "192.168.1.10", None, 120, 3);
+        assert_eq!(hist.len(), 2);
+        assert_eq!(hist[0].value, "192.168.1.10");
+        assert_eq!(hist[0].label.as_deref(), Some("My Phone"));
+        upsert_ip_history(&mut hist, "192.168.1.30", None, 130, 3);
+        upsert_ip_history(&mut hist, "192.168.1.40", None, 140, 3);
+        assert_eq!(hist.len(), 3);
+        assert_eq!(hist[0].value, "192.168.1.40");
+
+        // ARP & ip neigh parsers
+        let arp = "IP address HW type Flags HW address Mask Device\n\
+                   192.168.1.1 0x1 0x2 aa:bb:cc:dd:ee:ff * wlan0\n\
+                   192.168.1.2 0x1 0x0 00:00:00:00:00:00 * wlan0\n";
+        let arp_peers = parse_proc_net_arp(arp);
+        assert_eq!(arp_peers.len(), 1);
+        assert_eq!(arp_peers[0].ip, "192.168.1.1");
+        assert_eq!(arp_peers[0].interface.as_deref(), Some("wlan0"));
+
+        let neigh = "192.168.1.50 dev eth0 lladdr 11:22:33:44:55:66 REACHABLE\n\
+                     192.168.1.51 dev eth0 FAILED\n";
+        let neigh_peers = parse_ip_neigh(neigh);
+        assert_eq!(neigh_peers.len(), 1);
+        assert_eq!(neigh_peers[0].ip, "192.168.1.50");
+        assert!(neigh_peers[0].is_reachable);
+
+        // Subnet scan candidates skip .0, .255, and self
+        let cands = subnet_scan_candidates(Ipv4Addr::new(192, 168, 1, 10));
+        assert_eq!(cands.len(), 253);
+        assert!(!cands.contains(&Ipv4Addr::new(192, 168, 1, 0)));
+        assert!(!cands.contains(&Ipv4Addr::new(192, 168, 1, 10)));
+        assert!(!cands.contains(&Ipv4Addr::new(192, 168, 1, 255)));
+
+        // Firewall command builders validate inputs cleanly
+        let (ufw_apply, ufw_rm) =
+            build_firewall_commands("ufw", 8080, "192.168.1.5", &["192.168.1.42".into()]).unwrap();
+        assert_eq!(ufw_apply.len(), 1);
+        assert_eq!(ufw_rm.len(), 1);
+        assert!(ufw_apply[0].contains(&"192.168.1.42".to_string()));
+        assert!(ufw_apply[0].contains(&"192.168.1.5".to_string()));
+
+        let (fw_apply, fw_rm) =
+            build_firewall_commands("firewalld", 8080, "0.0.0.0", &["192.168.1.0/24".into()])
+                .unwrap();
+        assert_eq!(fw_apply.len(), 1);
+        assert_eq!(fw_rm.len(), 1);
+
+        assert!(build_firewall_commands("ufw", 8080, "0.0.0.0", &["1.2.3.4;rm -rf /".into()]).is_err());
+    }
+
+    #[tokio::test]
+    async fn lan_web_server_enforces_allowlist_and_hot_reloads() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("ok.txt"), "allowed").unwrap();
+
+        let mgr = LanServerManager::new();
+        let st = mgr
+            .start(
+                crate::services::lan_server::LanServerStartOptions {
+                    root_dir: dir.path().to_path_buf(),
+                    port: 0,
+                    bind_ip: Some("127.0.0.1".to_string()),
+                    pin: None,
+                    exclude_hidden: true,
+                    allowed_ips: vec!["192.168.99.99".to_string()],
+                    allow_localhost: false,
+                    mdns_enabled: Some(false),
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(st.running);
+        assert!(!st.mdns_enabled);
+        assert_eq!(st.bind_ip, "127.0.0.1");
+
+        let base = format!("http://127.0.0.1:{}", st.port);
+        let client = reqwest::Client::new();
+
+        // Spoofed X-Forwarded-For must NOT bypass TCP peer allowlist check
+        let blocked = client
+            .get(format!("{base}/api/list"))
+            .header("X-Forwarded-For", "192.168.99.99")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(blocked.status().as_u16(), 403);
+
+        let clients = mgr.recent_clients();
+        assert_eq!(clients.len(), 1);
+        assert_eq!(clients[0].client_ip, "127.0.0.1");
+        assert!(!clients[0].allowed);
+
+        // Hot-reload allowlist live without restart
+        mgr.update_access_control(vec!["127.0.0.1".to_string()], false)
+            .unwrap();
+        let ok = client.get(format!("{base}/api/list")).send().await.unwrap();
+        assert_eq!(ok.status().as_u16(), 200);
+
+        let clients_after = mgr.recent_clients();
+        assert_eq!(clients_after[0].client_ip, "127.0.0.1");
+        assert!(clients_after[0].allowed);
+        assert_eq!(clients_after[0].hits, 2);
+
+        mgr.stop();
     }
 
     #[test]
