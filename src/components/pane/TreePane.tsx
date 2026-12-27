@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
   ArrowLeft,
@@ -17,7 +17,15 @@ import {
   X,
 } from "lucide-react";
 import { useXolenStore } from "../../store/useXolenStore";
+import { useViewerStore } from "../../store/useViewerStore";
+import { useMarqueeSelection } from "../../hooks/useMarqueeSelection";
 import { formatBytes, formatDate, parentPath, splitPathBreadcrumbs } from "../../lib/format";
+import {
+  computeInvertedSelection,
+  computeNextIndex,
+  computeToggleSelection,
+  type NavDirection,
+} from "../../lib/selectionNav";
 import {
   formatEntryDisplayName,
   getEntryTypeLabel,
@@ -92,6 +100,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
   onCreateZip,
 }) => {
   const isActive = useXolenStore((s) => s.activePane === paneId);
+  const activeWorkspacePage = useXolenStore((s) => s.activeWorkspacePage);
   const pane = useXolenStore((s) => s.panes[paneId]);
   const config = useXolenStore((s) => s.config);
   const platform = useXolenStore((s) => s.platform);
@@ -106,6 +115,9 @@ export const TreePane: React.FC<TreePaneProps> = ({
   const toggleExpand = useXolenStore((s) => s.toggleExpand);
   const setFocused = useXolenStore((s) => s.setFocused);
   const toggleSelect = useXolenStore((s) => s.toggleSelect);
+  const selectSingle = useXolenStore((s) => s.selectSingle);
+  const selectRange = useXolenStore((s) => s.selectRange);
+  const setSelection = useXolenStore((s) => s.setSelection);
   const clearSelection = useXolenStore((s) => s.clearSelection);
   const openItem = useXolenStore((s) => s.openItem);
   const setViewMode = useXolenStore((s) => s.setViewMode);
@@ -200,14 +212,197 @@ export const TreePane: React.FC<TreePaneProps> = ({
     [rootEntries, groupByMode],
   );
 
+  const rowHeight = compactView ? 22 : isMobileViewport ? 38 : 28;
   const rowVirtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => (compactView ? 22 : isMobileViewport ? 38 : 28),
+    estimateSize: () => rowHeight,
     overscan: 16,
   });
 
   const selectedSet = useMemo(() => new Set(pane.selectedPaths), [pane.selectedPaths]);
+
+  const isVirtualizedDetails = viewModeStyle === "details" && groupByMode === "none";
+  const orderedPaths = useMemo(
+    () =>
+      isVirtualizedDetails
+        ? flatRows.map((r) => r.entry.path)
+        : groupedEntries.flatMap((g) => g.entries.map((e) => e.path)),
+    [isVirtualizedDetails, flatRows, groupedEntries],
+  );
+
+  const isGridView =
+    viewModeStyle === "extra_large_icons" ||
+    viewModeStyle === "large_icons" ||
+    viewModeStyle === "medium_icons" ||
+    viewModeStyle === "small_icons" ||
+    viewModeStyle === "tiles";
+
+  const scrollToItem = (path: string, idx: number) => {
+    if (isVirtualizedDetails) {
+      rowVirtualizer.scrollToIndex(idx, { align: "auto" });
+      return;
+    }
+    const container = parentRef.current;
+    if (!container) return;
+    const escaped = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(path) : path.replace(/"/g, '\\"');
+    const el = container.querySelector(`[data-entry-path="${escaped}"]`) as HTMLElement | null;
+    el?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+
+  const isDesktopPlatform =
+    platform.platform !== "android" && platform.platform !== "ios";
+
+  const {
+    overlayBox: marqueeBox,
+    handlePointerDown: handleMarqueePointerDown,
+    consumeJustDragged,
+  } = useMarqueeSelection({
+    containerRef: parentRef,
+    enabled: isDesktopPlatform && pane.viewMode === "tree",
+    isVirtualizedDetails,
+    rowHeight,
+    orderedPaths,
+    currentSelectedPaths: pane.selectedPaths,
+    onApplySelection: (paths) => {
+      const last = paths.length > 0 ? paths[paths.length - 1] : null;
+      setSelection(paneId, paths, last ?? pane.focusedPath, paths[0] ?? null);
+    },
+    onDragStart: () => {
+      clearHoverTip();
+      setContextMenu(null);
+      setActivePane(paneId);
+    },
+  });
+
+  const handleEntryClick = (
+    e: React.MouseEvent,
+    entry: VfsEntry,
+    useTreeExpand: boolean,
+  ) => {
+    if (consumeJustDragged()) return;
+    if (!isDesktopPlatform) {
+      setFocused(paneId, entry.path);
+      handleOpenEntry(entry, useTreeExpand);
+      return;
+    }
+    if (e.shiftKey) {
+      selectRange(paneId, orderedPaths, entry.path, e.ctrlKey || e.metaKey);
+    } else if (e.ctrlKey || e.metaKey) {
+      toggleSelect(paneId, entry.path, false);
+    } else {
+      selectSingle(paneId, entry.path);
+    }
+  };
+
+  // Windows File Explorer-style keyboard multi-select & navigation
+  useEffect(() => {
+    if (!isActive || activeWorkspacePage !== "files" || pane.viewMode !== "tree") return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        target?.isContentEditable
+      ) {
+        return;
+      }
+      if (contextMenu !== null || useViewerStore.getState().activeViewer !== null) return;
+      if (document.querySelector('[role="dialog"], [aria-modal="true"], .fixed.inset-0')) {
+        return;
+      }
+      if (orderedPaths.length === 0) return;
+
+      const ctrlOrMeta = e.ctrlKey || e.metaKey;
+      const key = e.key;
+      const lower = key.toLowerCase();
+
+      // Ctrl+A: Select all visible items
+      if (ctrlOrMeta && lower === "a") {
+        e.preventDefault();
+        setSelection(
+          paneId,
+          orderedPaths,
+          pane.focusedPath ?? orderedPaths[0],
+          orderedPaths[0],
+        );
+        return;
+      }
+
+      // Escape: Clear selection
+      if (key === "Escape") {
+        if (pane.selectedPaths.length > 0) {
+          e.preventDefault();
+          clearSelection(paneId);
+        }
+        return;
+      }
+
+      // Ctrl+I: Invert selection
+      if (ctrlOrMeta && lower === "i") {
+        e.preventDefault();
+        const inverted = computeInvertedSelection(orderedPaths, pane.selectedPaths);
+        setSelection(paneId, inverted);
+        return;
+      }
+
+      // Space / Ctrl+Space: Toggle focused item without clearing others
+      if (key === " " || key === "Spacebar") {
+        e.preventDefault();
+        const currentPath = pane.focusedPath ?? orderedPaths[0];
+        if (!currentPath) return;
+        const nextSelected = computeToggleSelection(pane.selectedPaths, currentPath);
+        setSelection(paneId, nextSelected, currentPath, currentPath);
+        return;
+      }
+
+      // Arrow / Home / End navigation & Shift range selection & Ctrl focus movement
+      const dirMap: Record<string, NavDirection> = {
+        ArrowUp: "up",
+        ArrowDown: "down",
+        ArrowLeft: "left",
+        ArrowRight: "right",
+        Home: "home",
+        End: "end",
+      };
+      const dir = dirMap[key];
+      if (!dir) return;
+
+      e.preventDefault();
+      clearHoverTip();
+
+      let columns = 1;
+      if (isGridView && (dir === "up" || dir === "down") && parentRef.current) {
+        const gridEl = parentRef.current.querySelector('[data-grid-group="true"]');
+        if (gridEl) {
+          const tpl = window.getComputedStyle(gridEl).gridTemplateColumns.trim();
+          if (tpl && tpl !== "none") {
+            columns = Math.max(1, tpl.split(/\s+/).length);
+          }
+        }
+      }
+
+      const currentIdx = pane.focusedPath ? orderedPaths.indexOf(pane.focusedPath) : -1;
+      const nextIdx = computeNextIndex(currentIdx, orderedPaths.length, dir, columns);
+      if (nextIdx < 0 || nextIdx >= orderedPaths.length) return;
+      const nextPath = orderedPaths[nextIdx];
+
+      if (e.shiftKey) {
+        selectRange(paneId, orderedPaths, nextPath, ctrlOrMeta);
+      } else if (ctrlOrMeta) {
+        setFocused(paneId, nextPath);
+      } else {
+        selectSingle(paneId, nextPath);
+      }
+      scrollToItem(nextPath, nextIdx);
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  });
 
   const handleOpenEntry = (entry: VfsEntry, useTreeExpand: boolean) => {
     if (!useTreeExpand && entry.kind === "directory") {
@@ -229,6 +424,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
   };
 
   const handleBlankSpaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (consumeJustDragged()) return;
     const target = e.target as HTMLElement;
     if (target.closest('[data-entry-item="true"], button, input, a, [role="menu"]')) {
       return;
@@ -455,8 +651,9 @@ export const TreePane: React.FC<TreePaneProps> = ({
         <div
           ref={parentRef}
           onClick={handleBlankSpaceClick}
+          onPointerDown={handleMarqueePointerDown}
           onScroll={clearHoverTip}
-          className="min-h-0 flex-1 overflow-y-auto"
+          className="min-h-0 flex-1 select-none overflow-y-auto"
         >
           {pane.error && (
             <div className="m-2 flex items-start justify-between gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -478,6 +675,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
             </div>
           ) : (
             <div
+              data-virtual-rows="true"
               style={{
                 height: `${rowVirtualizer.getTotalSize()}px`,
                 width: "100%",
@@ -494,6 +692,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                   <div
                     key={entry.path}
                     data-entry-item="true"
+                    data-entry-path={entry.path}
                     style={{
                       position: "absolute",
                       top: 0,
@@ -503,14 +702,7 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       transform: `translateY(${virtualRow.start}px)`,
                       paddingLeft: `${depth * (isMobileViewport ? 14 : 18) + 8}px`,
                     }}
-                    onClick={() => {
-                      if (platform.platform === "android" || platform.platform === "ios") {
-                        setFocused(paneId, entry.path);
-                        handleOpenEntry(entry, true);
-                      } else {
-                        setFocused(paneId, entry.path);
-                      }
-                    }}
+                    onClick={(e) => handleEntryClick(e, entry, true)}
                     onDoubleClick={() => {
                       if (platform.platform !== "android" && platform.platform !== "ios") {
                         handleOpenEntry(entry, true);
@@ -541,11 +733,13 @@ export const TreePane: React.FC<TreePaneProps> = ({
                     onMouseDown={clearHoverTip}
                     onTouchEnd={clearLongPress}
                     onTouchCancel={clearLongPress}
-                    className={`group flex cursor-pointer items-center justify-between gap-2 pr-2 text-xs ${
+                    className={`group flex cursor-pointer select-none items-center justify-between gap-2 pr-2 text-xs ${
                       isSelected
-                        ? "bg-amber-500/20 text-amber-100"
+                        ? isFocused
+                          ? "bg-amber-500/25 text-amber-100 ring-1 ring-inset ring-amber-400/75"
+                          : "bg-amber-500/20 text-amber-100"
                         : isFocused
-                          ? "bg-zinc-800/90 text-zinc-100"
+                          ? "bg-zinc-800/90 text-zinc-100 ring-1 ring-inset ring-amber-400/60"
                           : "text-zinc-300 hover:bg-zinc-900"
                     }`}
                   >
@@ -625,8 +819,11 @@ export const TreePane: React.FC<TreePaneProps> = ({
       ) : (
         /* Icon Grid, List, Tiles, Content, and Grouped Details Views */
         <div
+          ref={parentRef}
           onClick={handleBlankSpaceClick}
-          className="min-h-0 flex-1 overflow-y-auto p-2"
+          onPointerDown={handleMarqueePointerDown}
+          onScroll={clearHoverTip}
+          className="min-h-0 flex-1 select-none overflow-y-auto p-2"
         >
           {pane.error && (
             <div className="mb-2 flex items-start justify-between gap-2 rounded border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -712,27 +909,23 @@ export const TreePane: React.FC<TreePaneProps> = ({
                       </div>
                     )}
 
-                    <div className={gridClass}>
+                    <div data-grid-group={isGridView ? "true" : undefined} className={gridClass}>
                       {group.entries.map((entry) => {
                         const isSelected = selectedSet.has(entry.path);
                         const isFocused = pane.focusedPath === entry.path;
                         const displayName = formatEntryDisplayName(entry, showExtensions);
                         const baseState = isSelected
-                          ? "border-amber-500/50 bg-amber-500/20 text-amber-100"
+                          ? isFocused
+                            ? "border-amber-400 bg-amber-500/25 text-amber-100 ring-1 ring-inset ring-amber-400/75"
+                            : "border-amber-500/50 bg-amber-500/20 text-amber-100"
                           : isFocused
-                            ? "border-zinc-700 bg-zinc-800/90 text-zinc-100"
+                            ? "border-amber-400/60 bg-zinc-800/90 text-zinc-100"
                             : "border-transparent text-zinc-300 hover:bg-zinc-900";
 
                         const commonHandlers = {
                           "data-entry-item": "true",
-                          onClick: () => {
-                            if (platform.platform === "android" || platform.platform === "ios") {
-                              setFocused(paneId, entry.path);
-                              handleOpenEntry(entry, false);
-                            } else {
-                              setFocused(paneId, entry.path);
-                            }
-                          },
+                          "data-entry-path": entry.path,
+                          onClick: (e: React.MouseEvent) => handleEntryClick(e, entry, false),
                           onDoubleClick: () => {
                             if (platform.platform !== "android" && platform.platform !== "ios") {
                               handleOpenEntry(entry, false);
@@ -909,6 +1102,20 @@ export const TreePane: React.FC<TreePaneProps> = ({
             </div>
           )}
         </div>
+      )}
+
+      {/* Click-and-Drag Marquee Selection Box */}
+      {marqueeBox && (
+        <div
+          aria-hidden="true"
+          style={{
+            left: marqueeBox.left,
+            top: marqueeBox.top,
+            width: marqueeBox.width,
+            height: marqueeBox.height,
+          }}
+          className="pointer-events-none fixed z-40 rounded-sm border border-amber-400/80 bg-amber-500/15"
+        />
       )}
 
       {/* Hover File Details Tooltip */}

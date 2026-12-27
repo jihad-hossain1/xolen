@@ -3,6 +3,7 @@ import { ipc, isTauriRuntime } from "../lib/ipc";
 import { formatBytes, joinPath, parentPath, pathBaseName } from "../lib/format";
 import { isInstallerFile } from "../lib/installers";
 import { applyThemeToDocument, normalizeThemeId, readCachedTheme } from "../lib/themes";
+import { computeRangeSelection } from "../lib/selectionNav";
 import {
   closeToolPageState,
   openToolPageState,
@@ -65,6 +66,7 @@ export interface PaneState {
   childrenMap: Record<string, VfsEntry[]>;
   selectedPaths: string[];
   focusedPath: string | null;
+  anchorPath: string | null;
   loadingPaths: string[];
   viewMode: "tree" | "trash";
   error: string | null;
@@ -199,6 +201,19 @@ interface XolenStore {
 
   setFocused: (pane: PaneId, path: string | null) => void;
   toggleSelect: (pane: PaneId, path: string, isDir?: boolean) => void;
+  selectSingle: (pane: PaneId, path: string) => void;
+  selectRange: (
+    pane: PaneId,
+    orderedPaths: string[],
+    targetPath: string,
+    additive?: boolean,
+  ) => void;
+  setSelection: (
+    pane: PaneId,
+    selectedPaths: string[],
+    focusedPath?: string | null,
+    anchorPath?: string | null,
+  ) => void;
   clearSelection: (pane: PaneId) => void;
   selectAllInDir: (pane: PaneId, dirPath: string) => void;
   invertSelectionInDir: (pane: PaneId, dirPath: string) => void;
@@ -379,6 +394,7 @@ function makeEmptyPane(rootPath: string): PaneState {
     childrenMap: {},
     selectedPaths: [],
     focusedPath: null,
+    anchorPath: null,
     loadingPaths: [],
     viewMode: "tree",
     error: null,
@@ -809,6 +825,8 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
           ...s.panes,
           [pane]: {
             ...p,
+            focusedPath: path,
+            anchorPath: path,
             selectedPaths: Array.from(selected),
           },
         },
@@ -816,11 +834,67 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
     });
   },
 
+  selectSingle: (pane, path) =>
+    set((s) => ({
+      activePane: pane,
+      panes: {
+        ...s.panes,
+        [pane]: {
+          ...s.panes[pane],
+          focusedPath: path,
+          anchorPath: path,
+          selectedPaths: [path],
+        },
+      },
+    })),
+
+  selectRange: (pane, orderedPaths, targetPath, additive = false) =>
+    set((s) => {
+      const p = s.panes[pane];
+      const anchor = p.anchorPath ?? p.focusedPath ?? targetPath;
+      const nextSelected = computeRangeSelection(
+        orderedPaths,
+        anchor,
+        targetPath,
+        p.selectedPaths,
+        additive,
+      );
+      return {
+        activePane: pane,
+        panes: {
+          ...s.panes,
+          [pane]: {
+            ...p,
+            focusedPath: targetPath,
+            anchorPath: anchor,
+            selectedPaths: nextSelected,
+          },
+        },
+      };
+    }),
+
+  setSelection: (pane, selectedPaths, focusedPath, anchorPath) =>
+    set((s) => {
+      const p = s.panes[pane];
+      return {
+        activePane: pane,
+        panes: {
+          ...s.panes,
+          [pane]: {
+            ...p,
+            selectedPaths,
+            focusedPath: focusedPath !== undefined ? focusedPath : p.focusedPath,
+            anchorPath: anchorPath !== undefined ? anchorPath : p.anchorPath,
+          },
+        },
+      };
+    }),
+
   clearSelection: (pane) =>
     set((s) => ({
       panes: {
         ...s.panes,
-        [pane]: { ...s.panes[pane], selectedPaths: [] },
+        [pane]: { ...s.panes[pane], selectedPaths: [], anchorPath: null },
       },
     })),
 
