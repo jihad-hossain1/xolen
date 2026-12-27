@@ -56,6 +56,10 @@ fn default_ui_zoom() -> u16 {
     100
 }
 
+fn default_bind_ip() -> String {
+    "0.0.0.0".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct LanIpHistoryEntry {
     pub value: String,
@@ -63,6 +67,24 @@ pub struct LanIpHistoryEntry {
     pub label: Option<String>,
     #[serde(default)]
     pub last_used_secs: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LanServerProfile {
+    pub id: String,
+    pub name: String,
+    pub root_dir: String,
+    pub port: u16,
+    #[serde(default = "default_bind_ip")]
+    pub bind_ip: String,
+    #[serde(default = "default_true")]
+    pub exclude_hidden: bool,
+    #[serde(default)]
+    pub allowed_ips: Vec<String>,
+    #[serde(default = "default_true")]
+    pub allow_localhost: bool,
+    #[serde(default)]
+    pub mdns_override: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,6 +133,8 @@ pub struct AppConfig {
     pub lan_bind_ip_history: Vec<LanIpHistoryEntry>,
     #[serde(default)]
     pub lan_allowed_ip_history: Vec<LanIpHistoryEntry>,
+    #[serde(default)]
+    pub lan_server_profiles: Vec<LanServerProfile>,
 }
 
 impl Default for AppConfig {
@@ -181,6 +205,7 @@ impl Default for AppConfig {
             ui_zoom: default_ui_zoom(),
             lan_bind_ip_history: Vec::new(),
             lan_allowed_ip_history: Vec::new(),
+            lan_server_profiles: Vec::new(),
         }
     }
 }

@@ -291,7 +291,9 @@ interface XolenStore {
     >,
   ) => Promise<void>;
   updateLanConfig: (
-    patch: Partial<Pick<AppConfig, "lan_bind_ip_history" | "lan_allowed_ip_history">>,
+    patch: Partial<
+      Pick<AppConfig, "lan_bind_ip_history" | "lan_allowed_ip_history" | "lan_server_profiles">
+    >,
   ) => Promise<void>;
 
   toggleShowHidden: () => Promise<void>;

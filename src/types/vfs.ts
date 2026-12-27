@@ -226,6 +226,19 @@ export interface AppConfig {
   ui_zoom?: number;
   lan_bind_ip_history?: LanIpHistoryEntry[];
   lan_allowed_ip_history?: LanIpHistoryEntry[];
+  lan_server_profiles?: LanServerProfile[];
+}
+
+export interface LanServerProfile {
+  id: string;
+  name: string;
+  root_dir: string;
+  port: number;
+  bind_ip: string;
+  exclude_hidden: boolean;
+  allowed_ips: string[];
+  allow_localhost: boolean;
+  mdns_override?: boolean | null;
 }
 
 export interface LanIpHistoryEntry {
@@ -352,6 +365,8 @@ export interface GitRepoSummary {
 }
 
 export interface LanServerStatus {
+  id?: string;
+  name?: string;
   running: boolean;
   url: string | null;
   local_url?: string | null;
@@ -367,6 +382,7 @@ export interface LanServerStatus {
 }
 
 export interface LanClientEvent {
+  server_id?: string;
   client_ip: string;
   allowed: boolean;
   device_label: string;
@@ -388,6 +404,7 @@ export interface LanPeerInfo {
   ip: string;
   mac: string | null;
   hostname: string | null;
+  vendor?: string | null;
   interface: string | null;
   source: string;
   is_reachable: boolean;
@@ -405,6 +422,8 @@ export interface FirewallStatus {
 }
 
 export interface LanServerStartOptions {
+  id?: string;
+  name?: string;
   rootDir: string;
   port: number;
   bindIp?: string | null;
@@ -421,6 +440,7 @@ export interface LanUploadedFile {
 }
 
 export interface LanUploadEvent {
+  server_id?: string;
   id: string;
   sender_name: string | null;
   client_ip: string;

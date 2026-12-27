@@ -278,10 +278,15 @@ export const ipc = {
     invoke<void>("git_checkout_branch_cmd", { repoRoot, branch }),
 
   // --- Phase 4: LAN Web Server, Remote VFS, DLNA, Cloud & SSH ---
-  lanServerStatus: () => invoke<LanServerStatus>("lan_server_status"),
+  lanServerList: () => invoke<LanServerStatus[]>("lan_server_list"),
+
+  lanServerStatus: (serverId?: string) =>
+    invoke<LanServerStatus>("lan_server_status", { serverId: serverId ?? null }),
 
   lanServerStart: (opts: LanServerStartOptions) =>
     invoke<LanServerStatus>("lan_server_start", {
+      serverId: opts.id ?? null,
+      name: opts.name ?? null,
       rootDir: opts.rootDir,
       port: opts.port,
       bindIp: opts.bindIp ?? null,
@@ -292,24 +297,44 @@ export const ipc = {
       mdnsEnabled: opts.mdnsEnabled ?? null,
     }),
 
-  lanServerStop: () => invoke<LanServerStatus>("lan_server_stop"),
+  lanServerStop: (serverId?: string) =>
+    invoke<LanServerStatus>("lan_server_stop", { serverId: serverId ?? null }),
 
-  lanServerCheckPort: (port: number, bindIp?: string | null) =>
-    invoke<PortCheckResult>("lan_server_check_port", { port, bindIp: bindIp ?? null }),
+  lanServerStopAll: () => invoke<void>("lan_server_stop_all"),
 
-  lanServerUpdateAccess: (allowedIps: string[], allowLocalhost: boolean) =>
-    invoke<LanServerStatus>("lan_server_update_access", { allowedIps, allowLocalhost }),
+  lanServerCheckPort: (port: number, bindIp?: string | null, serverId?: string | null) =>
+    invoke<PortCheckResult>("lan_server_check_port", {
+      port,
+      bindIp: bindIp ?? null,
+      serverId: serverId ?? null,
+    }),
 
-  lanServerSetMdns: (enabled: boolean) =>
-    invoke<LanServerStatus>("lan_server_set_mdns", { enabled }),
+  lanServerUpdateAccess: (
+    allowedIps: string[],
+    allowLocalhost: boolean,
+    serverId?: string | null,
+  ) =>
+    invoke<LanServerStatus>("lan_server_update_access", {
+      serverId: serverId ?? null,
+      allowedIps,
+      allowLocalhost,
+    }),
 
-  lanServerClients: () => invoke<LanClientEvent[]>("lan_server_clients"),
+  lanServerSetMdns: (enabled: boolean, serverId?: string | null) =>
+    invoke<LanServerStatus>("lan_server_set_mdns", { serverId: serverId ?? null, enabled }),
 
-  lanServerClearClients: () => invoke<void>("lan_server_clear_clients"),
+  lanServerClients: (serverId?: string | null) =>
+    invoke<LanClientEvent[]>("lan_server_clients", { serverId: serverId ?? null }),
+
+  lanServerClearClients: (serverId?: string | null) =>
+    invoke<void>("lan_server_clear_clients", { serverId: serverId ?? null }),
 
   lanServerListInterfaces: () => invoke<NetworkInterfaceInfo[]>("lan_server_list_interfaces"),
 
   lanServerListNeighbors: () => invoke<LanPeerInfo[]>("lan_server_list_neighbors"),
+
+  lanServerDiscoverMdns: (timeoutMs?: number) =>
+    invoke<LanPeerInfo[]>("lan_server_discover_mdns", { timeoutMs: timeoutMs ?? null }),
 
   lanServerScanLan: (targetIp?: string | null) =>
     invoke<LanPeerInfo[]>("lan_server_scan_lan", { targetIp: targetIp ?? null }),
@@ -324,9 +349,11 @@ export const ipc = {
     allowedIps: string[],
   ) => invoke<string>("lan_server_firewall_action", { action, port, bindIp, allowedIps }),
 
-  lanServerUploads: () => invoke<LanUploadEvent[]>("lan_server_uploads"),
+  lanServerUploads: (serverId?: string | null) =>
+    invoke<LanUploadEvent[]>("lan_server_uploads", { serverId: serverId ?? null }),
 
-  lanServerClearUploads: () => invoke<void>("lan_server_clear_uploads"),
+  lanServerClearUploads: (serverId?: string | null) =>
+    invoke<void>("lan_server_clear_uploads", { serverId: serverId ?? null }),
 
   onLanUpload: (cb: (event: LanUploadEvent) => void): Promise<UnlistenFn> =>
     listen<LanUploadEvent>("lan:upload", (e) => cb(e.payload)),

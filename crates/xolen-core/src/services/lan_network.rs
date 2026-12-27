@@ -43,6 +43,8 @@ pub struct LanPeerInfo {
     pub ip: String,
     pub mac: Option<String>,
     pub hostname: Option<String>,
+    #[serde(default)]
+    pub vendor: Option<String>,
     pub interface: Option<String>,
     pub source: String,
     pub is_reachable: bool,
@@ -456,6 +458,7 @@ pub fn parse_proc_net_arp(content: &str) -> Vec<LanPeerInfo> {
             ip: ip_str.to_string(),
             mac: Some(mac.to_lowercase()),
             hostname: None,
+            vendor: None,
             interface: Some(iface.to_string()),
             source: "arp".to_string(),
             is_reachable: true,
@@ -499,6 +502,7 @@ pub fn parse_ip_neigh(content: &str) -> Vec<LanPeerInfo> {
             ip: ip.to_string(),
             mac,
             hostname: None,
+            vendor: None,
             interface: iface,
             source: "neighbor".to_string(),
             is_reachable,
@@ -507,12 +511,471 @@ pub fn parse_ip_neigh(content: &str) -> Vec<LanPeerInfo> {
     peers
 }
 
+/// Parses `/etc/hosts` lines into an `ip -> hostname` map (skips loopback/unspecified).
+pub fn parse_etc_hosts(content: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in content.lines() {
+        let trimmed = line.split('#').next().unwrap_or("").trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let Some(ip_str) = parts.next() else { continue };
+        let Ok(ip) = ip_str.parse::<IpAddr>() else {
+            continue;
+        };
+        let ip = canonicalize_ip(ip);
+        if ip.is_loopback() || ip.is_unspecified() {
+            continue;
+        }
+        if let Some(host) = parts.next() {
+            if !host.eq_ignore_ascii_case("localhost") {
+                map.entry(ip.to_string())
+                    .or_insert_with(|| host.trim_end_matches('.').to_string());
+            }
+        }
+    }
+    map
+}
+
+/// Extracts a human-friendly device name from an mDNS resolved service.
+pub fn clean_mdns_display_name(
+    fullname: &str,
+    service_type: &str,
+    hostname: &str,
+) -> Option<String> {
+    let clean_host = hostname.trim().trim_end_matches('.');
+    let raw_instance = fullname
+        .strip_suffix(service_type)
+        .unwrap_or(fullname)
+        .trim()
+        .trim_end_matches('.');
+
+    // Strip Avahi's trailing ` [aa:bb:cc:dd:ee:ff]` MAC suffix on `_workstation._tcp`.
+    let cleaned_instance = if let Some(idx) = raw_instance.rfind(" [") {
+        if raw_instance.ends_with(']') && raw_instance.len() - idx >= 18 {
+            raw_instance[..idx].trim()
+        } else {
+            raw_instance
+        }
+    } else {
+        raw_instance
+    };
+
+    if !cleaned_instance.is_empty()
+        && !cleaned_instance.eq_ignore_ascii_case("XOLEN LAN Server")
+    {
+        return Some(cleaned_instance.to_string());
+    }
+    if !clean_host.is_empty() {
+        return Some(clean_host.to_string());
+    }
+    None
+}
+
+const MDNS_DISCOVERY_SERVICES: &[&str] = &[
+    "_workstation._tcp.local.",
+    "_device-info._tcp.local.",
+    "_companion-link._tcp.local.",
+    "_airplay._tcp.local.",
+    "_googlecast._tcp.local.",
+    "_http._tcp.local.",
+    "_ssh._tcp.local.",
+    "_smb._tcp.local.",
+    "_ipp._tcp.local.",
+];
+
+/// Browses common mDNS/Bonjour services for a short window to discover LAN devices
+/// along with their human-friendly device names and `.local` hostnames.
+pub fn discover_mdns_device_names(timeout_ms: u64) -> HashMap<String, String> {
+    use mdns_sd::{ServiceDaemon, ServiceEvent};
+    use std::time::Instant;
+
+    let mut names: HashMap<String, String> = HashMap::new();
+    let Ok(daemon) = ServiceDaemon::new() else {
+        return names;
+    };
+
+    let mut receivers = Vec::new();
+    for &svc in MDNS_DISCOVERY_SERVICES {
+        if let Ok(rx) = daemon.browse(svc) {
+            receivers.push((svc, rx));
+        }
+    }
+    if receivers.is_empty() {
+        let _ = daemon.shutdown();
+        return names;
+    }
+
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(200));
+    while Instant::now() < deadline {
+        let mut saw_any = false;
+        for (svc, rx) in &receivers {
+            while let Ok(evt) = rx.try_recv() {
+                saw_any = true;
+                if let ServiceEvent::ServiceResolved(info) = evt {
+                    let Some(display) = clean_mdns_display_name(
+                        info.get_fullname(),
+                        svc,
+                        info.get_hostname(),
+                    ) else {
+                        continue;
+                    };
+                    for v4 in info.get_addresses_v4() {
+                        let ip = IpAddr::V4(v4);
+                        if ip.is_loopback() || ip.is_unspecified() {
+                            continue;
+                        }
+                        let ip_str = ip.to_string();
+                        names
+                            .entry(ip_str)
+                            .and_modify(|existing| {
+                                // Prefer a friendly device name over a plain `.local` hostname.
+                                let existing_is_host = existing.ends_with(".local");
+                                let new_is_host = display.ends_with(".local");
+                                if existing_is_host && !new_is_host {
+                                    *existing = display.clone();
+                                }
+                            })
+                            .or_insert_with(|| display.clone());
+                    }
+                }
+            }
+        }
+        if !saw_any {
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    }
+
+    let _ = daemon.shutdown();
+    names
+}
+
+/// Normalizes a MAC address string into an uppercase 6-hex-char OUI prefix (`AABBCC`).
+pub fn mac_oui_prefix(mac: &str) -> Option<String> {
+    let hex: String = mac.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if hex.len() < 6 {
+        return None;
+    }
+    Some(hex[..6].to_ascii_uppercase())
+}
+
+/// Returns `true` when the MAC has the IEEE locally-administered bit set
+/// (commonly used by Android, iOS, and Windows Wi-Fi MAC randomization).
+pub fn is_randomized_mac(mac: &str) -> bool {
+    let hex: String = mac.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if hex.len() < 2 {
+        return false;
+    }
+    u8::from_str_radix(&hex[..2], 16)
+        .map(|first| (first & 0x02) != 0)
+        .unwrap_or(false)
+}
+
+/// Parses IEEE `oui.txt` (`AABBCC (base 16) Org Name`) or `nmap-mac-prefixes` (`AABBCC Org Name`).
+pub fn parse_oui_database(content: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in content.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some((prefix, rest)) = trimmed.split_once("(base 16)") {
+            let key = prefix.trim().to_ascii_uppercase();
+            let org = rest.trim();
+            if key.len() == 6
+                && key.chars().all(|c| c.is_ascii_hexdigit())
+                && !org.is_empty()
+                && !org.eq_ignore_ascii_case("Private")
+            {
+                map.entry(key).or_insert_with(|| org.to_string());
+            }
+        } else if let Some((first, rest)) = trimmed.split_once(char::is_whitespace) {
+            if first.len() == 6 && first.bytes().all(|b| b.is_ascii_hexdigit()) {
+                let org = rest.trim();
+                if !org.is_empty() && !org.eq_ignore_ascii_case("Private") {
+                    map.entry(first.to_ascii_uppercase())
+                        .or_insert_with(|| org.to_string());
+                }
+            }
+        }
+    }
+    map
+}
+
+fn system_oui_db() -> &'static HashMap<String, String> {
+    static OUI_DB: std::sync::OnceLock<HashMap<String, String>> = std::sync::OnceLock::new();
+    OUI_DB.get_or_init(|| {
+        for path in [
+            "/usr/share/hwdata/oui.txt",
+            "/usr/share/ieee-data/oui.txt",
+            "/usr/share/misc/oui.txt",
+            "/usr/share/nmap/nmap-mac-prefixes",
+        ] {
+            if let Ok(raw) = std::fs::read_to_string(path) {
+                let db = parse_oui_database(&raw);
+                if !db.is_empty() {
+                    return db;
+                }
+            }
+        }
+        HashMap::new()
+    })
+}
+
+/// Resolves a MAC address vendor name from the local system OUI database,
+/// or labels locally administered randomized MACs as `"Randomized MAC"`.
+pub fn lookup_mac_vendor(mac: &str) -> Option<String> {
+    if let Some(prefix) = mac_oui_prefix(mac) {
+        if let Some(org) = system_oui_db().get(&prefix) {
+            return Some(org.clone());
+        }
+    }
+    if is_randomized_mac(mac) {
+        return Some("Randomized MAC".to_string());
+    }
+    None
+}
+
+/// Builds a standard RFC 1002 NetBIOS NBSTAT (`*`) query packet for UDP port 137.
+fn build_netbios_nbstat_query(tx_id: u16) -> [u8; 50] {
+    let mut pkt = [0u8; 50];
+    pkt[0..2].copy_from_slice(&tx_id.to_be_bytes());
+    pkt[2] = 0x00; // flags: standard query
+    pkt[3] = 0x00;
+    pkt[4..6].copy_from_slice(&1u16.to_be_bytes()); // QDCOUNT = 1
+    // Question name: encoded "*" (CKAAAA...) length 32
+    pkt[12] = 0x20;
+    pkt[13] = b'C';
+    pkt[14] = b'K';
+    for b in &mut pkt[15..45] {
+        *b = b'A';
+    }
+    pkt[45] = 0x00; // root label
+    pkt[46..48].copy_from_slice(&0x0021u16.to_be_bytes()); // QTYPE = NBSTAT (33)
+    pkt[48..50].copy_from_slice(&0x0001u16.to_be_bytes()); // QCLASS = IN
+    pkt
+}
+
+/// Parses a NetBIOS NBSTAT UDP response packet and returns the unique computer name.
+pub fn parse_netbios_nbstat_response(pkt: &[u8]) -> Option<String> {
+    if pkt.len() < 57 {
+        return None;
+    }
+    // Skip 12-byte header, walk question name until null byte
+    let mut idx = 12;
+    while idx < pkt.len() {
+        let len = pkt[idx] as usize;
+        idx += 1;
+        if len == 0 {
+            break;
+        }
+        idx = idx.checked_add(len)?;
+    }
+    // Skip QTYPE (2), QCLASS (2), TTL (4), RDLENGTH (2)
+    idx = idx.checked_add(10)?;
+    if idx >= pkt.len() {
+        return None;
+    }
+    let num_names = pkt[idx] as usize;
+    idx += 1;
+
+    let mut fallback: Option<String> = None;
+    for _ in 0..num_names {
+        if idx + 18 > pkt.len() {
+            break;
+        }
+        let raw_name = &pkt[idx..idx + 15];
+        let suffix = pkt[idx + 15];
+        let flags = u16::from_be_bytes([pkt[idx + 16], pkt[idx + 17]]);
+        idx += 18;
+
+        let is_group = (flags & 0x8000) != 0;
+        if is_group {
+            continue;
+        }
+        let name = String::from_utf8_lossy(raw_name).trim().to_string();
+        if name.is_empty() || name.starts_with("__MSBROWSE__") {
+            continue;
+        }
+        if suffix == 0x00 {
+            return Some(name);
+        }
+        if suffix == 0x20 && fallback.is_none() {
+            fallback = Some(name);
+        }
+    }
+    fallback
+}
+
+/// Sends a single UDP NetBIOS NBSTAT query (port 137) to resolve a Windows/Samba/NAS name.
+pub fn query_netbios_name(ip: IpAddr, timeout_ms: u64) -> Option<String> {
+    let IpAddr::V4(v4) = canonicalize_ip(ip) else {
+        return None;
+    };
+    let sock = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    sock.set_read_timeout(Some(Duration::from_millis(timeout_ms)))
+        .ok()?;
+    sock.set_write_timeout(Some(Duration::from_millis(timeout_ms)))
+        .ok()?;
+    let pkt = build_netbios_nbstat_query(0x584f); // "XO"
+    sock.send_to(&pkt, SocketAddr::new(IpAddr::V4(v4), 137))
+        .ok()?;
+    let mut buf = [0u8; 512];
+    let (n, _) = sock.recv_from(&mut buf).ok()?;
+    parse_netbios_nbstat_response(&buf[..n])
+}
+
+/// Runs mDNS discovery asynchronously and also enriches existing ARP/neighbor peers
+/// with NetBIOS names, reverse-DNS (`getent` / `avahi-resolve`), and MAC vendor labels.
+pub async fn discover_mdns_peers(timeout_ms: u64) -> Vec<LanPeerInfo> {
+    let mut by_ip: HashMap<String, LanPeerInfo> = list_passive_neighbors()
+        .into_iter()
+        .map(|p| (p.ip.clone(), p))
+        .collect();
+
+    let mdns_map = tokio::task::spawn_blocking(move || discover_mdns_device_names(timeout_ms))
+        .await
+        .unwrap_or_default();
+
+    for (ip, name) in mdns_map {
+        by_ip
+            .entry(ip.clone())
+            .and_modify(|existing| {
+                existing.is_reachable = true;
+                existing.hostname = Some(name.clone());
+            })
+            .or_insert(LanPeerInfo {
+                ip,
+                mac: None,
+                hostname: Some(name),
+                vendor: None,
+                interface: None,
+                source: "mdns".to_string(),
+                is_reachable: true,
+            });
+    }
+
+    enrich_unnamed_peer_names(&mut by_ip).await;
+
+    let mut peers: Vec<LanPeerInfo> = by_ip.into_values().collect();
+    peers.sort_by(|a, b| {
+        b.hostname
+            .is_some()
+            .cmp(&a.hostname.is_some())
+            .then_with(|| b.vendor.is_some().cmp(&a.vendor.is_some()))
+            .then_with(|| a.ip.cmp(&b.ip))
+    });
+    peers
+}
+
+async fn enrich_unnamed_peer_names(by_ip: &mut HashMap<String, LanPeerInfo>) {
+    let unnamed_ips: Vec<String> = by_ip
+        .values()
+        .filter(|p| p.hostname.is_none())
+        .map(|p| p.ip.clone())
+        .take(32)
+        .collect();
+    if unnamed_ips.is_empty() {
+        return;
+    }
+
+    let sem = Arc::new(Semaphore::new(8));
+    let mut handles = Vec::with_capacity(unnamed_ips.len());
+    for ip in unnamed_ips {
+        let permit = sem.clone();
+        handles.push(tokio::spawn(async move {
+            let _p = permit.acquire().await.ok()?;
+            let ip_clone = ip.clone();
+            let resolved = tokio::task::spawn_blocking(move || {
+                if let Ok(parsed) = ip_clone.parse::<IpAddr>() {
+                    if let Some(nb) = query_netbios_name(parsed, 180) {
+                        return Some(nb);
+                    }
+                }
+                resolve_reverse_hostname_desktop(&ip_clone)
+            })
+            .await
+            .ok()
+            .flatten()?;
+            Some((ip, resolved))
+        }));
+    }
+    for h in handles {
+        if let Ok(Some((ip, host))) = h.await {
+            if let Some(entry) = by_ip.get_mut(&ip) {
+                if entry.hostname.is_none() {
+                    entry.hostname = Some(host);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))]
+fn resolve_reverse_hostname_desktop(ip: &str) -> Option<String> {
+    // 1. Try `getent hosts <ip>` (uses OS NSS / DNS / nss-mdns).
+    if let Ok(out) = std::process::Command::new("getent")
+        .args(["hosts", ip])
+        .output()
+    {
+        if out.status.success() {
+            let line = String::from_utf8_lossy(&out.stdout);
+            if let Some(first_line) = line.lines().next() {
+                let mut cols = first_line.split_whitespace();
+                let _ip = cols.next();
+                if let Some(name) = cols.next() {
+                    let clean = name.trim().trim_end_matches('.');
+                    if !clean.is_empty() && clean != ip {
+                        return Some(clean.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Fallback to `avahi-resolve -a <ip>` if installed.
+    if let Ok(out) = std::process::Command::new("avahi-resolve")
+        .args(["-a", ip])
+        .output()
+    {
+        if out.status.success() {
+            let line = String::from_utf8_lossy(&out.stdout);
+            if let Some(first_line) = line.lines().next() {
+                let mut cols = first_line.split_whitespace();
+                let _ip = cols.next();
+                if let Some(name) = cols.next() {
+                    let clean = name.trim().trim_end_matches('.');
+                    if !clean.is_empty() && clean != ip {
+                        return Some(clean.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(all(unix, not(any(target_os = "android", target_os = "ios")))))]
+fn resolve_reverse_hostname_desktop(_ip: &str) -> Option<String> {
+    None
+}
+
 /// Reads passive OS neighbor/ARP entries without sending network packets.
 pub fn list_passive_neighbors() -> Vec<LanPeerInfo> {
     let mut by_ip: HashMap<String, LanPeerInfo> = HashMap::new();
+    let hosts_map = std::fs::read_to_string("/etc/hosts")
+        .map(|s| parse_etc_hosts(&s))
+        .unwrap_or_default();
 
     if let Ok(raw) = std::fs::read_to_string("/proc/net/arp") {
-        for p in parse_proc_net_arp(&raw) {
+        for mut p in parse_proc_net_arp(&raw) {
+            if p.hostname.is_none() {
+                p.hostname = hosts_map.get(&p.ip).cloned();
+            }
+            if p.vendor.is_none() {
+                p.vendor = p.mac.as_deref().and_then(lookup_mac_vendor);
+            }
             by_ip.entry(p.ip.clone()).or_insert(p);
         }
     }
@@ -522,7 +985,13 @@ pub fn list_passive_neighbors() -> Vec<LanPeerInfo> {
         if let Ok(out) = std::process::Command::new("ip").args(["neigh", "show"]).output() {
             if out.status.success() {
                 let text = String::from_utf8_lossy(&out.stdout);
-                for p in parse_ip_neigh(&text) {
+                for mut p in parse_ip_neigh(&text) {
+                    if p.hostname.is_none() {
+                        p.hostname = hosts_map.get(&p.ip).cloned();
+                    }
+                    if p.vendor.is_none() {
+                        p.vendor = p.mac.as_deref().and_then(lookup_mac_vendor);
+                    }
                     by_ip
                         .entry(p.ip.clone())
                         .and_modify(|existing| {
@@ -531,6 +1000,12 @@ pub fn list_passive_neighbors() -> Vec<LanPeerInfo> {
                             }
                             if existing.interface.is_none() {
                                 existing.interface = p.interface.clone();
+                            }
+                            if existing.hostname.is_none() {
+                                existing.hostname = p.hostname.clone();
+                            }
+                            if existing.vendor.is_none() {
+                                existing.vendor = p.vendor.clone();
                             }
                         })
                         .or_insert(p);
@@ -588,6 +1063,9 @@ pub async fn scan_lan_subnet(target_ip: Option<&str>) -> Vec<LanPeerInfo> {
         .map(|p| (p.ip.clone(), p))
         .collect();
 
+    // Run mDNS device-name discovery in parallel with the bounded TCP /24 probe.
+    let mdns_task = tokio::task::spawn_blocking(|| discover_mdns_device_names(1200));
+
     if let Some(self_ip) = base_ip {
         let candidates = subnet_scan_candidates(self_ip);
         let sem = Arc::new(Semaphore::new(64));
@@ -615,6 +1093,7 @@ pub async fn scan_lan_subnet(target_ip: Option<&str>) -> Vec<LanPeerInfo> {
                         ip: ip_str,
                         mac: None,
                         hostname: None,
+                        vendor: None,
                         interface: None,
                         source: "scan".to_string(),
                         is_reachable: true,
@@ -633,13 +1112,50 @@ pub async fn scan_lan_subnet(target_ip: Option<&str>) -> Vec<LanPeerInfo> {
                     if existing.interface.is_none() {
                         existing.interface = p.interface.clone();
                     }
+                    if existing.hostname.is_none() {
+                        existing.hostname = p.hostname.clone();
+                    }
+                    if existing.vendor.is_none() {
+                        existing.vendor = p.vendor.clone();
+                    }
                 })
                 .or_insert(p);
         }
     }
 
+    // Merge mDNS-discovered device names (even if TCP ports 80/443/445 were closed, e.g. phones).
+    if let Ok(mdns_names) = mdns_task.await {
+        for (ip, name) in mdns_names {
+            by_ip
+                .entry(ip.clone())
+                .and_modify(|existing| {
+                    existing.is_reachable = true;
+                    existing.hostname = Some(name.clone());
+                })
+                .or_insert(LanPeerInfo {
+                    ip,
+                    mac: None,
+                    hostname: Some(name),
+                    vendor: None,
+                    interface: None,
+                    source: "mdns".to_string(),
+                    is_reachable: true,
+                });
+        }
+    }
+
+    // Best-effort NetBIOS + reverse DNS hostname lookup for still-unnamed peers.
+    enrich_unnamed_peer_names(&mut by_ip).await;
+
     let mut peers: Vec<LanPeerInfo> = by_ip.into_values().collect();
-    peers.sort_by(|a, b| a.ip.cmp(&b.ip));
+    // Sort named devices first, then devices with vendor hints, then by IP.
+    peers.sort_by(|a, b| {
+        b.hostname
+            .is_some()
+            .cmp(&a.hostname.is_some())
+            .then_with(|| b.vendor.is_some().cmp(&a.vendor.is_some()))
+            .then_with(|| a.ip.cmp(&b.ip))
+    });
     peers
 }
 

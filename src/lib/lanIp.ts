@@ -399,15 +399,18 @@ export function buildIpSuggestions(params: {
   } else {
     for (const peer of peers) {
       const check = validateIpOrCidr(peer.ip, true);
-      const parts = [peer.hostname, peer.mac, peer.interface].filter(Boolean);
+      const parts = peer.hostname
+        ? [peer.ip, peer.vendor, peer.mac, peer.interface].filter(Boolean)
+        : [peer.vendor, peer.mac, peer.interface, peer.source].filter(Boolean);
       pushUnique({
         value: peer.ip,
         title: peer.hostname ? peer.hostname : peer.ip,
-        subtitle: parts.length > 0 ? `${peer.ip} · ${parts.join(" · ")}` : peer.source,
+        subtitle: parts.length > 0 ? parts.join(" · ") : peer.source,
         badge: peer.source === "scan" ? "online" : peer.source,
         source: "peer",
         isPrivate: check.valid ? check.isPrivate : true,
         isHistory: false,
+        label: peer.hostname ?? peer.vendor ?? null,
       });
     }
     for (const iface of interfaces) {

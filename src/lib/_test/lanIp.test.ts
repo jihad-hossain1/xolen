@@ -94,8 +94,18 @@ describe("lanIp helpers", () => {
         ip: "192.168.1.77",
         mac: "aa:bb:cc:dd:ee:ff",
         hostname: "nas.local",
+        vendor: "Synology",
         interface: "wlan0",
         source: "scan",
+        is_reachable: true,
+      },
+      {
+        ip: "192.168.0.204",
+        mac: "d4:43:0e:51:4e:ca",
+        hostname: null,
+        vendor: "Zhejiang Dahua Technology Co., Ltd.",
+        interface: "enp7s0",
+        source: "arp",
         is_reachable: true,
       },
     ];
@@ -117,6 +127,19 @@ describe("lanIp helpers", () => {
       query: "nas",
     });
     expect(clientOpts.map((o) => o.value)).toEqual(["192.168.1.77"]);
+    expect(clientOpts[0].title).toBe("nas.local");
+    expect(clientOpts[0].label).toBe("nas.local");
+
+    const vendorMatch = buildIpSuggestions({
+      mode: "client",
+      history,
+      interfaces,
+      peers,
+      query: "dahua",
+    });
+    expect(vendorMatch.map((o) => o.value)).toEqual(["192.168.0.204"]);
+    expect(vendorMatch[0].subtitle).toContain("Zhejiang Dahua Technology Co., Ltd.");
+    expect(vendorMatch[0].label).toBe("Zhejiang Dahua Technology Co., Ltd.");
 
     const historyMatch = buildIpSuggestions({
       mode: "client",

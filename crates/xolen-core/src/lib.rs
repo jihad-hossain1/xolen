@@ -489,6 +489,8 @@ mod tests {
         let st = mgr
             .start(
                 crate::services::lan_server::LanServerStartOptions {
+                    id: "default".to_string(),
+                    name: "LAN Server".to_string(),
                     root_dir: dir.path().to_path_buf(),
                     port: 0,
                     bind_ip: Some("127.0.0.1".to_string()),
@@ -566,7 +568,7 @@ mod tests {
             .unwrap();
         assert_eq!(dl, "LAN content!");
 
-        let stopped = mgr.stop();
+        let stopped = mgr.stop("default");
         assert!(!stopped.running);
     }
 
@@ -750,6 +752,71 @@ mod tests {
         assert_eq!(fw_rm.len(), 1);
 
         assert!(build_firewall_commands("ufw", 8080, "0.0.0.0", &["1.2.3.4;rm -rf /".into()]).is_err());
+
+        // /etc/hosts & mDNS friendly device name helpers
+        let hosts = crate::services::lan_network::parse_etc_hosts(
+            "127.0.0.1 localhost\n\
+             192.168.1.50 nas-box.lan nas # comment\n\
+             ::1 localhost\n",
+        );
+        assert_eq!(hosts.get("192.168.1.50").map(String::as_str), Some("nas-box.lan"));
+        assert!(!hosts.contains_key("127.0.0.1"));
+
+        assert_eq!(
+            crate::services::lan_network::clean_mdns_display_name(
+                "ubuntu-pc [aa:bb:cc:dd:ee:ff]._workstation._tcp.local.",
+                "_workstation._tcp.local.",
+                "ubuntu-pc.local.",
+            )
+            .as_deref(),
+            Some("ubuntu-pc")
+        );
+        assert_eq!(
+            crate::services::lan_network::clean_mdns_display_name(
+                "XOLEN LAN Server._http._tcp.local.",
+                "_http._tcp.local.",
+                "xolen.local.",
+            )
+            .as_deref(),
+            Some("xolen.local")
+        );
+
+        // OUI vendor parser & randomized MAC detection (including multi-byte UTF-8 safety)
+        let oui = crate::services::lan_network::parse_oui_database(
+            "D4430E     (base 16)\t\tZhejiang Dahua Technology Co., Ltd.\n\
+             Uberlândia  Minas Gerais  38405-202\n\
+             001761     (base 16)\t\tPrivate\n\
+             286FB9 Nokia Shanghai Bell\n",
+        );
+        assert_eq!(
+            oui.get("D4430E").map(String::as_str),
+            Some("Zhejiang Dahua Technology Co., Ltd.")
+        );
+        assert!(!oui.contains_key("001761"));
+        assert_eq!(oui.get("286FB9").map(String::as_str), Some("Nokia Shanghai Bell"));
+
+        assert!(crate::services::lan_network::is_randomized_mac("da:43:0e:51:4e:ca"));
+        assert!(!crate::services::lan_network::is_randomized_mac("d4:43:0e:51:4e:ca"));
+
+        // NetBIOS NBSTAT response parser
+        let mut pkt = vec![0u8; 12]; // header
+        pkt.push(0x01);
+        pkt.push(b'A');
+        pkt.push(0x00); // end of question name
+        pkt.extend_from_slice(&[0; 10]); // QTYPE, QCLASS, TTL, RDLENGTH
+        pkt.push(2); // 2 names
+        // Entry 1: WORKGROUP group name (ignored)
+        pkt.extend_from_slice(b"WORKGROUP      ");
+        pkt.push(0x00);
+        pkt.extend_from_slice(&0x8000u16.to_be_bytes());
+        // Entry 2: OFFICE-PC unique <00> name
+        pkt.extend_from_slice(b"OFFICE-PC      ");
+        pkt.push(0x00);
+        pkt.extend_from_slice(&0x0000u16.to_be_bytes());
+        assert_eq!(
+            crate::services::lan_network::parse_netbios_nbstat_response(&pkt).as_deref(),
+            Some("OFFICE-PC")
+        );
     }
 
     #[tokio::test]
@@ -761,6 +828,8 @@ mod tests {
         let st = mgr
             .start(
                 crate::services::lan_server::LanServerStartOptions {
+                    id: "default".to_string(),
+                    name: "LAN Server".to_string(),
                     root_dir: dir.path().to_path_buf(),
                     port: 0,
                     bind_ip: Some("127.0.0.1".to_string()),
@@ -791,23 +860,314 @@ mod tests {
             .unwrap();
         assert_eq!(blocked.status().as_u16(), 403);
 
-        let clients = mgr.recent_clients();
+        let clients = mgr.recent_clients("default");
         assert_eq!(clients.len(), 1);
         assert_eq!(clients[0].client_ip, "127.0.0.1");
         assert!(!clients[0].allowed);
 
         // Hot-reload allowlist live without restart
-        mgr.update_access_control(vec!["127.0.0.1".to_string()], false)
+        mgr.update_access_control("default", vec!["127.0.0.1".to_string()], false)
             .unwrap();
         let ok = client.get(format!("{base}/api/list")).send().await.unwrap();
         assert_eq!(ok.status().as_u16(), 200);
 
-        let clients_after = mgr.recent_clients();
+        let clients_after = mgr.recent_clients("default");
         assert_eq!(clients_after[0].client_ip, "127.0.0.1");
         assert!(clients_after[0].allowed);
         assert_eq!(clients_after[0].hits, 2);
 
-        mgr.stop();
+        mgr.stop("default");
+    }
+
+    #[tokio::test]
+    async fn lan_web_server_api_list_supports_etag_304() {
+        let dir = TempDir::new().unwrap();
+        fs::write(dir.path().join("first.txt"), "v1").unwrap();
+
+        let mgr = LanServerManager::new();
+        let st = mgr
+            .start(
+                crate::services::lan_server::LanServerStartOptions {
+                    id: "default".to_string(),
+                    name: "LAN Server".to_string(),
+                    root_dir: dir.path().to_path_buf(),
+                    port: 0,
+                    bind_ip: Some("127.0.0.1".to_string()),
+                    pin: None,
+                    exclude_hidden: true,
+                    allowed_ips: Vec::new(),
+                    allow_localhost: true,
+                    mdns_enabled: Some(false),
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+
+        let url = format!("http://127.0.0.1:{}/api/list", st.port);
+        let client = reqwest::Client::new();
+
+        let res1 = client.get(&url).send().await.unwrap();
+        assert_eq!(res1.status().as_u16(), 200);
+        let etag1 = res1
+            .headers()
+            .get("etag")
+            .expect("ETag header missing")
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(res1.headers().get("cache-control").unwrap(), "no-cache");
+
+        // Unchanged folder returns 304 Not Modified
+        let res_304 = client
+            .get(&url)
+            .header("If-None-Match", &etag1)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res_304.status().as_u16(), 304);
+
+        // Weak ETag variant also matches
+        let res_weak = client
+            .get(&url)
+            .header("If-None-Match", format!("W/{etag1}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res_weak.status().as_u16(), 304);
+
+        // Adding a file invalidates the ETag and returns 200 with a new ETag
+        fs::write(dir.path().join("second.txt"), "v2").unwrap();
+        let res2 = client
+            .get(&url)
+            .header("If-None-Match", &etag1)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res2.status().as_u16(), 200);
+        let etag2 = res2
+            .headers()
+            .get("etag")
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .to_string();
+        assert_ne!(etag1, etag2);
+
+        mgr.stop("default");
+    }
+
+    #[tokio::test]
+    async fn lan_web_server_download_zip_enforces_security_and_includes_folders() {
+        let dir = TempDir::new().unwrap();
+        let outside = TempDir::new().unwrap();
+        fs::write(outside.path().join("outside.txt"), "secret outside").unwrap();
+
+        fs::write(dir.path().join("root.txt"), "hello root").unwrap();
+        fs::write(dir.path().join(".hidden.txt"), "hidden").unwrap();
+        let sub = dir.path().join("docs");
+        fs::create_dir_all(&sub).unwrap();
+        fs::write(sub.join("notes.md"), "# Notes").unwrap();
+        fs::write(sub.join(".dotfile"), "secret inside dir").unwrap();
+
+        #[cfg(unix)]
+        let _ = std::os::unix::fs::symlink(
+            outside.path().join("outside.txt"),
+            sub.join("escape_link.txt"),
+        );
+
+        let mgr = LanServerManager::new();
+        let st = mgr
+            .start(
+                crate::services::lan_server::LanServerStartOptions {
+                    id: "default".to_string(),
+                    name: "LAN Server".to_string(),
+                    root_dir: dir.path().to_path_buf(),
+                    port: 0,
+                    bind_ip: Some("127.0.0.1".to_string()),
+                    pin: Some("1234".to_string()),
+                    exclude_hidden: true,
+                    allowed_ips: Vec::new(),
+                    allow_localhost: true,
+                    mdns_enabled: Some(false),
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+
+        let url = format!("http://127.0.0.1:{}/api/download-zip", st.port);
+        let client = reqwest::Client::new();
+
+        // Missing PIN -> 401
+        let unauth = client
+            .post(&url)
+            .json(&serde_json::json!({ "paths": ["root.txt"] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unauth.status().as_u16(), 401);
+
+        // Path traversal -> 403
+        let trav = client
+            .post(&url)
+            .header("x-xolen-pin", "1234")
+            .json(&serde_json::json!({ "paths": ["../outside.txt"] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(trav.status().as_u16(), 403);
+
+        // Hidden file directly requested -> 403
+        let hidden = client
+            .post(&url)
+            .header("x-xolen-pin", "1234")
+            .json(&serde_json::json!({ "paths": [".hidden.txt"] }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(hidden.status().as_u16(), 403);
+
+        // Valid multi-file + recursive folder ZIP download
+        let ok = client
+            .post(&url)
+            .header("x-xolen-pin", "1234")
+            .json(&serde_json::json!({
+                "paths": ["root.txt", "docs"],
+                "archive_name": "bundle.zip"
+            }))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(ok.status().as_u16(), 200);
+        assert_eq!(ok.headers().get("content-type").unwrap(), "application/zip");
+        let bytes = ok.bytes().await.unwrap();
+
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        let mut names = Vec::new();
+        for i in 0..archive.len() {
+            names.push(archive.by_index(i).unwrap().name().to_string());
+        }
+        assert!(names.iter().any(|n| n == "root.txt"));
+        assert!(names.iter().any(|n| n == "docs/notes.md"));
+        assert!(!names.iter().any(|n| n.contains(".dotfile")));
+        assert!(!names.iter().any(|n| n.contains("escape_link")));
+
+        mgr.stop("default");
+    }
+
+    #[tokio::test]
+    async fn lan_web_server_runs_multiple_concurrent_instances() {
+        use crate::services::lan_server::{mdns_host_slug, LanServerStartOptions};
+
+        assert_eq!(mdns_host_slug("LAN Server", "default"), "xolen");
+        assert_eq!(mdns_host_slug("Photos Share", "srv-2"), "xolen-photos-share");
+        assert_eq!(mdns_host_slug("", "abc12345"), "xolen-abc12345");
+
+        let dir_a = TempDir::new().unwrap();
+        let dir_b = TempDir::new().unwrap();
+        fs::write(dir_a.path().join("photo.jpg"), "img").unwrap();
+        fs::write(dir_b.path().join("doc.pdf"), "pdf").unwrap();
+
+        let mgr = LanServerManager::new();
+        let st_a = mgr
+            .start(
+                LanServerStartOptions {
+                    id: "photos".to_string(),
+                    name: "Photos".to_string(),
+                    root_dir: dir_a.path().to_path_buf(),
+                    port: 0,
+                    bind_ip: Some("127.0.0.1".to_string()),
+                    pin: Some("1111".to_string()),
+                    exclude_hidden: true,
+                    allowed_ips: Vec::new(),
+                    allow_localhost: true,
+                    mdns_enabled: Some(false),
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+
+        let st_b = mgr
+            .start(
+                LanServerStartOptions {
+                    id: "docs".to_string(),
+                    name: "Docs".to_string(),
+                    root_dir: dir_b.path().to_path_buf(),
+                    port: 0,
+                    bind_ip: Some("127.0.0.1".to_string()),
+                    pin: None,
+                    exclude_hidden: true,
+                    allowed_ips: Vec::new(),
+                    allow_localhost: true,
+                    mdns_enabled: Some(false),
+                },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+
+        assert_ne!(st_a.port, st_b.port);
+        assert_eq!(mgr.list_statuses().len(), 2);
+
+        // Instance-aware port check flags conflict against other XOLEN share by name
+        let conflict = mgr.check_port(st_a.port, Some("127.0.0.1"), Some("docs"));
+        assert!(!conflict.available);
+        assert!(conflict.message.unwrap_or_default().contains("Photos"));
+
+        // Same instance checking its own running port is allowed
+        let self_ok = mgr.check_port(st_a.port, Some("127.0.0.1"), Some("photos"));
+        assert!(self_ok.available);
+
+        let client = reqwest::Client::new();
+        // Server A enforces its own PIN and serves only dir_a
+        let a_unauth = client
+            .get(format!("http://127.0.0.1:{}/api/list", st_a.port))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(a_unauth.status().as_u16(), 401);
+
+        let a_items: serde_json::Value = client
+            .get(format!("http://127.0.0.1:{}/api/list?pin=1111", st_a.port))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(a_items[0]["name"], "photo.jpg");
+
+        // Server B is open and serves only dir_b
+        let b_items: serde_json::Value = client
+            .get(format!("http://127.0.0.1:{}/api/list", st_b.port))
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(b_items[0]["name"], "doc.pdf");
+
+        // Stopping server A must NOT affect server B
+        mgr.stop("photos");
+        assert!(!mgr.status("photos").running);
+        assert!(mgr.status("docs").running);
+        let b_still_ok = client
+            .get(format!("http://127.0.0.1:{}/api/list", st_b.port))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(b_still_ok.status().as_u16(), 200);
+
+        // stop_all tears down remaining instances
+        mgr.stop_all();
+        assert!(mgr.list_statuses().is_empty());
     }
 
     #[test]

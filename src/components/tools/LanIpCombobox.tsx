@@ -210,7 +210,7 @@ export const LanIpCombobox: React.FC<LanIpComboboxProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search IP, interface, hostname, or label…"
+              placeholder="Search IP, device name, vendor, or label…"
               className="min-w-0 flex-1 bg-transparent text-[11px] text-zinc-100 outline-none placeholder:text-zinc-500"
             />
             {searchQuery && (
