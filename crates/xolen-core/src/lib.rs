@@ -317,8 +317,10 @@ mod tests {
         let vault = VaultService::new(vault_dir.clone());
         assert!(!vault.status().initialized);
 
-        let st = vault.init("my-strong-pass").unwrap();
-        assert!(st.initialized && st.unlocked);
+        let init_res = vault.init("my-strong-pass").unwrap();
+        assert!(init_res.status.initialized && init_res.status.unlocked);
+        assert!(init_res.status.has_recovery_key);
+        assert!(!init_res.recovery_key.is_empty());
 
         let added = vault
             .add_files(&[secret_file.to_string_lossy().to_string()], false)
@@ -340,6 +342,57 @@ mod tests {
 
         vault.delete_file(&added[0].id).unwrap();
         assert!(vault.list_entries().unwrap().is_empty());
+    }
+
+    #[test]
+    fn vault_recovery_key_change_password_and_reset() {
+        let dir = TempDir::new().unwrap();
+        let vault_dir = dir.path().join("vault");
+        let secret_file = dir.path().join("note.txt");
+        fs::write(&secret_file, b"Recoverable vault content").unwrap();
+
+        let vault = VaultService::new(vault_dir);
+        let init_res = vault.init("pass-1").unwrap();
+        let rk1 = init_res.recovery_key;
+
+        let added = vault
+            .add_files(&[secret_file.to_string_lossy().to_string()], false)
+            .unwrap();
+
+        // Change password
+        assert!(vault.change_password("wrong-pass", "pass-2").is_err());
+        vault.change_password("pass-1", "pass-2").unwrap();
+        vault.lock();
+        assert!(vault.unlock("pass-1").is_err());
+        assert!(vault.unlock("pass-2").is_ok());
+
+        // Regenerate recovery key (invalidates rk1)
+        let rk2 = vault.regenerate_recovery_key().unwrap();
+        assert_ne!(rk1, rk2);
+        vault.lock();
+
+        // Recover with old key fails, new key (case/dash insensitive) succeeds and sets pass-3
+        assert!(vault.recover_with_key(&rk1, "pass-3").is_err());
+        let recovered = vault
+            .recover_with_key(&rk2.to_lowercase().replace('-', " "), "pass-3")
+            .unwrap();
+        assert!(recovered.unlocked);
+
+        // File is still intact and decrypts cleanly
+        let out_dir = dir.path().join("out");
+        let extracted = vault.extract_file(&added[0].id, &out_dir).unwrap();
+        assert_eq!(fs::read(extracted).unwrap(), b"Recoverable vault content");
+
+        // Verify pass-3 works after lock
+        vault.lock();
+        assert!(vault.unlock("pass-2").is_err());
+        assert!(vault.unlock("pass-3").is_ok());
+
+        // Reset wipes everything so a brand new vault can be created
+        let wiped = vault.reset_vault().unwrap();
+        assert!(!wiped.initialized);
+        assert!(!wiped.unlocked);
+        assert!(vault.init("fresh-pass").is_ok());
     }
 
     #[test]

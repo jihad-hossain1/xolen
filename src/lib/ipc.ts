@@ -38,6 +38,7 @@ import type {
   TextFileContent,
   TrashEntry,
   VaultEntry,
+  VaultInitResult,
   VaultStatus,
   VfsEntry,
 } from "../types/vfs";
@@ -219,9 +220,19 @@ export const ipc = {
 
   vaultStatus: () => invoke<VaultStatus>("vault_status"),
 
-  vaultInit: (password: string) => invoke<VaultStatus>("vault_init", { password }),
+  vaultInit: (password: string) => invoke<VaultInitResult>("vault_init", { password }),
 
   vaultUnlock: (password: string) => invoke<VaultStatus>("vault_unlock", { password }),
+
+  vaultChangePassword: (currentPassword: string, newPassword: string) =>
+    invoke<VaultStatus>("vault_change_password", { currentPassword, newPassword }),
+
+  vaultRegenerateRecoveryKey: () => invoke<string>("vault_regenerate_recovery_key"),
+
+  vaultRecoverWithKey: (recoveryKey: string, newPassword: string) =>
+    invoke<VaultStatus>("vault_recover_with_key", { recoveryKey, newPassword }),
+
+  vaultReset: () => invoke<VaultStatus>("vault_reset"),
 
   vaultLock: () => invoke<VaultStatus>("vault_lock"),
 

@@ -275,6 +275,12 @@ export interface VaultStatus {
   unlocked: boolean;
   item_count: number;
   vault_dir: string;
+  has_recovery_key?: boolean;
+}
+
+export interface VaultInitResult {
+  status: VaultStatus;
+  recovery_key: string;
 }
 
 export type AppSource =

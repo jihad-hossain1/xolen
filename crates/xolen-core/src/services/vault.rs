@@ -30,12 +30,29 @@ pub struct VaultStatus {
     pub unlocked: bool,
     pub item_count: usize,
     pub vault_dir: String,
+    #[serde(default)]
+    pub has_recovery_key: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VaultInitResult {
+    pub status: VaultStatus,
+    pub recovery_key: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct VaultMeta {
     salt_b64: String,
     verifier_b64: String,
+    /// v2 envelope: DEK wrapped with password-derived KEK. Absent in legacy v1 vaults.
+    #[serde(default)]
+    wrapped_key_b64: Option<String>,
+    /// Optional recovery KEK salt.
+    #[serde(default)]
+    recovery_salt_b64: Option<String>,
+    /// Optional DEK wrapped with recovery-key-derived KEK.
+    #[serde(default)]
+    recovery_wrapped_key_b64: Option<String>,
 }
 
 pub struct VaultService {
@@ -68,12 +85,32 @@ impl VaultService {
         self.vault_dir.join("blobs")
     }
 
-    fn derive_key(password: &str, salt: &[u8]) -> XolenResult<[u8; 32]> {
+    fn derive_key(secret: &str, salt: &[u8]) -> XolenResult<[u8; 32]> {
         let mut key = [0u8; 32];
         Argon2::default()
-            .hash_password_into(password.as_bytes(), salt, &mut key)
+            .hash_password_into(secret.as_bytes(), salt, &mut key)
             .map_err(|e| XolenError::CommandFailed(format!("Key derivation failed: {e}")))?;
         Ok(key)
+    }
+
+    /// Generates a formatted 128-bit recovery key: `XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX`.
+    fn generate_recovery_key() -> String {
+        let mut raw = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut raw);
+        let hex: String = raw.iter().map(|b| format!("{b:02X}")).collect();
+        hex.as_bytes()
+            .chunks(4)
+            .map(|c| std::str::from_utf8(c).unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("-")
+    }
+
+    fn normalize_recovery_key(input: &str) -> String {
+        input
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_uppercase())
+            .collect()
     }
 
     fn encrypt_bytes(key_bytes: &[u8; 32], plaintext: &[u8]) -> XolenResult<Vec<u8>> {
@@ -105,6 +142,50 @@ impl VaultService {
             .map_err(|_| XolenError::PermissionDenied("Invalid vault password or corrupted data".to_string()))
     }
 
+    fn decode_key_from_bytes(bytes: &[u8]) -> XolenResult<[u8; 32]> {
+        if bytes.len() != 32 {
+            return Err(XolenError::CommandFailed("Corrupted wrapped vault key".to_string()));
+        }
+        let mut key = [0u8; 32];
+        key.copy_from_slice(bytes);
+        Ok(key)
+    }
+
+    fn load_meta(&self) -> XolenResult<VaultMeta> {
+        if !self.meta_path().exists() {
+            return Err(XolenError::NotFound("Vault has not been initialized yet".to_string()));
+        }
+        let meta: VaultMeta = serde_json::from_str(&fs::read_to_string(self.meta_path())?)?;
+        Ok(meta)
+    }
+
+    fn unwrap_dek_with_password(&self, meta: &VaultMeta, password: &str) -> XolenResult<[u8; 32]> {
+        let salt = base64::engine::general_purpose::STANDARD
+            .decode(&meta.salt_b64)
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
+        let verifier = base64::engine::general_purpose::STANDARD
+            .decode(&meta.verifier_b64)
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
+
+        let derived = Self::derive_key(password, &salt)?;
+        let dek = if let Some(wrapped_b64) = &meta.wrapped_key_b64 {
+            let wrapped = base64::engine::general_purpose::STANDARD
+                .decode(wrapped_b64)
+                .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
+            let dek_bytes = Self::decrypt_bytes(&derived, &wrapped)?;
+            Self::decode_key_from_bytes(&dek_bytes)?
+        } else {
+            // Legacy v1 vault: password-derived key is directly the DEK
+            derived
+        };
+
+        let plain = Self::decrypt_bytes(&dek, &verifier)?;
+        if plain != VERIFIER_PLAINTEXT && plain != LEGACY_VERIFIER_PLAINTEXT {
+            return Err(XolenError::PermissionDenied("Incorrect vault password".to_string()));
+        }
+        Ok(dek)
+    }
+
     fn current_key(&self) -> XolenResult<[u8; 32]> {
         self.unlocked_key
             .lock()
@@ -132,6 +213,10 @@ impl VaultService {
 
     pub fn status(&self) -> VaultStatus {
         let initialized = self.meta_path().exists();
+        let has_recovery_key = self
+            .load_meta()
+            .map(|m| m.recovery_salt_b64.is_some() && m.recovery_wrapped_key_b64.is_some())
+            .unwrap_or(false);
         let key_opt = *self.unlocked_key.lock().unwrap();
         let item_count = key_opt
             .and_then(|k| self.read_index_with_key(&k).ok())
@@ -142,10 +227,11 @@ impl VaultService {
             unlocked: key_opt.is_some(),
             item_count,
             vault_dir: self.vault_dir.to_string_lossy().to_string(),
+            has_recovery_key,
         }
     }
 
-    pub fn init(&self, password: &str) -> XolenResult<VaultStatus> {
+    pub fn init(&self, password: &str) -> XolenResult<VaultInitResult> {
         if password.len() < 4 {
             return Err(XolenError::InvalidArgument(
                 "Vault password must be at least 4 characters".to_string(),
@@ -156,39 +242,168 @@ impl VaultService {
         }
         fs::create_dir_all(self.blobs_dir())?;
 
+        // Generate random 256-bit Data Encryption Key (DEK)
+        let mut dek = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut dek);
+
+        // Wrap DEK with password KEK
         let mut salt = [0u8; 16];
         rand::thread_rng().fill_bytes(&mut salt);
-        let key = Self::derive_key(password, &salt)?;
-        let verifier = Self::encrypt_bytes(&key, VERIFIER_PLAINTEXT)?;
+        let password_kek = Self::derive_key(password, &salt)?;
+        let wrapped_key = Self::encrypt_bytes(&password_kek, &dek)?;
+
+        // Generate one-time Recovery Key and wrap the same DEK
+        let recovery_key = Self::generate_recovery_key();
+        let normalized_rk = Self::normalize_recovery_key(&recovery_key);
+        let mut recovery_salt = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut recovery_salt);
+        let recovery_kek = Self::derive_key(&normalized_rk, &recovery_salt)?;
+        let recovery_wrapped = Self::encrypt_bytes(&recovery_kek, &dek)?;
+
+        let verifier = Self::encrypt_bytes(&dek, VERIFIER_PLAINTEXT)?;
 
         let meta = VaultMeta {
             salt_b64: base64::engine::general_purpose::STANDARD.encode(salt),
             verifier_b64: base64::engine::general_purpose::STANDARD.encode(verifier),
+            wrapped_key_b64: Some(base64::engine::general_purpose::STANDARD.encode(wrapped_key)),
+            recovery_salt_b64: Some(
+                base64::engine::general_purpose::STANDARD.encode(recovery_salt),
+            ),
+            recovery_wrapped_key_b64: Some(
+                base64::engine::general_purpose::STANDARD.encode(recovery_wrapped),
+            ),
         };
         fs::write(self.meta_path(), serde_json::to_string_pretty(&meta)?)?;
-        self.write_index_with_key(&key, &[])?;
-        *self.unlocked_key.lock().unwrap() = Some(key);
-        Ok(self.status())
+        self.write_index_with_key(&dek, &[])?;
+        *self.unlocked_key.lock().unwrap() = Some(dek);
+        Ok(VaultInitResult {
+            status: self.status(),
+            recovery_key,
+        })
     }
 
     pub fn unlock(&self, password: &str) -> XolenResult<VaultStatus> {
-        if !self.meta_path().exists() {
-            return Err(XolenError::NotFound("Vault has not been initialized yet".to_string()));
+        let meta = self.load_meta()?;
+        let dek = self.unwrap_dek_with_password(&meta, password)?;
+        *self.unlocked_key.lock().unwrap() = Some(dek);
+        Ok(self.status())
+    }
+
+    pub fn change_password(
+        &self,
+        current_password: &str,
+        new_password: &str,
+    ) -> XolenResult<VaultStatus> {
+        if new_password.len() < 4 {
+            return Err(XolenError::InvalidArgument(
+                "New vault password must be at least 4 characters".to_string(),
+            ));
         }
-        let meta: VaultMeta = serde_json::from_str(&fs::read_to_string(self.meta_path())?)?;
-        let salt = base64::engine::general_purpose::STANDARD
-            .decode(&meta.salt_b64)
+        let mut meta = self.load_meta()?;
+        let dek = self.unwrap_dek_with_password(&meta, current_password)?;
+
+        let mut new_salt = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut new_salt);
+        let new_kek = Self::derive_key(new_password, &new_salt)?;
+        let new_wrapped = Self::encrypt_bytes(&new_kek, &dek)?;
+
+        meta.salt_b64 = base64::engine::general_purpose::STANDARD.encode(new_salt);
+        meta.wrapped_key_b64 = Some(base64::engine::general_purpose::STANDARD.encode(new_wrapped));
+        fs::write(self.meta_path(), serde_json::to_string_pretty(&meta)?)?;
+        *self.unlocked_key.lock().unwrap() = Some(dek);
+        Ok(self.status())
+    }
+
+    pub fn regenerate_recovery_key(&self) -> XolenResult<String> {
+        let dek = self.current_key()?;
+        let mut meta = self.load_meta()?;
+
+        let recovery_key = Self::generate_recovery_key();
+        let normalized_rk = Self::normalize_recovery_key(&recovery_key);
+        let mut recovery_salt = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut recovery_salt);
+        let recovery_kek = Self::derive_key(&normalized_rk, &recovery_salt)?;
+        let recovery_wrapped = Self::encrypt_bytes(&recovery_kek, &dek)?;
+
+        meta.recovery_salt_b64 =
+            Some(base64::engine::general_purpose::STANDARD.encode(recovery_salt));
+        meta.recovery_wrapped_key_b64 =
+            Some(base64::engine::general_purpose::STANDARD.encode(recovery_wrapped));
+        fs::write(self.meta_path(), serde_json::to_string_pretty(&meta)?)?;
+        Ok(recovery_key)
+    }
+
+    pub fn recover_with_key(
+        &self,
+        recovery_key: &str,
+        new_password: &str,
+    ) -> XolenResult<VaultStatus> {
+        if new_password.len() < 4 {
+            return Err(XolenError::InvalidArgument(
+                "New vault password must be at least 4 characters".to_string(),
+            ));
+        }
+        let mut meta = self.load_meta()?;
+        let (Some(rec_salt_b64), Some(rec_wrapped_b64)) = (
+            meta.recovery_salt_b64.as_ref(),
+            meta.recovery_wrapped_key_b64.as_ref(),
+        ) else {
+            return Err(XolenError::InvalidArgument(
+                "No recovery key is configured for this vault".to_string(),
+            ));
+        };
+
+        let normalized_rk = Self::normalize_recovery_key(recovery_key);
+        if normalized_rk.is_empty() {
+            return Err(XolenError::InvalidArgument(
+                "Recovery key cannot be empty".to_string(),
+            ));
+        }
+
+        let rec_salt = base64::engine::general_purpose::STANDARD
+            .decode(rec_salt_b64)
+            .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
+        let rec_wrapped = base64::engine::general_purpose::STANDARD
+            .decode(rec_wrapped_b64)
             .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
         let verifier = base64::engine::general_purpose::STANDARD
             .decode(&meta.verifier_b64)
             .map_err(|e| XolenError::CommandFailed(e.to_string()))?;
 
-        let key = Self::derive_key(password, &salt)?;
-        let plain = Self::decrypt_bytes(&key, &verifier)?;
+        let rec_kek = Self::derive_key(&normalized_rk, &rec_salt)?;
+        let dek_bytes = Self::decrypt_bytes(&rec_kek, &rec_wrapped)
+            .map_err(|_| XolenError::PermissionDenied("Invalid recovery key".to_string()))?;
+        let dek = Self::decode_key_from_bytes(&dek_bytes)?;
+
+        let plain = Self::decrypt_bytes(&dek, &verifier)?;
         if plain != VERIFIER_PLAINTEXT && plain != LEGACY_VERIFIER_PLAINTEXT {
-            return Err(XolenError::PermissionDenied("Incorrect vault password".to_string()));
+            return Err(XolenError::PermissionDenied("Invalid recovery key".to_string()));
         }
-        *self.unlocked_key.lock().unwrap() = Some(key);
+
+        // Re-wrap DEK with the new master password
+        let mut new_salt = [0u8; 16];
+        rand::thread_rng().fill_bytes(&mut new_salt);
+        let new_kek = Self::derive_key(new_password, &new_salt)?;
+        let new_wrapped = Self::encrypt_bytes(&new_kek, &dek)?;
+
+        meta.salt_b64 = base64::engine::general_purpose::STANDARD.encode(new_salt);
+        meta.wrapped_key_b64 = Some(base64::engine::general_purpose::STANDARD.encode(new_wrapped));
+        fs::write(self.meta_path(), serde_json::to_string_pretty(&meta)?)?;
+        *self.unlocked_key.lock().unwrap() = Some(dek);
+        Ok(self.status())
+    }
+
+    pub fn reset_vault(&self) -> XolenResult<VaultStatus> {
+        *self.unlocked_key.lock().unwrap() = None;
+        if self.meta_path().exists() {
+            fs::remove_file(self.meta_path())?;
+        }
+        if self.index_path().exists() {
+            fs::remove_file(self.index_path())?;
+        }
+        if self.blobs_dir().exists() {
+            fs::remove_dir_all(self.blobs_dir())?;
+        }
         Ok(self.status())
     }
 

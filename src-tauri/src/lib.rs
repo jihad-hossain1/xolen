@@ -46,7 +46,7 @@ use xolen_core::services::ssh_shell::{
 use xolen_core::services::thumbnails::{
     get_image_dimensions, get_image_thumbnail_data_uri, ImageDimensions,
 };
-use xolen_core::services::vault::{VaultEntry, VaultService, VaultStatus};
+use xolen_core::services::vault::{VaultEntry, VaultInitResult, VaultService, VaultStatus};
 use xolen_core::tools::batch_rename::{
     apply_batch_rename, preview_batch_rename, BatchRenamePreviewItem, BatchRenameRule,
 };
@@ -547,13 +547,41 @@ fn vault_status(state: State<'_, AppState>) -> VaultStatus {
 }
 
 #[tauri::command]
-async fn vault_init(state: State<'_, AppState>, password: String) -> XolenResult<VaultStatus> {
+async fn vault_init(state: State<'_, AppState>, password: String) -> XolenResult<VaultInitResult> {
     state.vault.init(&password)
 }
 
 #[tauri::command]
 async fn vault_unlock(state: State<'_, AppState>, password: String) -> XolenResult<VaultStatus> {
     state.vault.unlock(&password)
+}
+
+#[tauri::command]
+async fn vault_change_password(
+    state: State<'_, AppState>,
+    current_password: String,
+    new_password: String,
+) -> XolenResult<VaultStatus> {
+    state.vault.change_password(&current_password, &new_password)
+}
+
+#[tauri::command]
+async fn vault_regenerate_recovery_key(state: State<'_, AppState>) -> XolenResult<String> {
+    state.vault.regenerate_recovery_key()
+}
+
+#[tauri::command]
+async fn vault_recover_with_key(
+    state: State<'_, AppState>,
+    recovery_key: String,
+    new_password: String,
+) -> XolenResult<VaultStatus> {
+    state.vault.recover_with_key(&recovery_key, &new_password)
+}
+
+#[tauri::command]
+async fn vault_reset(state: State<'_, AppState>) -> XolenResult<VaultStatus> {
+    state.vault.reset_vault()
 }
 
 #[tauri::command]
@@ -1015,6 +1043,10 @@ pub fn run() {
             vault_status,
             vault_init,
             vault_unlock,
+            vault_change_password,
+            vault_regenerate_recovery_key,
+            vault_recover_with_key,
+            vault_reset,
             vault_lock,
             vault_list,
             vault_add_files,
