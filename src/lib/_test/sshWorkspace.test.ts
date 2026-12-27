@@ -25,6 +25,8 @@ describe("sshWorkspace helpers", () => {
       label: "Ops Key",
       username: "deploy",
       key_path: "/home/u/.ssh/id_ed25519",
+      passphrase: "secret-pass",
+      certificate_path: "/home/u/.ssh/id_ed25519-cert.pub",
       agent_forwarding: true,
     },
   ];
@@ -43,9 +45,11 @@ describe("sshWorkspace helpers", () => {
     expect(eff.username).toBe("deploy");
     expect(eff.port).toBe(2222);
     expect(eff.keyPath).toBe("/home/u/.ssh/id_ed25519");
+    expect(eff.keyPassphrase).toBe("secret-pass");
+    expect(eff.certificatePath).toBe("/home/u/.ssh/id_ed25519-cert.pub");
     expect(eff.agentForwarding).toBe(true);
     expect(buildSshCommandString(host, eff)).toBe(
-      "ssh -p 2222 -i /home/u/.ssh/id_ed25519 -A deploy@10.0.0.12",
+      "ssh -p 2222 -i /home/u/.ssh/id_ed25519 -o CertificateFile=/home/u/.ssh/id_ed25519-cert.pub -A deploy@10.0.0.12",
     );
   });
 

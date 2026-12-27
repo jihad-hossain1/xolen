@@ -186,27 +186,51 @@ pub async fn connect_ssh_session(opts: &SshHostExecOptions) -> XolenResult<Handl
 
     let mut authed = false;
 
-    // 1. Try explicit private key first
+    // 1. Try explicit private key first (with optional passphrase & certificate)
     if let Some(ref kp) = opts.key_path {
         let trimmed = kp.trim();
         if !trimmed.is_empty() {
             let expanded = expand_tilde(trimmed);
-            if let Ok(key) = load_secret_key(&expanded, None) {
+            let pass_opt = opts.key_passphrase.as_deref().filter(|s| !s.is_empty());
+            if let Ok(key) = load_secret_key(&expanded, pass_opt) {
                 let hash_alg = session
                     .best_supported_rsa_hash()
                     .await
                     .ok()
                     .flatten()
                     .flatten();
-                let res = session
-                    .authenticate_publickey(
-                        username,
-                        PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg),
-                    )
-                    .await
-                    .map_err(|e| XolenError::CommandFailed(format!("SSH key auth failed: {e}")))?;
-                if matches!(res, AuthResult::Success) {
-                    authed = true;
+                let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(key), hash_alg);
+
+                let cert_opt = opts
+                    .certificate_path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .and_then(|cp| std::fs::read_to_string(expand_tilde(cp)).ok())
+                    .and_then(|raw| russh::keys::ssh_key::Certificate::from_openssh(raw.trim()).ok());
+
+                if let Some(cert) = cert_opt {
+                    let res = session
+                        .authenticate_openssh_cert(username, key_with_hash.clone(), cert)
+                        .await
+                        .map_err(|e| {
+                            XolenError::CommandFailed(format!("SSH certificate auth failed: {e}"))
+                        })?;
+                    if matches!(res, AuthResult::Success) {
+                        authed = true;
+                    }
+                }
+
+                if !authed {
+                    let res = session
+                        .authenticate_publickey(username, key_with_hash)
+                        .await
+                        .map_err(|e| {
+                            XolenError::CommandFailed(format!("SSH key auth failed: {e}"))
+                        })?;
+                    if matches!(res, AuthResult::Success) {
+                        authed = true;
+                    }
                 }
             }
         }

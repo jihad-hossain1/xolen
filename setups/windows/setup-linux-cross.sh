@@ -40,7 +40,7 @@ done
 if [[ "$SKIP_SYS" -eq 0 ]]; then
   if command -v dnf >/dev/null 2>&1; then
     echo "==> Installing LLVM/LLD, NSIS, and zip via dnf"
-    sudo dnf install -y lld llvm clang mingw64-nsis zip curl
+    sudo dnf install -y lld llvm clang mingw32-nsis mingw64-nsis zip curl
   elif command -v apt-get >/dev/null 2>&1; then
     echo "==> Installing LLVM/LLD, NSIS, and zip via apt-get"
     sudo apt-get update

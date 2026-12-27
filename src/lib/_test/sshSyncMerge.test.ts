@@ -14,6 +14,7 @@ const LOCAL_WS: SshWorkspaceData = {
       label: "Root Key",
       username: "root",
       password: "local-secret",
+      passphrase: "key-pass-secret",
       key_path: "~/.ssh/id_ed25519",
       agent_forwarding: true,
     },
@@ -81,6 +82,7 @@ describe("sshSyncMerge", () => {
     const stripped = buildSshExportBundle(LOCAL_WS, "0.1.0", false);
     expect(stripped.workspace.hosts[0].password).toBeNull();
     expect(stripped.workspace.identities[0].password).toBeNull();
+    expect(stripped.workspace.identities[0].passphrase).toBeNull();
 
     const parsedBundle = parseSshImportJson(JSON.stringify(stripped));
     expect(parsedBundle.hosts).toHaveLength(1);

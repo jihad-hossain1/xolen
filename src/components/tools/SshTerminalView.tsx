@@ -69,12 +69,12 @@ import { SshCloudSyncModal } from "./SshCloudSyncModal";
 import { PtyTerminalPane, type StickyModifierState } from "./PtyTerminalPane";
 import { useSshCloudSync } from "../../hooks/useSshCloudSync";
 import { SftpTransferTab } from "./SftpTransferTab";
+import { KeychainTab } from "./KeychainTab";
 import { TerminalThemePickerModal } from "./TerminalThemePickerModal";
 import type {
   SshGroup,
   SshHost,
   SshHostExecOptions,
-  SshIdentity,
   SshSnippet,
   SshWorkspaceData,
 } from "../../types/vfs";
@@ -139,6 +139,7 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
   onClose,
 }) => {
   const pushToast = useXolenStore((s) => s.pushToast);
+  const homeDir = useXolenStore((s) => s.homeDir);
   const platform = useXolenStore((s) => s.platform);
   const isAndroid = platform.platform === "android" || platform.platform === "ios";
   const sshWorkspaces = useXolenStore((s) => s.sshWorkspaces);
@@ -195,12 +196,6 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     host: SshHost;
     message: string;
   } | null>(null);
-
-  // Keychain form
-  const [idLabel, setIdLabel] = useState("");
-  const [idUser, setIdUser] = useState("");
-  const [idKeyPath, setIdKeyPath] = useState("");
-  const [idAgentFwd, setIdAgentFwd] = useState(false);
 
   // Snippet form
   const [snipLabel, setSnipLabel] = useState("");
@@ -633,25 +628,6 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
     if (selectedGroupId === groupId) setSelectedGroupId(null);
   };
 
-  const addIdentity = async () => {
-    if (!idLabel.trim()) return;
-    const identity: SshIdentity = {
-      id: makeId("id"),
-      label: idLabel.trim(),
-      username: idUser.trim(),
-      key_path: idKeyPath.trim() || null,
-      agent_forwarding: idAgentFwd,
-    };
-    await persistWorkspace({
-      ...workspace,
-      identities: [...workspace.identities, identity],
-    });
-    setIdLabel("");
-    setIdUser("");
-    setIdKeyPath("");
-    setIdAgentFwd(false);
-  };
-
   const addSnippet = async () => {
     if (!snipLabel.trim() || !snipCmd.trim()) return;
     const snippet: SshSnippet = {
@@ -701,6 +677,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
       username: eff.username,
       password: eff.password,
       key_path: eff.keyPath,
+      key_passphrase: eff.keyPassphrase,
+      certificate_path: eff.certificatePath,
       agent_forwarding: eff.agentForwarding,
       jump_host: eff.jumpHost,
       command: "",
@@ -878,6 +856,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
         port: eff.port,
         username: eff.username,
         key_path: eff.keyPath,
+        key_passphrase: eff.keyPassphrase,
+        certificate_path: eff.certificatePath,
         agent_forwarding: eff.agentForwarding,
         jump_host: eff.jumpHost,
         command: "",
@@ -1141,7 +1121,13 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
             </div>
 
             {/* Vaults Body */}
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            <div
+              className={`min-h-0 flex-1 ${
+                vaultSection === "keychain"
+                  ? "flex flex-col overflow-hidden p-3"
+                  : "overflow-y-auto p-4"
+              }`}
+            >
               {vaultSection === "hosts" && (
                 <div className="space-y-4">
                   {/* Groups Bar */}
@@ -1413,114 +1399,14 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
 
               {/* Keychain Section */}
               {vaultSection === "keychain" && (
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <div className="space-y-3 rounded-lg border border-zinc-800 bg-zinc-950/40 p-4">
-                    <h3 className="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
-                      <KeyRound className="h-4 w-4 text-amber-400" />
-                      Saved Identities
-                    </h3>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <input
-                        placeholder="Label (e.g. Prod Deploy)"
-                        value={idLabel}
-                        onChange={(e) => setIdLabel(e.target.value)}
-                        className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-zinc-100"
-                      />
-                      <input
-                        placeholder="Username (e.g. ubuntu)"
-                        value={idUser}
-                        onChange={(e) => setIdUser(e.target.value)}
-                        className="rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-zinc-100"
-                      />
-                      <input
-                        placeholder="Private key path (optional)"
-                        value={idKeyPath}
-                        onChange={(e) => setIdKeyPath(e.target.value)}
-                        className="col-span-2 rounded border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 font-mono text-zinc-100"
-                      />
-                    </div>
-                    <div className="flex items-center justify-between text-xs">
-                      <label className="flex items-center gap-1.5 text-zinc-300">
-                        <input
-                          type="checkbox"
-                          checked={idAgentFwd}
-                          onChange={(e) => setIdAgentFwd(e.target.checked)}
-                          className="accent-amber-500"
-                        />
-                        Agent Forwarding
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => void addIdentity()}
-                        className="rounded bg-amber-500 px-3 py-1 font-semibold text-zinc-950 hover:bg-amber-400"
-                      >
-                        Add Identity
-                      </button>
-                    </div>
-                    <div className="space-y-2 pt-2">
-                      {workspace.identities.length === 0 ? (
-                        <p className="text-[11px] text-zinc-500">No saved identities yet.</p>
-                      ) : (
-                        workspace.identities.map((ident) => (
-                          <div
-                            key={ident.id}
-                            className="flex items-center justify-between rounded border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs"
-                          >
-                            <div className="min-w-0">
-                              <div className="font-semibold text-zinc-100">{ident.label}</div>
-                              <div className="truncate font-mono text-[10px] text-zinc-400">
-                                {ident.username || "default user"}
-                                {ident.key_path ? ` · ${ident.key_path}` : ""}
-                                {ident.agent_forwarding ? " · -A" : ""}
-                              </div>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void persistWorkspace({
-                                  ...workspace,
-                                  identities: workspace.identities.filter(
-                                    (i) => i.id !== ident.id,
-                                  ),
-                                })
-                              }
-                              className="text-zinc-500 hover:text-rose-400"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="space-y-2 rounded-lg border border-zinc-800 bg-zinc-950/40 p-4">
-                    <h3 className="text-xs font-semibold text-zinc-200">
-                      Detected Local Keys (~/.ssh)
-                    </h3>
-                    {localKeys.length === 0 ? (
-                      <p className="text-[11px] text-zinc-500">
-                        No private keys detected in ~/.ssh/.
-                      </p>
-                    ) : (
-                      localKeys.map((kp) => (
-                        <div
-                          key={kp}
-                          className="flex items-center justify-between gap-2 rounded border border-zinc-800 bg-zinc-900 px-3 py-2 font-mono text-[11px] text-zinc-300"
-                        >
-                          <span className="truncate">{kp}</span>
-                          <button
-                            type="button"
-                            onClick={() => setIdKeyPath(kp)}
-                            className="shrink-0 rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 font-sans text-[10px] text-amber-300 hover:bg-zinc-700"
-                          >
-                            Use
-                          </button>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
+                <KeychainTab
+                  workspace={workspace}
+                  localKeys={localKeys}
+                  homeDir={homeDir}
+                  isMobile={isAndroid}
+                  onPersistWorkspace={persistWorkspace}
+                  onToast={pushToast}
+                />
               )}
 
               {/* Snippets Section */}
@@ -2250,7 +2136,8 @@ export const SshTerminalView: React.FC<SshTerminalViewProps> = ({
                   <option value="">No Keychain Identity</option>
                   {workspace.identities.map((id) => (
                     <option key={id.id} value={id.id}>
-                      Identity: {id.label} ({id.username})
+                      Identity: {id.label}
+                      {id.key_type ? ` (${id.key_type})` : id.username ? ` (${id.username})` : ""}
                     </option>
                   ))}
                 </select>

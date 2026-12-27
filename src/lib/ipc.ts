@@ -14,14 +14,17 @@ import type {
   DiskUsageItem,
   DiskUsageTarget,
   DriveInfo,
+  GeneratedSshKeypair,
   GitRepoSummary,
   HexChunk,
+  ImportedKeyBundle,
   JobKind,
   JobProgress,
   LanServerStatus,
   LanUploadEvent,
   LinuxAppInfo,
   ListOptions,
+  ManagedKeyPaths,
   MimeHandlerInfo,
   PlatformCapabilities,
   PortCheckResult,
@@ -34,6 +37,7 @@ import type {
   SqliteTableInfo,
   SshExecResult,
   SshHostExecOptions,
+  SshKeyInspection,
   SshWorkspaceData,
   TextFileContent,
   TrashEntry,
@@ -295,6 +299,63 @@ export const ipc = {
     invoke<void>("ssh_workspace_save", { data }),
 
   sshListLocalKeys: () => invoke<string[]>("ssh_list_local_keys"),
+
+  sshKeyInspect: (
+    privateKey: string | null,
+    passphrase: string | null,
+    publicKey: string | null,
+    certificate: string | null,
+  ) =>
+    invoke<SshKeyInspection>("ssh_key_inspect", {
+      privateKey,
+      passphrase,
+      publicKey,
+      certificate,
+    }),
+
+  sshKeyGenerate: (algorithm: string, comment: string, passphrase: string | null) =>
+    invoke<GeneratedSshKeypair>("ssh_key_generate", {
+      algorithm,
+      comment,
+      passphrase,
+    }),
+
+  sshKeySaveManaged: (
+    id: string,
+    privateKey: string | null,
+    publicKey: string | null,
+    certificate: string | null,
+  ) =>
+    invoke<ManagedKeyPaths>("ssh_key_save_managed", {
+      id,
+      privateKey,
+      publicKey,
+      certificate,
+    }),
+
+  sshKeyReadBundle: (keyPath: string, certificatePath?: string | null) =>
+    invoke<ImportedKeyBundle>("ssh_key_read_bundle", {
+      keyPath,
+      certificatePath: certificatePath ?? null,
+    }),
+
+  sshKeyDeleteManaged: (id: string) =>
+    invoke<void>("ssh_key_delete_managed", { id }),
+
+  sshKeyExport: (
+    destDir: string,
+    baseName: string,
+    privateKey: string | null,
+    publicKey: string | null,
+    certificate: string | null,
+  ) =>
+    invoke<ManagedKeyPaths>("ssh_key_export", {
+      destDir,
+      baseName,
+      privateKey,
+      publicKey,
+      certificate,
+    }),
 
   sshExecHost: (opts: SshHostExecOptions) =>
     invoke<SshExecResult>("ssh_exec_host", { opts }),

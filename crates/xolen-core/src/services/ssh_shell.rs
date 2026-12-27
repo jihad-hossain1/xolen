@@ -31,6 +31,10 @@ pub struct SshGroup {
     pub default_identity_id: Option<String>,
 }
 
+fn default_identity_kind() -> String {
+    "key".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct SshIdentity {
     pub id: String,
@@ -43,6 +47,22 @@ pub struct SshIdentity {
     pub key_path: Option<String>,
     #[serde(default)]
     pub agent_forwarding: bool,
+    #[serde(default = "default_identity_kind")]
+    pub kind: String,
+    #[serde(default)]
+    pub key_type: Option<String>,
+    #[serde(default)]
+    pub fingerprint: Option<String>,
+    #[serde(default)]
+    pub public_key: Option<String>,
+    #[serde(default)]
+    pub certificate_path: Option<String>,
+    #[serde(default)]
+    pub passphrase: Option<String>,
+    #[serde(default)]
+    pub is_encrypted: bool,
+    #[serde(default)]
+    pub is_managed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -180,6 +200,10 @@ pub struct SshHostExecOptions {
     #[serde(default)]
     pub key_path: Option<String>,
     #[serde(default)]
+    pub key_passphrase: Option<String>,
+    #[serde(default)]
+    pub certificate_path: Option<String>,
+    #[serde(default)]
     pub agent_forwarding: bool,
     #[serde(default)]
     pub jump_host: Option<String>,
@@ -198,6 +222,8 @@ pub async fn run_ssh_command(
         username,
         password: None,
         key_path: None,
+        key_passphrase: None,
+        certificate_path: None,
         agent_forwarding: false,
         jump_host: None,
         command,
@@ -236,6 +262,11 @@ pub async fn run_ssh_host_command(opts: SshHostExecOptions) -> XolenResult<SshEx
             if let Some(ref kp) = opts.key_path {
                 if !kp.trim().is_empty() {
                     cmd.args(["-i", kp.trim()]);
+                }
+            }
+            if let Some(ref cp) = opts.certificate_path {
+                if !cp.trim().is_empty() {
+                    cmd.args(["-o", &format!("CertificateFile={}", cp.trim())]);
                 }
             }
             if opts.agent_forwarding {
@@ -332,6 +363,12 @@ pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XolenResult<()> 
                 ssh_args.push(kp.trim().to_string());
             }
         }
+        if let Some(ref cp) = opts.certificate_path {
+            if !cp.trim().is_empty() {
+                ssh_args.push("-o".to_string());
+                ssh_args.push(format!("CertificateFile={}", cp.trim()));
+            }
+        }
         if opts.agent_forwarding {
             ssh_args.push("-A".to_string());
         }
@@ -364,6 +401,12 @@ pub fn open_external_ssh_terminal(opts: &SshHostExecOptions) -> XolenResult<()> 
             if !kp.trim().is_empty() {
                 ssh_args.push("-i".to_string());
                 ssh_args.push(kp.trim().to_string());
+            }
+        }
+        if let Some(ref cp) = opts.certificate_path {
+            if !cp.trim().is_empty() {
+                ssh_args.push("-o".to_string());
+                ssh_args.push(format!("CertificateFile={}", cp.trim()));
             }
         }
         if opts.agent_forwarding {

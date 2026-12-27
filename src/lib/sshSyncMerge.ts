@@ -65,6 +65,18 @@ export function sanitizeWorkspaceData(raw: unknown): SshWorkspaceData {
       password: typeof i.password === "string" ? i.password : null,
       key_path: typeof i.key_path === "string" ? i.key_path : null,
       agent_forwarding: Boolean(i.agent_forwarding),
+      kind: (
+        i.kind === "certificate" || i.kind === "fido2" || i.kind === "password"
+          ? i.kind
+          : "key"
+      ) as SshIdentity["kind"],
+      key_type: typeof i.key_type === "string" ? i.key_type : null,
+      fingerprint: typeof i.fingerprint === "string" ? i.fingerprint : null,
+      public_key: typeof i.public_key === "string" ? i.public_key : null,
+      certificate_path: typeof i.certificate_path === "string" ? i.certificate_path : null,
+      passphrase: typeof i.passphrase === "string" ? i.passphrase : null,
+      is_encrypted: Boolean(i.is_encrypted),
+      is_managed: Boolean(i.is_managed),
     }))
     .filter((i) => i.label.length > 0);
 
@@ -138,6 +150,7 @@ export function buildSshExportBundle(
     identities: workspace.identities.map((i) => ({
       ...i,
       password: includePasswords ? (i.password ?? null) : null,
+      passphrase: includePasswords ? (i.passphrase ?? null) : null,
     })),
   };
 

@@ -924,4 +924,77 @@ ubuntu:x:1000:1000::/home/ubuntu:/bin/bash
         assert_eq!(users[3].name, "daemon");
         assert!(!users[3].is_login);
     }
+
+    #[test]
+    fn ssh_keychain_generate_inspect_encrypt_and_manage_files() {
+        use crate::services::ssh_keychain::{
+            delete_managed_key_in_dir, generate_ssh_keypair, inspect_ssh_key,
+            sanitize_key_filename, write_key_files_in_dir,
+        };
+
+        // Legacy SshIdentity defaults cleanly
+        let legacy: crate::services::ssh_shell::SshIdentity =
+            serde_json::from_str(r#"{"id":"i1","label":"prod"}"#).unwrap();
+        assert_eq!(legacy.kind, "key");
+        assert!(!legacy.is_encrypted);
+        assert!(!legacy.is_managed);
+
+        // Unencrypted ED25519 generation & inspection
+        let kp = generate_ssh_keypair("ed25519", "test@xolen", None).unwrap();
+        assert_eq!(kp.key_type, "ED25519");
+        assert!(kp.fingerprint.starts_with("SHA256:"));
+        assert!(kp.public_key.starts_with("ssh-ed25519 "));
+
+        let info = inspect_ssh_key(Some(&kp.private_key), None, None, None);
+        assert!(info.valid);
+        assert!(!info.is_encrypted);
+        assert_eq!(info.key_type.as_deref(), Some("ED25519"));
+        assert_eq!(info.fingerprint.as_deref(), Some(kp.fingerprint.as_str()));
+        assert!(info.public_key.as_deref().unwrap_or("").starts_with("ssh-ed25519 "));
+
+        // Encrypted ECDSA P-256 key detects missing vs valid passphrase
+        let enc = generate_ssh_keypair("ecdsa-p256", "enc@xolen", Some("s3cr3t!")).unwrap();
+        assert_eq!(enc.key_type, "ECDSA P-256");
+
+        let locked = inspect_ssh_key(Some(&enc.private_key), None, None, None);
+        assert!(!locked.valid);
+        assert!(locked.is_encrypted);
+        assert!(locked.needs_passphrase);
+
+        let unlocked = inspect_ssh_key(Some(&enc.private_key), Some("s3cr3t!"), None, None);
+        assert!(unlocked.valid);
+        assert!(unlocked.is_encrypted);
+        assert!(!unlocked.needs_passphrase);
+        assert_eq!(unlocked.fingerprint.as_deref(), Some(enc.fingerprint.as_str()));
+
+        // Filename sanitization blocks traversal
+        assert!(sanitize_key_filename("../evil").is_err());
+        assert!(sanitize_key_filename("...").is_err());
+
+        // Managed key file write/mode/delete roundtrip
+        let tmp = tempfile::TempDir::new().unwrap();
+        let paths = write_key_files_in_dir(
+            tmp.path(),
+            "id-test-1",
+            Some(&kp.private_key),
+            Some(&kp.public_key),
+            None,
+        )
+        .unwrap();
+        assert!(std::path::Path::new(&paths.key_path).is_file());
+        assert!(paths
+            .public_key_path
+            .as_ref()
+            .is_some_and(|p| std::path::Path::new(p).is_file()));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&paths.key_path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+
+        delete_managed_key_in_dir(tmp.path(), "id-test-1").unwrap();
+        assert!(!std::path::Path::new(&paths.key_path).exists());
+    }
 }

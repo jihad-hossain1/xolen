@@ -206,6 +206,11 @@ impl PtyManager {
                     cmd.args(["-i", kp.trim()]);
                 }
             }
+            if let Some(ref cp) = opts.certificate_path {
+                if !cp.trim().is_empty() {
+                    cmd.args(["-o", &format!("CertificateFile={}", cp.trim())]);
+                }
+            }
             if opts.agent_forwarding {
                 cmd.arg("-A");
             }

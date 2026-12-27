@@ -5,6 +5,8 @@ export interface EffectiveHostConfig {
   password: string | null;
   port: number;
   keyPath: string | null;
+  keyPassphrase: string | null;
+  certificatePath: string | null;
   agentForwarding: boolean;
   jumpHost: string | null;
 }
@@ -35,10 +37,21 @@ export function resolveEffectiveHostConfig(
   const password = host.password || identity?.password || null;
   const port = host.port || group?.default_port || 22;
   const keyPath = host.key_path?.trim() || identity?.key_path?.trim() || null;
+  const keyPassphrase = identity?.passphrase || null;
+  const certificatePath = identity?.certificate_path?.trim() || null;
   const agentForwarding = Boolean(host.agent_forwarding || identity?.agent_forwarding);
   const jumpHost = host.jump_host?.trim() || null;
 
-  return { username, password, port, keyPath, agentForwarding, jumpHost };
+  return {
+    username,
+    password,
+    port,
+    keyPath,
+    keyPassphrase,
+    certificatePath,
+    agentForwarding,
+    jumpHost,
+  };
 }
 
 export function buildSshCommandString(
@@ -51,6 +64,9 @@ export function buildSshCommandString(
   }
   if (effective.keyPath) {
     parts.push("-i", effective.keyPath);
+  }
+  if (effective.certificatePath) {
+    parts.push("-o", `CertificateFile=${effective.certificatePath}`);
   }
   if (effective.agentForwarding) {
     parts.push("-A");

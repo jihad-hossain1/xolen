@@ -7,6 +7,7 @@ pub mod lan_server;
 pub mod pty_manager;
 pub mod sftp_client;
 pub mod sqlite_reader;
+pub mod ssh_keychain;
 pub mod ssh_shell;
 pub mod thumbnails;
 pub mod vault;

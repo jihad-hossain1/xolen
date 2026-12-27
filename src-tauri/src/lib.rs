@@ -38,6 +38,11 @@ use xolen_core::services::sftp_client::{
 use xolen_core::services::sqlite_reader::{
     list_tables, query_table_page, SqlitePageResult, SqliteTableInfo,
 };
+use xolen_core::services::ssh_keychain::{
+    delete_managed_key, export_key_to_dir, generate_ssh_keypair, inspect_ssh_key,
+    read_key_bundle, write_managed_key, GeneratedSshKeypair, ImportedKeyBundle, ManagedKeyPaths,
+    SshKeyInspection,
+};
 use xolen_core::services::ssh_shell::{
     list_installed_terminals, list_local_ssh_keys, load_ssh_workspace,
     open_external_ssh_terminal, open_local_terminal_here, run_local_command,
@@ -763,6 +768,79 @@ fn ssh_list_local_keys() -> Vec<String> {
 }
 
 #[tauri::command]
+fn ssh_key_inspect(
+    private_key: Option<String>,
+    passphrase: Option<String>,
+    public_key: Option<String>,
+    certificate: Option<String>,
+) -> SshKeyInspection {
+    inspect_ssh_key(
+        private_key.as_deref(),
+        passphrase.as_deref(),
+        public_key.as_deref(),
+        certificate.as_deref(),
+    )
+}
+
+#[tauri::command]
+async fn ssh_key_generate(
+    algorithm: String,
+    comment: String,
+    passphrase: Option<String>,
+) -> XolenResult<GeneratedSshKeypair> {
+    tokio::task::spawn_blocking(move || {
+        generate_ssh_keypair(&algorithm, &comment, passphrase.as_deref())
+    })
+    .await
+    .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()))?
+}
+
+#[tauri::command]
+fn ssh_key_save_managed(
+    id: String,
+    private_key: Option<String>,
+    public_key: Option<String>,
+    certificate: Option<String>,
+) -> XolenResult<ManagedKeyPaths> {
+    write_managed_key(
+        &id,
+        private_key.as_deref(),
+        public_key.as_deref(),
+        certificate.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn ssh_key_read_bundle(
+    key_path: String,
+    certificate_path: Option<String>,
+) -> XolenResult<ImportedKeyBundle> {
+    read_key_bundle(&key_path, certificate_path.as_deref())
+}
+
+#[tauri::command]
+fn ssh_key_delete_managed(id: String) -> XolenResult<()> {
+    delete_managed_key(&id)
+}
+
+#[tauri::command]
+fn ssh_key_export(
+    dest_dir: String,
+    base_name: String,
+    private_key: Option<String>,
+    public_key: Option<String>,
+    certificate: Option<String>,
+) -> XolenResult<ManagedKeyPaths> {
+    export_key_to_dir(
+        &dest_dir,
+        &base_name,
+        private_key.as_deref(),
+        public_key.as_deref(),
+        certificate.as_deref(),
+    )
+}
+
+#[tauri::command]
 async fn ssh_exec_host(opts: SshHostExecOptions) -> XolenResult<SshExecResult> {
     run_ssh_host_command(opts).await
 }
@@ -1081,6 +1159,12 @@ pub fn run() {
             ssh_workspace_load,
             ssh_workspace_save,
             ssh_list_local_keys,
+            ssh_key_inspect,
+            ssh_key_generate,
+            ssh_key_save_managed,
+            ssh_key_read_bundle,
+            ssh_key_delete_managed,
+            ssh_key_export,
             ssh_exec_host,
             ssh_exec_local,
             ssh_open_external,

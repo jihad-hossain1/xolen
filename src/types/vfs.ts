@@ -391,6 +391,51 @@ export interface SshGroup {
   default_identity_id?: string | null;
 }
 
+export type SshKeyKind = "key" | "certificate" | "fido2" | "password";
+
+export interface SshCertificateInfo {
+  cert_type: string;
+  key_id: string;
+  principals: string[];
+  valid_after: number;
+  valid_before: number;
+  ca_fingerprint: string;
+}
+
+export interface SshKeyInspection {
+  valid: boolean;
+  key_type?: string | null;
+  fingerprint?: string | null;
+  public_key?: string | null;
+  is_encrypted: boolean;
+  needs_passphrase: boolean;
+  is_fido2: boolean;
+  certificate_info?: SshCertificateInfo | null;
+  error?: string | null;
+}
+
+export interface GeneratedSshKeypair {
+  private_key: string;
+  public_key: string;
+  key_type: string;
+  fingerprint: string;
+  is_fido2: boolean;
+}
+
+export interface ManagedKeyPaths {
+  key_path: string;
+  public_key_path?: string | null;
+  certificate_path?: string | null;
+}
+
+export interface ImportedKeyBundle {
+  suggested_label: string;
+  private_key?: string | null;
+  public_key?: string | null;
+  certificate?: string | null;
+  inspection: SshKeyInspection;
+}
+
 export interface SshIdentity {
   id: string;
   label: string;
@@ -398,6 +443,14 @@ export interface SshIdentity {
   password?: string | null;
   key_path?: string | null;
   agent_forwarding: boolean;
+  kind?: SshKeyKind;
+  key_type?: string | null;
+  fingerprint?: string | null;
+  public_key?: string | null;
+  certificate_path?: string | null;
+  passphrase?: string | null;
+  is_encrypted?: boolean;
+  is_managed?: boolean;
 }
 
 export interface SshSnippet {
@@ -440,6 +493,8 @@ export interface SshHostExecOptions {
   username?: string | null;
   password?: string | null;
   key_path?: string | null;
+  key_passphrase?: string | null;
+  certificate_path?: string | null;
   agent_forwarding?: boolean;
   jump_host?: string | null;
   command: string;

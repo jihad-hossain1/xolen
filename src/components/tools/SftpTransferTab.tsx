@@ -104,6 +104,8 @@ export const SftpTransferTab: React.FC<SftpTransferTabProps> = ({
         username: eff.username,
         password: eff.password,
         key_path: eff.keyPath,
+        key_passphrase: eff.keyPassphrase,
+        certificate_path: eff.certificatePath,
         agent_forwarding: eff.agentForwarding,
         jump_host: eff.jumpHost,
         command: "",
