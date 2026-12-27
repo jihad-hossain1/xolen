@@ -193,9 +193,11 @@ Windows x64 (`x86_64-pc-windows-msvc`) builds are available both via a **manual-
 3. **Local Cross-Compile from Linux (`cargo-xwin` + `makensis`):**
    ```bash
    bash setups/windows/setup-linux-cross.sh
-   npm run build:windows:linux
-   # Or portable .exe zip only (without NSIS):
-   bash setups/windows/build-from-linux.sh --portable-only
+   npm run build:windows:linux                               # default: light installer + portable zip
+   bash setups/windows/build-from-linux.sh --portable-only   # slim portable zip (~5 MB)
+   bash setups/windows/build-from-linux.sh --light-version   # light NSIS installer (~5–6 MB, online WebView2)
+   bash setups/windows/build-from-linux.sh --offline-only    # offline NSIS installer (~290 MB, bundled WebView2)
+   bash setups/windows/build-from-linux.sh --all             # all 3 artifacts (compiles xolen.exe once)
    ```
    Both local scripts output artifacts into `dist-windows/`.
 

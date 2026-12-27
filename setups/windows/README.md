@@ -58,12 +58,18 @@ Develop, run, and package **XOLEN** for Windows 10/11 (`x86_64-pc-windows-msvc`)
    - Rust target: `x86_64-pc-windows-msvc`
    - Cargo runner: `cargo-xwin`
 
-2. **Build Windows Installer & Portable Zip:**
+2. **Build Windows Installers & Portable Zip:**
    ```bash
+   # Default: light installer (~5–6 MB, online WebView2 bootstrapper) + portable zip (~5 MB)
    npm run build:windows:linux
-   # Or portable .exe zip only (without NSIS):
-   bash setups/windows/build-from-linux.sh --portable-only
+
+   # Or choose a specific variant:
+   bash setups/windows/build-from-linux.sh --portable-only   # xolen-v<ver>-windows-x64-portable.zip
+   bash setups/windows/build-from-linux.sh --light-version   # xolen-v<ver>-windows-x64-setup-light.exe (alias: --light)
+   bash setups/windows/build-from-linux.sh --offline-only    # xolen-v<ver>-windows-x64-setup-offline.exe (aliases: --offline, --full)
+   bash setups/windows/build-from-linux.sh --all             # all 3 artifacts (compiles xolen.exe once)
    ```
+   Flags like `--skip-tests` and `--out-dir <dir>` work with any variant.
 
 ---
 
