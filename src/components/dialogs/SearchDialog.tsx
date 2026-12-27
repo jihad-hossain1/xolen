@@ -13,6 +13,7 @@ import {
   Loader2,
   MoveRight,
   Pencil,
+  RotateCcw,
   Search,
   SlidersHorizontal,
   Square,
@@ -114,6 +115,7 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
 
   // Execution & streaming progress
   const activeSearchIdRef = useRef<string | null>(null);
+  const searchGenRef = useRef<number>(0);
   const [loading, setLoading] = useState(false);
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [scannedCount, setScannedCount] = useState(0);
@@ -142,10 +144,11 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
   }, [showSavedMenu]);
 
   useEffect(() => {
+    let disposed = false;
     let unlisten: (() => void) | null = null;
     ipc
       .onSearchProgress((evt) => {
-        if (!activeSearchIdRef.current || evt.search_id !== activeSearchIdRef.current) {
+        if (disposed || !activeSearchIdRef.current || evt.search_id !== activeSearchIdRef.current) {
           return;
         }
         setScannedCount(evt.scanned);
@@ -153,7 +156,18 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
         setTruncated(evt.truncated);
         setWasCancelled(evt.cancelled);
         if (evt.hits.length > 0) {
-          setHits((prev) => [...prev, ...evt.hits]);
+          setHits((prev) => {
+            const seen = new Set(prev.map((h) => h.entry.uri || h.entry.path));
+            const next = prev.slice();
+            for (const h of evt.hits) {
+              const key = h.entry.uri || h.entry.path;
+              if (!seen.has(key)) {
+                seen.add(key);
+                next.push(h);
+              }
+            }
+            return next;
+          });
         }
         if (evt.done) {
           setLoading(false);
@@ -161,10 +175,15 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
         }
       })
       .then((fn) => {
-        unlisten = fn;
+        if (disposed) {
+          fn();
+        } else {
+          unlisten = fn;
+        }
       })
       .catch(() => {});
     return () => {
+      disposed = true;
       unlisten?.();
     };
   }, []);
@@ -255,6 +274,7 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
         : 1000;
 
     const searchId = `srch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const myGen = ++searchGenRef.current;
     activeSearchIdRef.current = searchId;
     setLoading(true);
     setError(null);
@@ -303,20 +323,33 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
         },
         searchId,
       );
-      if (activeSearchIdRef.current === searchId || activeSearchIdRef.current === null) {
-        setHits(res);
-      }
-      if (mode === "duplicates") {
-        setSortField("size");
-        setSortDir("desc");
+      if (searchGenRef.current === myGen) {
+        const seen = new Set<string>();
+        const deduped: SearchHit[] = [];
+        for (const h of res) {
+          const key = h.entry.uri || h.entry.path;
+          if (!seen.has(key)) {
+            seen.add(key);
+            deduped.push(h);
+          }
+        }
+        setHits(deduped);
+        if (mode === "duplicates") {
+          setSortField("size");
+          setSortDir("desc");
+        }
       }
     } catch (err) {
-      setError(String(err));
+      if (searchGenRef.current === myGen) {
+        setError(String(err));
+      }
     } finally {
-      if (activeSearchIdRef.current === searchId) {
+      if (searchGenRef.current === myGen && activeSearchIdRef.current === searchId) {
         activeSearchIdRef.current = null;
       }
-      setLoading(false);
+      if (searchGenRef.current === myGen) {
+        setLoading(false);
+      }
     }
   };
 
@@ -331,6 +364,48 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
     setExcludeInput("");
     setMaxDepthInput("");
     setMaxResultsInput("1000");
+  };
+
+  const hasAnythingToReset =
+    Boolean(namePattern.trim()) ||
+    Boolean(contentQuery.trim()) ||
+    useRegex ||
+    contentRegex ||
+    caseSensitive ||
+    includeHidden ||
+    searchInArchives ||
+    activeFilterCount > 0 ||
+    maxResultsInput !== "1000" ||
+    Boolean(quickFilter.trim()) ||
+    hits.length > 0 ||
+    scannedCount > 0 ||
+    mode !== "files" ||
+    Boolean(error);
+
+  const resetAllFilters = () => {
+    searchGenRef.current += 1;
+    if (activeSearchIdRef.current) {
+      void ipc.searchCancel(activeSearchIdRef.current);
+      activeSearchIdRef.current = null;
+    }
+    setLoading(false);
+    setMode("files");
+    setNamePattern("");
+    setContentQuery("");
+    setUseRegex(false);
+    setContentRegex(false);
+    setCaseSensitive(false);
+    setIncludeHidden(false);
+    setSearchInArchives(false);
+    resetAdvancedFilters();
+    setQuickFilter("");
+    setHits([]);
+    setScannedCount(0);
+    setElapsedMs(0);
+    setTruncated(false);
+    setWasCancelled(false);
+    setSelectedPaths(new Set());
+    setError(null);
   };
 
   const applyHistory = (h: SearchHistoryEntry) => {
@@ -825,32 +900,45 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
             </button>
           </div>
 
-          <button
-            type="submit"
-            className={`flex shrink-0 items-center gap-1.5 rounded px-3.5 py-1.5 font-semibold transition ${
-              loading
-                ? "bg-rose-600 text-white hover:bg-rose-500"
-                : "bg-amber-500 text-zinc-950 hover:bg-amber-400"
-            }`}
-          >
-            {loading ? (
-              <>
-                <Square className="h-3 w-3 fill-current" />
-                <span>Stop</span>
-              </>
-            ) : (
-              <>
-                <Search className="h-3.5 w-3.5" />
-                <span>
-                  {mode === "duplicates"
-                    ? "Find Duplicates"
-                    : mode === "empty"
-                      ? "Find Empty"
-                      : "Search"}
-                </span>
-              </>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!loading && hasAnythingToReset && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1.5 text-zinc-200 hover:bg-zinc-700 hover:text-amber-300"
+                title="Reset query, toggles, advanced filters, quick filter, and search results"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Reset</span>
+              </button>
             )}
-          </button>
+            <button
+              type="submit"
+              className={`flex shrink-0 items-center gap-1.5 rounded px-3.5 py-1.5 font-semibold transition ${
+                loading
+                  ? "bg-rose-600 text-white hover:bg-rose-500"
+                  : "bg-amber-500 text-zinc-950 hover:bg-amber-400"
+              }`}
+            >
+              {loading ? (
+                <>
+                  <Square className="h-3 w-3 fill-current" />
+                  <span>Stop</span>
+                </>
+              ) : (
+                <>
+                  <Search className="h-3.5 w-3.5" />
+                  <span>
+                    {mode === "duplicates"
+                      ? "Find Duplicates"
+                      : mode === "empty"
+                        ? "Find Empty"
+                        : "Search"}
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
         {/* Collapsible Advanced Filters */}
@@ -1223,7 +1311,7 @@ export const SearchDialog: React.FC<SearchDialogProps> = ({ onClose, onBackToFil
             : "";
           return (
             <div
-              key={hit.entry.path}
+              key={hit.entry.uri || hit.entry.path}
               className={`group flex flex-col gap-0.5 rounded px-2.5 py-1.5 text-xs transition ${
                 isSel ? "bg-amber-500/12" : "hover:bg-zinc-800"
               }`}
