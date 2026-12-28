@@ -16,9 +16,10 @@ import {
   X,
 } from "lucide-react";
 import { ipc, isTauriRuntime } from "../../lib/ipc";
-import { joinPath, parentPath, splitPathBreadcrumbs } from "../../lib/format";
+import { joinPath, parentPath } from "../../lib/format";
 import { useXolenStore } from "../../store/useXolenStore";
 import { EntryIcon } from "../common/EntryIcon";
+import { EditablePathBar } from "../common/EditablePathBar";
 import { PromptDialog } from "./PromptDialog";
 import type { VfsEntry } from "../../types/vfs";
 
@@ -211,7 +212,10 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4">
-      <div className="flex h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl">
+      <div
+        data-modal-dialog="true"
+        className="flex h-[70vh] w-full max-w-xl flex-col overflow-hidden rounded-lg border border-zinc-700 bg-zinc-900 shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-800 px-4 py-2.5 text-xs">
           <div className="flex items-center gap-2 font-semibold text-zinc-100">
@@ -276,30 +280,13 @@ export const FolderPickerDialog: React.FC<FolderPickerDialogProps> = ({
           >
             <CornerLeftUp className="h-3.5 w-3.5" />
           </button>
-          <div
-            className="flex min-w-0 flex-1 items-center overflow-x-auto font-mono text-[11px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            title={currentPath}
-          >
-            {splitPathBreadcrumbs(currentPath).map((crumb, idx, arr) => {
-              const isLast = idx === arr.length - 1;
-              return (
-                <React.Fragment key={crumb.path}>
-                  <button
-                    type="button"
-                    onClick={() => setCurrentPath(crumb.path)}
-                    className={`shrink-0 rounded px-1 py-0.5 hover:bg-zinc-800 hover:text-amber-300 ${
-                      isLast ? "font-semibold text-zinc-100" : "text-zinc-400"
-                    }`}
-                  >
-                    {crumb.label}
-                  </button>
-                  {idx > 0 && !isLast && (
-                    <span className="shrink-0 text-zinc-600">/</span>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </div>
+          <EditablePathBar
+            path={currentPath}
+            onNavigate={(nextPath) => setCurrentPath(nextPath)}
+            listenCtrlL
+            insideModal
+            showHiddenInSuggestions={!excludeHidden}
+          />
           <label
             className="flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded border border-zinc-700/80 bg-zinc-800/70 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-800"
             title="Hide dotfiles and hidden directories (e.g. .git, .cache, .config)"

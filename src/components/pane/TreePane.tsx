@@ -19,7 +19,7 @@ import {
 import { useXolenStore } from "../../store/useXolenStore";
 import { useViewerStore } from "../../store/useViewerStore";
 import { useMarqueeSelection } from "../../hooks/useMarqueeSelection";
-import { formatBytes, formatDate, parentPath, splitPathBreadcrumbs } from "../../lib/format";
+import { formatBytes, formatDate, parentPath } from "../../lib/format";
 import {
   computeInvertedSelection,
   computeNextIndex,
@@ -38,6 +38,7 @@ import { BlankSpaceContextMenu } from "./BlankSpaceContextMenu";
 import { ImageThumbnail } from "./ImageThumbnail";
 import { FileHoverTooltip } from "./FileHoverTooltip";
 import { EntryIcon } from "../common/EntryIcon";
+import { EditablePathBar } from "../common/EditablePathBar";
 import { isPreviewableImage } from "../../lib/imagePreview";
 import type { PaneId, VfsEntry } from "../../types/vfs";
 
@@ -502,31 +503,12 @@ export const TreePane: React.FC<TreePaneProps> = ({
           {pane.viewMode === "trash" ? (
             <span className="truncate font-mono text-[11px]">Recycle Bin (Trash)</span>
           ) : (
-            <div
-              className="flex min-w-0 items-center overflow-x-auto font-mono text-[11px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              title={pane.rootPath}
-            >
-              {splitPathBreadcrumbs(pane.rootPath).map((crumb, idx, arr) => {
-                const isLast = idx === arr.length - 1;
-                return (
-                  <React.Fragment key={crumb.path}>
-                    <button
-                      type="button"
-                      onClick={() => void navigateRoot(paneId, crumb.path)}
-                      className={`shrink-0 rounded px-1 py-0.5 transition-colors hover:bg-zinc-800 hover:text-amber-300 ${
-                        isLast ? "font-semibold text-zinc-100" : "text-zinc-400"
-                      }`}
-                      title={`Go to ${crumb.path}`}
-                    >
-                      {crumb.label}
-                    </button>
-                    {idx > 0 && !isLast && (
-                      <span className="shrink-0 text-zinc-600">/</span>
-                    )}
-                  </React.Fragment>
-                );
-              })}
-            </div>
+            <EditablePathBar
+              path={pane.rootPath}
+              onNavigate={(nextPath) => void navigateRoot(paneId, nextPath)}
+              listenCtrlL={isActive && activeWorkspacePage === "files"}
+              showHiddenInSuggestions={config.show_hidden}
+            />
           )}
         </div>
 

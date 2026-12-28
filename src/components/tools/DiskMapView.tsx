@@ -1,8 +1,6 @@
 import React, { useState } from "react";
 import {
   Box,
-  Check,
-  Copy,
   CornerLeftUp,
   FolderOpen,
   HardDrive,
@@ -14,13 +12,14 @@ import {
   X,
 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
-import { formatBytes, pathBaseName, splitPathBreadcrumbs } from "../../lib/format";
+import { formatBytes, pathBaseName } from "../../lib/format";
 import { useXolenStore, type DiskMapMode } from "../../store/useXolenStore";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 import { DevCleanupPanel } from "./DevCleanupPanel";
 import { ContainerCleanupPanel } from "./ContainerCleanupPanel";
 import { DiskMapOverview } from "./DiskMapOverview";
 import { EntryIcon } from "../common/EntryIcon";
+import { EditablePathBar } from "../common/EditablePathBar";
 import type { DiskNode } from "../../types/vfs";
 
 const TREEMAP_COLORS = [
@@ -51,10 +50,10 @@ export const DiskMapView: React.FC = () => {
   const setDiskMapStack = useXolenStore((s) => s.setDiskMapStack);
   const setDiskMapMode = useXolenStore((s) => s.setDiskMapMode);
   const resetDiskMapTabToOverview = useXolenStore((s) => s.resetDiskMapTabToOverview);
+  const activeWorkspacePage = useXolenStore((s) => s.activeWorkspacePage);
   const selectWorkspacePage = useXolenStore((s) => s.selectWorkspacePage);
   const closeDiskMapTab = useXolenStore((s) => s.closeDiskMapTab);
 
-  const [copiedPath, setCopiedPath] = useState(false);
   const [showPicker, setShowPicker] = useState(false);
   const [cleanupLoadingMap, setCleanupLoadingMap] = useState<Record<string, boolean>>({});
 
@@ -71,18 +70,6 @@ export const DiskMapView: React.FC = () => {
   const children = current?.children ?? [];
   const totalSize = Math.max(1, current?.size ?? 1);
   const displayPath = current?.path ?? scanPath ?? "";
-
-  const handleCopyPath = async () => {
-    if (!displayPath) return;
-    try {
-      await navigator.clipboard.writeText(displayPath);
-      setCopiedPath(true);
-      pushToast("success", "Copied path to clipboard");
-      setTimeout(() => setCopiedPath(false), 1500);
-    } catch {
-      pushToast("error", "Could not access system clipboard");
-    }
-  };
 
   const drillInto = (node: DiskNode) => {
     if (!node.is_dir) return;
@@ -169,42 +156,12 @@ export const DiskMapView: React.FC = () => {
             <HardDrive className="h-4 w-4 shrink-0 text-amber-400" />
             <span className="shrink-0 font-semibold text-zinc-100">Disk Map</span>
 
-            <div
-              className="flex min-w-0 items-center overflow-x-auto rounded border border-zinc-800 bg-zinc-950/70 px-1.5 py-0.5 font-mono text-[11px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              title={displayPath}
-            >
-              {splitPathBreadcrumbs(displayPath).map((crumb, idx, arr) => {
-                const isLast = idx === arr.length - 1;
-                return (
-                  <React.Fragment key={crumb.path}>
-                    <button
-                      type="button"
-                      onClick={() => handleBreadcrumbClick(crumb.path)}
-                      className={`shrink-0 rounded px-1 py-0.5 hover:bg-zinc-800 hover:text-amber-300 ${
-                        isLast ? "font-semibold text-zinc-100" : "text-zinc-400"
-                      }`}
-                      title={`Select ${crumb.path}`}
-                    >
-                      {crumb.label}
-                    </button>
-                    {idx > 0 && !isLast && <span className="shrink-0 text-zinc-600">/</span>}
-                  </React.Fragment>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void handleCopyPath()}
-              className="shrink-0 rounded border border-zinc-700 bg-zinc-800 p-1 text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100"
-              title="Copy path"
-            >
-              {copiedPath ? (
-                <Check className="h-3.5 w-3.5 text-emerald-400" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-            </button>
+            <EditablePathBar
+              path={displayPath}
+              onNavigate={handleBreadcrumbClick}
+              listenCtrlL={activeWorkspacePage === "disk-map"}
+              className="max-w-xl"
+            />
 
             <button
               type="button"
