@@ -84,7 +84,7 @@ use xolen_core::vfs::root_helper::{
     is_windows_admin, relaunch_as_admin, root_chmod, root_copy, root_delete, root_mkdir, root_move,
     RootSession,
 };
-use xolen_core::vfs::{ListOptions, VfsEntry, VfsRouter};
+use xolen_core::vfs::{deduplicate_delete_uris, BatchDeleteFailure, BatchDeleteResult, ListOptions, VfsEntry, VfsRouter};
 
 pub struct AppState {
     pub vfs: Arc<VfsRouter>,
@@ -218,6 +218,36 @@ async fn vfs_delete(
         state.vfs.delete(&uri, permanent).await?;
     }
     Ok(())
+}
+
+#[tauri::command]
+async fn vfs_delete_batch(
+    state: State<'_, AppState>,
+    uris: Vec<String>,
+    permanent: bool,
+    use_root: Option<bool>,
+) -> XolenResult<BatchDeleteResult> {
+    if use_root.unwrap_or(false) {
+        let root = Arc::clone(&state.root);
+        let deduped = deduplicate_delete_uris(&uris);
+        return tokio::task::spawn_blocking(move || {
+            let mut out = BatchDeleteResult::default();
+            for uri in deduped {
+                let p = uri.strip_prefix("file://").unwrap_or(&uri);
+                match root_delete(&root, Path::new(p)) {
+                    Ok(()) => out.succeeded.push(uri),
+                    Err(err) => out.failed.push(BatchDeleteFailure {
+                        uri,
+                        error: err.to_string(),
+                    }),
+                }
+            }
+            out
+        })
+        .await
+        .map_err(|e| xolen_core::error::XolenError::CommandFailed(e.to_string()));
+    }
+    Ok(state.vfs.delete_batch(&uris, permanent).await)
 }
 
 #[tauri::command]
@@ -1292,6 +1322,7 @@ pub fn run() {
             vfs_create_file,
             vfs_rename,
             vfs_delete,
+            vfs_delete_batch,
             vfs_set_permissions,
             vfs_open_system,
             vfs_open_installer,

@@ -1801,4 +1801,26 @@ ubuntu:x:1000:1000::/home/ubuntu:/bin/bash
             "XOLEN-1.0.0-arm64.apk"
         );
     }
+
+    #[test]
+    fn deduplicate_delete_uris_drops_duplicates_and_nested_children() {
+        let uris = vec![
+            "file:///tmp/project".to_string(),
+            "file:///tmp/project/node_modules".to_string(),
+            "file:///tmp/project/target/debug".to_string(),
+            "file:///tmp/project2".to_string(),
+            "file:///tmp/project".to_string(),
+            "archive:///tmp/a.zip#inner".to_string(),
+            "archive:///tmp/a.zip#inner".to_string(),
+        ];
+        let deduped = crate::vfs::deduplicate_delete_uris(&uris);
+        assert_eq!(
+            deduped,
+            vec![
+                "file:///tmp/project",
+                "file:///tmp/project2",
+                "archive:///tmp/a.zip#inner",
+            ]
+        );
+    }
 }

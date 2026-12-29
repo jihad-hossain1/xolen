@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
+  ArrowUpDown,
   Check,
   ChevronDown,
+  ChevronRight,
   Columns2,
   Eye,
   EyeOff,
@@ -23,8 +25,9 @@ import {
 } from "lucide-react";
 import { useXolenStore } from "../../store/useXolenStore";
 import { normalizeThemeId, THEME_OPTIONS } from "../../lib/themes";
+import { normalizeViewMode } from "../../lib/viewModes";
 import type { ToolPageId } from "../../lib/workspacePages";
-import { ViewSortMenus } from "./ViewSortMenus";
+import { SortMenuPanel, VIEW_ICONS, ViewMenuPanel } from "./ViewSortMenus";
 import { FolderPickerDialog } from "../dialogs/FolderPickerDialog";
 import { XolenLogo } from "../common/XolenLogo";
 
@@ -66,12 +69,14 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [pathInput, setPathInput] = useState(pane.rootPath);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [toolsSubMenu, setToolsSubMenu] = useState<"sort" | "view" | null>(null);
   const [showSshMenu, setShowSshMenu] = useState(false);
   const [showFolderPicker, setShowFolderPicker] = useState(false);
   const themeMenuRef = useRef<HTMLDivElement>(null);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
   const sshMenuRef = useRef<HTMLDivElement>(null);
   const activeTheme = normalizeThemeId(config.theme);
+  const viewMode = normalizeViewMode(config.view_mode);
   const dualPane = config.dual_pane ?? true;
 
   useEffect(() => {
@@ -86,6 +91,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       }
       if (toolsMenuRef.current && !toolsMenuRef.current.contains(e.target as Node)) {
         setShowToolsMenu(false);
+        setToolsSubMenu(null);
       }
       if (sshMenuRef.current && !sshMenuRef.current.contains(e.target as Node)) {
         setShowSshMenu(false);
@@ -95,6 +101,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       if (e.key === "Escape") {
         setShowThemeMenu(false);
         setShowToolsMenu(false);
+        setToolsSubMenu(null);
         setShowSshMenu(false);
       }
     };
@@ -175,46 +182,6 @@ export const TopBar: React.FC<TopBarProps> = ({
       )}
 
       <div className="ml-auto flex shrink-0 items-center gap-1 md:ml-0">
-        <ViewSortMenus />
-
-        <button
-          type="button"
-          onClick={() => void toggleShowHidden()}
-          className={`flex items-center gap-1 rounded border p-1.5 md:px-2 md:py-1 ${
-            config.show_hidden
-              ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
-              : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
-          }`}
-          title="Toggle hidden files and folders (Ctrl+H)"
-        >
-          {config.show_hidden ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-          <span className="hidden md:inline">Hidden</span>
-        </button>
-
-        {platform.supports_root && (
-          <button
-            type="button"
-            onClick={() => void toggleRootMode()}
-            className={`hidden items-center gap-1 rounded border px-2 py-1 md:flex ${
-              config.root_mode
-                ? "border-red-500/70 bg-red-500/20 text-red-300"
-                : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
-            }`}
-            title={
-              config.root_mode
-                ? "Root session unlocked — click to lock and clear password from memory"
-                : "Unlock Root Mode (prompts once per app session)"
-            }
-          >
-            {config.root_mode ? (
-              <ShieldAlert className="h-3.5 w-3.5" />
-            ) : (
-              <ShieldOff className="h-3.5 w-3.5" />
-            )}
-            <span>Root</span>
-          </button>
-        )}
-
         <button
           type="button"
           onClick={onOpenSearch}
@@ -339,127 +306,254 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </div>
 
-        {/* Mobile Tools Overflow Dropdown */}
-        <div ref={toolsMenuRef} className="relative md:hidden">
+        {/* Tools Dropdown (View & Layout controls + mobile tool links) */}
+        <div ref={toolsMenuRef} className="relative">
           <button
             type="button"
             onClick={() => {
-              setShowToolsMenu((v) => !v);
+              setShowToolsMenu((v) => {
+                if (v) setToolsSubMenu(null);
+                return !v;
+              });
               setShowThemeMenu(false);
               setShowSshMenu(false);
             }}
-            className="rounded border border-zinc-700 bg-zinc-800 p-1.5 text-zinc-200 hover:bg-zinc-700"
-            title="Tools"
+            aria-haspopup="menu"
+            aria-expanded={showToolsMenu}
+            className={`flex items-center gap-1 rounded border p-1.5 md:px-2 md:py-1 ${
+              showToolsMenu
+                ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                : "border-zinc-700 bg-zinc-800 text-zinc-200 hover:bg-zinc-700"
+            }`}
+            title="Tools (Sort, View, Hidden, Panel View, Root)"
           >
             <MoreHorizontal className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Tools</span>
           </button>
 
           {showToolsMenu && (
-            <div className="absolute right-0 top-8 z-50 w-48 rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
-              <div className="px-3 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
-                Tools
+            <div className="absolute right-0 top-8 z-50 max-h-[80vh] w-56 overflow-y-auto rounded-md border border-zinc-700 bg-zinc-900 py-1 shadow-2xl">
+              <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+                View &amp; Controls
               </div>
+
+              {/* Sort accordion */}
+              <button
+                type="button"
+                onClick={() => setToolsSubMenu((m) => (m === "sort" ? null : "sort"))}
+                className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+              >
+                <span className="flex items-center gap-2">
+                  <ArrowUpDown className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Sort</span>
+                </span>
+                <ChevronRight
+                  className={`h-3.5 w-3.5 text-zinc-400 transition-transform ${
+                    toolsSubMenu === "sort" ? "rotate-90" : ""
+                  }`}
+                />
+              </button>
+              {toolsSubMenu === "sort" && (
+                <div className="mx-2 mb-1 rounded border border-zinc-800 bg-zinc-950/60 px-1">
+                  <SortMenuPanel
+                    onClose={() => {
+                      setShowToolsMenu(false);
+                      setToolsSubMenu(null);
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* View accordion */}
+              <button
+                type="button"
+                onClick={() => setToolsSubMenu((m) => (m === "view" ? null : "view"))}
+                className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+              >
+                <span className="flex items-center gap-2">
+                  {VIEW_ICONS[viewMode]}
+                  <span>View</span>
+                </span>
+                <ChevronRight
+                  className={`h-3.5 w-3.5 text-zinc-400 transition-transform ${
+                    toolsSubMenu === "view" ? "rotate-90" : ""
+                  }`}
+                />
+              </button>
+              {toolsSubMenu === "view" && (
+                <div className="mx-2 mb-1 rounded border border-zinc-800 bg-zinc-950/60 px-1">
+                  <ViewMenuPanel
+                    onClose={() => {
+                      setShowToolsMenu(false);
+                      setToolsSubMenu(null);
+                    }}
+                  />
+                </div>
+              )}
+
+              {/* Hidden files toggle */}
+              <button
+                type="button"
+                onClick={() => void toggleShowHidden()}
+                className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                title="Toggle hidden files and folders (Ctrl+H)"
+              >
+                <span className="flex items-center gap-2">
+                  {config.show_hidden ? (
+                    <Eye className="h-3.5 w-3.5 text-amber-400" />
+                  ) : (
+                    <EyeOff className="h-3.5 w-3.5 text-zinc-400" />
+                  )}
+                  <span>Hidden</span>
+                </span>
+                {config.show_hidden && <Check className="h-3.5 w-3.5 text-amber-400" />}
+              </button>
+
+              {/* Panel view toggle */}
               <button
                 type="button"
                 onClick={() => {
-                  onOpenDiskMap();
+                  void toggleDualPane();
                   setShowToolsMenu(false);
+                  setToolsSubMenu(null);
                 }}
-                className={mobileToolBtn("disk-map")}
+                className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                title={dualPane ? "Switch to Single-Pane view (Ctrl+\\)" : "Switch to Two-Panel view (Ctrl+\\)"}
               >
-                <HardDrive className="h-3.5 w-3.5 text-amber-400" />
-                Disk Map
+                <span className="flex items-center gap-2">
+                  {dualPane ? (
+                    <Columns2 className="h-3.5 w-3.5 text-amber-400" />
+                  ) : (
+                    <Square className="h-3.5 w-3.5 text-zinc-400" />
+                  )}
+                  <span>{dualPane ? "Single-Pane View" : "Two-Panel View"}</span>
+                </span>
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenVault();
-                  setShowToolsMenu(false);
-                }}
-                className={mobileToolBtn("vault")}
-              >
-                <Lock className="h-3.5 w-3.5 text-emerald-400" />
-                Encrypted Vault
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenWebServer();
-                  setShowToolsMenu(false);
-                }}
-                className={mobileToolBtn("lan")}
-              >
-                <Wifi className="h-3.5 w-3.5 text-amber-400" />
-                LAN Web Server
-              </button>
-              {platform.supports_app_manager && (
+
+              {/* Root mode toggle */}
+              {platform.supports_root && (
                 <button
                   type="button"
                   onClick={() => {
-                    onOpenApps();
+                    void toggleRootMode();
                     setShowToolsMenu(false);
+                    setToolsSubMenu(null);
                   }}
-                  className={mobileToolBtn("apps")}
+                  className={`flex w-full items-center justify-between px-3 py-1.5 text-left text-xs hover:bg-zinc-800 ${
+                    config.root_mode ? "text-red-300" : "text-zinc-200"
+                  }`}
+                  title={
+                    config.root_mode
+                      ? "Root session unlocked — click to lock and clear password from memory"
+                      : "Unlock Root Mode (prompts once per app session)"
+                  }
                 >
-                  <Package className="h-3.5 w-3.5 text-sky-400" />
-                  Apps
+                  <span className="flex items-center gap-2">
+                    {config.root_mode ? (
+                      <ShieldAlert className="h-3.5 w-3.5 text-red-400" />
+                    ) : (
+                      <ShieldOff className="h-3.5 w-3.5 text-zinc-400" />
+                    )}
+                    <span>Root Mode</span>
+                  </span>
+                  {config.root_mode && <Check className="h-3.5 w-3.5 text-red-400" />}
                 </button>
               )}
-              {platform.supports_git && (
+
+              <div className="md:hidden">
+                <div className="my-1 border-t border-zinc-800" />
+                <div className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-400">
+                  Tools
+                </div>
                 <button
                   type="button"
                   onClick={() => {
-                    onOpenGit();
+                    onOpenDiskMap();
                     setShowToolsMenu(false);
                   }}
-                  className={mobileToolBtn("git")}
+                  className={mobileToolBtn("disk-map")}
                 >
-                  <GitBranch className="h-3.5 w-3.5 text-orange-400" />
-                  Git Explorer
+                  <HardDrive className="h-3.5 w-3.5 text-amber-400" />
+                  Disk Map
                 </button>
-              )}
-              {platform.supports_ssh && (
-                <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenVault();
+                    setShowToolsMenu(false);
+                  }}
+                  className={mobileToolBtn("vault")}
+                >
+                  <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                  Encrypted Vault
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenWebServer();
+                    setShowToolsMenu(false);
+                  }}
+                  className={mobileToolBtn("lan")}
+                >
+                  <Wifi className="h-3.5 w-3.5 text-amber-400" />
+                  LAN Web Server
+                </button>
+                {platform.supports_app_manager && (
                   <button
                     type="button"
                     onClick={() => {
-                      onOpenSshQuickConnect();
+                      onOpenApps();
                       setShowToolsMenu(false);
                     }}
-                    className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                    className={mobileToolBtn("apps")}
                   >
-                    <Terminal className="h-3.5 w-3.5 text-amber-400" />
-                    SSH Quick Connect
+                    <Package className="h-3.5 w-3.5 text-sky-400" />
+                    Apps
                   </button>
+                )}
+                {platform.supports_git && (
                   <button
                     type="button"
                     onClick={() => {
-                      onOpenSshWorkspace();
+                      onOpenGit();
                       setShowToolsMenu(false);
                     }}
-                    className={mobileToolBtn("ssh")}
+                    className={mobileToolBtn("git")}
                   >
-                    <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
-                    SSH Workspace
+                    <GitBranch className="h-3.5 w-3.5 text-orange-400" />
+                    Git Explorer
                   </button>
-                </>
-              )}
+                )}
+                {platform.supports_ssh && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenSshQuickConnect();
+                        setShowToolsMenu(false);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-zinc-200 hover:bg-zinc-800"
+                    >
+                      <Terminal className="h-3.5 w-3.5 text-amber-400" />
+                      SSH Quick Connect
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onOpenSshWorkspace();
+                        setShowToolsMenu(false);
+                      }}
+                      className={mobileToolBtn("ssh")}
+                    >
+                      <Maximize2 className="h-3.5 w-3.5 text-emerald-400" />
+                      SSH Workspace
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={() => void toggleDualPane()}
-          className={`rounded border p-1.5 md:p-1 ${
-            dualPane
-              ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
-              : "border-zinc-700 bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
-          }`}
-          title={dualPane ? "Switch to Single-Pane view (Ctrl+\\)" : "Switch to Two-Panel view (Ctrl+\\)"}
-        >
-          {dualPane ? <Columns2 className="h-3.5 w-3.5" /> : <Square className="h-3.5 w-3.5" />}
-        </button>
 
         <div ref={themeMenuRef} className="relative">
           <button

@@ -152,6 +152,94 @@ pub trait VfsProvider: Send + Sync {
     async fn delete(&self, uri: &VfsUri, permanent: bool) -> XolenResult<()>;
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchDeleteFailure {
+    pub uri: String,
+    pub error: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchDeleteResult {
+    pub succeeded: Vec<String>,
+    pub failed: Vec<BatchDeleteFailure>,
+}
+
+fn normalize_path_for_prefix(path: &str) -> String {
+    let unified = path.replace('\\', "/");
+    if unified == "/" {
+        return "/".to_string();
+    }
+    let trimmed = unified.trim_end_matches('/');
+    if trimmed.is_empty() {
+        "/".to_string()
+    } else if trimmed.len() == 2 && trimmed.as_bytes()[1] == b':' {
+        // Windows drive root like "C:" -> "C:/"
+        format!("{trimmed}/")
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn is_strict_child_path(parent: &str, candidate: &str) -> bool {
+    let p = normalize_path_for_prefix(parent);
+    let c = normalize_path_for_prefix(candidate);
+    if p == c {
+        return false;
+    }
+    if p.ends_with('/') {
+        return c.starts_with(&p);
+    }
+    c.starts_with(&p) && c.as_bytes().get(p.len()) == Some(&b'/')
+}
+
+/// Deduplicates delete URIs and drops `file://` child paths whose ancestor directory
+/// is also present in the same batch (so deleting the parent doesn't cause spurious
+/// "not found" failures for already-deleted children).
+pub fn deduplicate_delete_uris(uris: &[String]) -> Vec<String> {
+    use std::collections::HashSet;
+
+    let mut seen = HashSet::new();
+    let mut unique: Vec<String> = Vec::with_capacity(uris.len());
+    for raw in uris {
+        if seen.insert(raw.clone()) {
+            unique.push(raw.clone());
+        }
+    }
+
+    let local_paths: Vec<Option<String>> = unique
+        .iter()
+        .map(|raw| {
+            let parsed = VfsUri::parse(raw).ok()?;
+            if parsed.scheme == "file" {
+                Some(normalize_path_for_prefix(&parsed.path))
+            } else {
+                None
+            }
+        })
+        .collect();
+
+    let mut result = Vec::with_capacity(unique.len());
+    for (idx, raw) in unique.iter().enumerate() {
+        let Some(ref cand) = local_paths[idx] else {
+            result.push(raw.clone());
+            continue;
+        };
+        let has_ancestor = local_paths.iter().enumerate().any(|(other_idx, other)| {
+            if other_idx == idx {
+                return false;
+            }
+            match other {
+                Some(parent) => is_strict_child_path(parent, cand),
+                None => false,
+            }
+        });
+        if !has_ancestor {
+            result.push(raw.clone());
+        }
+    }
+    result
+}
+
 pub struct VfsRouter {
     providers: HashMap<String, Arc<dyn VfsProvider>>,
 }
@@ -232,6 +320,21 @@ impl VfsRouter {
     pub async fn delete(&self, raw_uri: &str, permanent: bool) -> XolenResult<()> {
         let uri = VfsUri::parse(raw_uri)?;
         self.provider_for(&uri)?.delete(&uri, permanent).await
+    }
+
+    pub async fn delete_batch(&self, uris: &[String], permanent: bool) -> BatchDeleteResult {
+        let deduped = deduplicate_delete_uris(uris);
+        let mut out = BatchDeleteResult::default();
+        for uri in deduped {
+            match self.delete(&uri, permanent).await {
+                Ok(()) => out.succeeded.push(uri),
+                Err(err) => out.failed.push(BatchDeleteFailure {
+                    uri,
+                    error: err.to_string(),
+                }),
+            }
+        }
+        out
     }
 }
 

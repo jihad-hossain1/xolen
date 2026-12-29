@@ -1,5 +1,15 @@
 export type EntryKind = "directory" | "file" | "symlink" | "archive" | "other";
 
+export interface BatchDeleteFailure {
+  uri: string;
+  error: string;
+}
+
+export interface BatchDeleteResult {
+  succeeded: string[];
+  failed: BatchDeleteFailure[];
+}
+
 export interface VfsEntry {
   uri: string;
   path: string;

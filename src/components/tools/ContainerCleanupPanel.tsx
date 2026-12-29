@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,
   CheckSquare,
@@ -8,6 +8,12 @@ import {
 } from "lucide-react";
 import { ipc } from "../../lib/ipc";
 import { formatBytes } from "../../lib/format";
+import { useListMultiSelect } from "../../hooks/useListMultiSelect";
+import { useMarqueeSelection } from "../../hooks/useMarqueeSelection";
+import {
+  ConfirmDeleteDialog,
+  type ConfirmDeleteItem,
+} from "../dialogs/ConfirmDeleteDialog";
 import { useXolenStore } from "../../store/useXolenStore";
 import type { ContainerImageInfo, ContainerScanResult } from "../../types/vfs";
 
@@ -17,7 +23,13 @@ function imageKey(img: ContainerImageInfo): string {
   return `${img.runtime}:${img.id}`;
 }
 
-export const ContainerCleanupPanel: React.FC = () => {
+interface ContainerCleanupPanelProps {
+  shortcutsActive?: boolean;
+}
+
+export const ContainerCleanupPanel: React.FC<ContainerCleanupPanelProps> = ({
+  shortcutsActive = false,
+}) => {
   const pushToast = useXolenStore((s) => s.pushToast);
 
   const [scan, setScan] = useState<ContainerScanResult | null>(null);
@@ -25,8 +37,35 @@ export const ContainerCleanupPanel: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [runtimeFilter, setRuntimeFilter] = useState<RuntimeFilter>("all");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [confirmRemove, setConfirmRemove] = useState(false);
+
+  const listRef = useRef<HTMLDivElement | null>(null);
+
+  const visibleImages = useMemo(() => {
+    const imgs = scan?.images ?? [];
+    if (runtimeFilter === "all") return imgs;
+    return imgs.filter((i) => i.runtime === runtimeFilter);
+  }, [scan, runtimeFilter]);
+
+  const orderedKeys = useMemo(() => visibleImages.map(imageKey), [visibleImages]);
+
+  const multi = useListMultiSelect({
+    orderedKeys,
+    shortcutsActive: shortcutsActive && !loading && !confirmRemove,
+    onDeleteRequest: (keys) => {
+      if (keys.length > 0) setConfirmRemove(true);
+    },
+  });
+
+  const marquee = useMarqueeSelection({
+    containerRef: listRef,
+    enabled: !loading && visibleImages.length > 0,
+    isVirtualizedDetails: false,
+    rowHeight: 46,
+    orderedPaths: orderedKeys,
+    currentSelectedPaths: multi.selectedList,
+    onApplySelection: multi.applySelection,
+  });
 
   const loadImages = async () => {
     setLoading(true);
@@ -35,7 +74,7 @@ export const ContainerCleanupPanel: React.FC = () => {
     try {
       const res = await ipc.containerListImages();
       setScan(res);
-      setSelected(new Set());
+      multi.clearSelection();
     } catch (err) {
       setError(String(err));
       pushToast("error", String(err));
@@ -49,16 +88,10 @@ export const ContainerCleanupPanel: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const visibleImages = useMemo(() => {
-    const imgs = scan?.images ?? [];
-    if (runtimeFilter === "all") return imgs;
-    return imgs.filter((i) => i.runtime === runtimeFilter);
-  }, [scan, runtimeFilter]);
-
   const selectedImages = useMemo(() => {
     const imgs = scan?.images ?? [];
-    return imgs.filter((i) => selected.has(imageKey(i)));
-  }, [scan, selected]);
+    return imgs.filter((i) => multi.selectedSet.has(imageKey(i)));
+  }, [scan, multi.selectedSet]);
 
   const selectedBytes = useMemo(
     () => selectedImages.reduce((sum, i) => sum + i.size_bytes, 0),
@@ -70,21 +103,9 @@ export const ContainerCleanupPanel: React.FC = () => {
     [visibleImages],
   );
 
-  const toggleImage = (img: ContainerImageInfo) => {
-    setConfirmRemove(false);
-    const key = imageKey(img);
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  };
-
   const handleRemoveConfirmed = async () => {
     if (selectedImages.length === 0) return;
     setBusy(true);
-    setConfirmRemove(false);
     let removed = 0;
     const errors: string[] = [];
     for (const img of selectedImages) {
@@ -95,10 +116,15 @@ export const ContainerCleanupPanel: React.FC = () => {
         errors.push(`${img.repository}:${img.tag} — ${String(err)}`);
       }
     }
-    if (removed > 0) {
+    setConfirmRemove(false);
+    if (removed > 0 && errors.length === 0) {
       pushToast("success", `Removed ${removed} container image(s)`);
-    }
-    if (errors.length > 0) {
+    } else if (removed > 0 && errors.length > 0) {
+      pushToast(
+        "error",
+        `Removed ${removed} of ${removed + errors.length} image(s); ${errors.length} failed (${errors[0]})`,
+      );
+    } else if (errors.length > 0) {
       pushToast("error", errors[0]);
     }
     setBusy(false);
@@ -136,6 +162,13 @@ export const ContainerCleanupPanel: React.FC = () => {
   };
 
   const hasAnyRuntime = Boolean(scan?.docker_available || scan?.podman_available);
+
+  const confirmItems: ConfirmDeleteItem[] = selectedImages.map((img) => ({
+    key: imageKey(img),
+    label: `${img.repository}:${img.tag}`,
+    sublabel: `${img.runtime.toUpperCase()} · ${img.id}`,
+    sizeBytes: img.size_bytes,
+  }));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -203,7 +236,11 @@ export const ContainerCleanupPanel: React.FC = () => {
       </div>
 
       {/* Body */}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div
+        ref={listRef}
+        onPointerDown={marquee.handlePointerDown}
+        className="relative min-h-0 flex-1 select-none overflow-auto"
+      >
         {loading ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-zinc-400">
             <RefreshCw className="h-6 w-6 animate-spin text-amber-400" />
@@ -230,8 +267,31 @@ export const ContainerCleanupPanel: React.FC = () => {
           </div>
         ) : (
           <div className="divide-y divide-zinc-800/80">
-            <div className="flex items-center justify-between bg-zinc-950/50 px-4 py-1.5 text-[11px] text-zinc-400">
-              <span>{visibleImages.length} image(s)</span>
+            <div className="sticky top-0 z-10 flex items-center justify-between bg-zinc-950/90 px-4 py-1.5 text-[11px] text-zinc-400 backdrop-blur-xs">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={multi.toggleSelectAllVisible}
+                  className="flex items-center gap-1.5 hover:text-zinc-100"
+                >
+                  {multi.allVisibleSelected ? (
+                    <CheckSquare className="h-3.5 w-3.5 text-amber-400" />
+                  ) : (
+                    <Square className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {multi.allVisibleSelected ? "Deselect all" : "Select all"} ({visibleImages.length})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={multi.invertVisibleSelection}
+                  className="hover:text-zinc-100"
+                  title="Invert selection (Ctrl+I)"
+                >
+                  Invert
+                </button>
+              </div>
               <span className="font-mono text-zinc-300">
                 Total: <strong className="text-amber-300">{formatBytes(totalBytes)}</strong>
               </span>
@@ -239,21 +299,36 @@ export const ContainerCleanupPanel: React.FC = () => {
 
             {visibleImages.map((img) => {
               const key = imageKey(img);
-              const isSelected = selected.has(key);
+              const isSelected = multi.selectedSet.has(key);
+              const isFocused = multi.focusKey === key;
               return (
                 <div
                   key={key}
-                  onClick={() => toggleImage(img)}
+                  data-entry-path={key}
+                  onClick={(e) => {
+                    if (marquee.consumeJustDragged()) return;
+                    multi.handleItemClick(key, e);
+                  }}
                   className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2 text-xs transition ${
                     isSelected ? "bg-amber-500/10" : "hover:bg-zinc-800/50"
-                  }`}
+                  } ${isFocused ? "ring-1 ring-inset ring-amber-400/50" : ""}`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    {isSelected ? (
-                      <CheckSquare className="h-4 w-4 shrink-0 text-amber-400" />
-                    ) : (
-                      <Square className="h-4 w-4 shrink-0 text-zinc-500" />
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        multi.toggleKey(key);
+                      }}
+                      className="shrink-0 text-zinc-400 hover:text-amber-300"
+                      title={isSelected ? "Unselect" : "Select"}
+                    >
+                      {isSelected ? (
+                        <CheckSquare className="h-4 w-4 text-amber-400" />
+                      ) : (
+                        <Square className="h-4 w-4 text-zinc-500" />
+                      )}
+                    </button>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate font-semibold text-zinc-100">
@@ -277,57 +352,68 @@ export const ContainerCleanupPanel: React.FC = () => {
             })}
           </div>
         )}
+
+        {marquee.overlayBox && (
+          <div
+            className="pointer-events-none fixed z-40 rounded-xs border border-amber-400/80 bg-amber-400/15"
+            style={{
+              left: marquee.overlayBox.left,
+              top: marquee.overlayBox.top,
+              width: marquee.overlayBox.width,
+              height: marquee.overlayBox.height,
+            }}
+          />
+        )}
       </div>
 
-      {/* Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 bg-zinc-950/70 px-4 py-2.5 text-xs">
-        <span className="text-zinc-400">
-          Selected:{" "}
-          <strong className="font-mono text-zinc-100">
-            {selectedImages.length}
-          </strong>{" "}
-          image(s) ·{" "}
-          <strong className="font-mono text-amber-300">
-            {formatBytes(selectedBytes)}
-          </strong>
-        </span>
-
-        <div className="flex items-center gap-2">
-          {confirmRemove ? (
-            <>
-              <span className="text-[11px] text-amber-300">
-                Remove {selectedImages.length} image(s) (never uses -f)?
-              </span>
-              <button
-                type="button"
-                onClick={() => setConfirmRemove(false)}
-                className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-zinc-200 hover:bg-zinc-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleRemoveConfirmed()}
-                className="flex items-center gap-1 rounded bg-rose-500 px-3 py-1 font-semibold text-zinc-950 hover:bg-rose-400 disabled:opacity-50"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {busy ? "Removing..." : "Confirm"}
-              </button>
-            </>
-          ) : (
+      {/* Bulk Action Bar (shown when 1+ items selected) */}
+      {selectedImages.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 bg-zinc-950/80 px-4 py-2.5 text-xs">
+          <div className="flex items-center gap-3">
+            <span className="text-zinc-300">
+              Selected:{" "}
+              <strong className="font-mono text-zinc-100">
+                {selectedImages.length}
+              </strong>{" "}
+              image(s) ·{" "}
+              <strong className="font-mono text-amber-300">
+                {formatBytes(selectedBytes)}
+              </strong>
+            </span>
             <button
               type="button"
-              disabled={selectedImages.length === 0 || busy}
-              onClick={() => setConfirmRemove(true)}
-              className="flex items-center gap-1.5 rounded bg-amber-500 px-3 py-1 font-semibold text-zinc-950 hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+              onClick={multi.clearSelection}
+              className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              Remove Selected
+              Clear
             </button>
-          )}
+          </div>
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirmRemove(true)}
+            className="flex items-center gap-1.5 rounded bg-rose-500 px-3 py-1 font-semibold text-zinc-950 hover:bg-rose-400 disabled:opacity-40"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Remove Selected ({selectedImages.length})
+          </button>
         </div>
-      </div>
+      )}
+
+      {confirmRemove && selectedImages.length > 0 && (
+        <ConfirmDeleteDialog
+          title={`Remove ${selectedImages.length} container image(s)?`}
+          description="Images are removed without -f, so images in use by running containers will be safely skipped."
+          confirmLabel="Remove Selected"
+          destructive
+          items={confirmItems}
+          totalBytes={selectedBytes}
+          busy={busy}
+          onConfirm={() => void handleRemoveConfirmed()}
+          onCancel={() => setConfirmRemove(false)}
+        />
+      )}
     </div>
   );
 };

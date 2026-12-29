@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   CheckSquare,
   FolderOpen,
@@ -16,11 +16,18 @@ import {
   matchesQuickFilter,
   type CleanupQuickFilterId,
 } from "../../lib/cleanupFilters";
+import { useListMultiSelect } from "../../hooks/useListMultiSelect";
+import { useMarqueeSelection } from "../../hooks/useMarqueeSelection";
+import {
+  ConfirmDeleteDialog,
+  type ConfirmDeleteItem,
+} from "../dialogs/ConfirmDeleteDialog";
 import { useXolenStore } from "../../store/useXolenStore";
 import type { CleanupCategory, CleanupItem } from "../../types/vfs";
 
 interface DevCleanupPanelProps {
   rootPath: string;
+  shortcutsActive?: boolean;
   onOpenFolder: (path: string) => void;
   onLoadingChange?: (loading: boolean) => void;
 }
@@ -68,6 +75,7 @@ const FILTER_ORDER: Array<CleanupCategory | "all"> = [
 
 export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
   rootPath,
+  shortcutsActive = false,
   onOpenFolder,
   onLoadingChange,
 }) => {
@@ -83,28 +91,10 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
   const [category, setCategory] = useState<CleanupCategory | "all">("all");
   const [quickFilter, setQuickFilter] = useState<CleanupQuickFilterId | null>(null);
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [permanent, setPermanent] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
-  const handleScan = async () => {
-    setLoading(true);
-    onLoadingChange?.(true);
-    setError(null);
-    setConfirming(false);
-    try {
-      const results = await ipc.cleanupScan(rootPath);
-      setItems(results);
-      setSelected(new Set());
-      setScanned(true);
-    } catch (err) {
-      setError(String(err));
-      pushToast("error", String(err));
-    } finally {
-      setLoading(false);
-      onLoadingChange?.(false);
-    }
-  };
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   const categoryTotals = useMemo(() => {
     const totals: Record<string, { count: number; bytes: number }> = {
@@ -154,14 +144,34 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
     });
   }, [items, category, quickFilter, query]);
 
+  const orderedPaths = useMemo(() => visibleItems.map((i) => i.path), [visibleItems]);
+
+  const multi = useListMultiSelect({
+    orderedKeys: orderedPaths,
+    shortcutsActive: shortcutsActive && scanned && !loading && !confirming,
+    onDeleteRequest: (keys) => {
+      if (keys.length > 0) setConfirming(true);
+    },
+  });
+
+  const marquee = useMarqueeSelection({
+    containerRef: listRef,
+    enabled: scanned && !loading && visibleItems.length > 0,
+    isVirtualizedDetails: false,
+    rowHeight: 48,
+    orderedPaths,
+    currentSelectedPaths: multi.selectedList,
+    onApplySelection: multi.applySelection,
+  });
+
   const visibleTotalBytes = useMemo(
     () => visibleItems.reduce((sum, i) => sum + i.size, 0),
     [visibleItems],
   );
 
   const selectedItems = useMemo(
-    () => items.filter((i) => selected.has(i.path)),
-    [items, selected],
+    () => items.filter((i) => multi.selectedSet.has(i.path)),
+    [items, multi.selectedSet],
   );
 
   const selectedTotalBytes = useMemo(
@@ -169,58 +179,79 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
     [selectedItems],
   );
 
-  const allVisibleSelected =
-    visibleItems.length > 0 && visibleItems.every((i) => selected.has(i.path));
-
-  const toggleItem = (path: string) => {
+  const handleScan = async () => {
+    setLoading(true);
+    onLoadingChange?.(true);
+    setError(null);
     setConfirming(false);
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(path)) {
-        next.delete(path);
-      } else {
-        next.add(path);
-      }
-      return next;
-    });
-  };
-
-  const toggleSelectAllVisible = () => {
-    setConfirming(false);
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (allVisibleSelected) {
-        for (const item of visibleItems) next.delete(item.path);
-      } else {
-        for (const item of visibleItems) next.add(item.path);
-      }
-      return next;
-    });
+    try {
+      const results = await ipc.cleanupScan(rootPath);
+      setItems(results);
+      multi.clearSelection();
+      setScanned(true);
+    } catch (err) {
+      setError(String(err));
+      pushToast("error", String(err));
+    } finally {
+      setLoading(false);
+      onLoadingChange?.(false);
+    }
   };
 
   const handleDeleteConfirmed = async () => {
     if (selectedItems.length === 0) return;
     setDeleting(true);
-    setConfirming(false);
     try {
       const uris = selectedItems.map((i) => `file://${i.path}`);
-      await ipc.deleteItems(uris, permanent, false);
-      const removedPaths = new Set(selectedItems.map((i) => i.path));
-      setItems((prev) => prev.filter((i) => !removedPaths.has(i.path)));
-      setSelected(new Set());
-      pushToast(
-        "success",
-        permanent
-          ? `Permanently deleted ${selectedItems.length} item(s) (${formatBytes(selectedTotalBytes)})`
-          : `Moved ${selectedItems.length} item(s) to Trash (${formatBytes(selectedTotalBytes)})`,
+      const res = await ipc.deleteItemsBatch(uris, permanent, false);
+      const succeededSet = new Set(
+        res.succeeded.map((u) => (u.startsWith("file://") ? u.slice(7) : u)),
       );
-      await refreshBothPanes();
+      const okCount = res.succeeded.length;
+      const failCount = res.failed.length;
+      const reclaimedBytes = selectedItems
+        .filter((i) => succeededSet.has(i.path))
+        .reduce((sum, i) => sum + i.size, 0);
+
+      if (okCount > 0) {
+        setItems((prev) => prev.filter((i) => !succeededSet.has(i.path)));
+        multi.clearSelection();
+      }
+      setConfirming(false);
+
+      if (okCount > 0 && failCount === 0) {
+        pushToast(
+          "success",
+          permanent
+            ? `Permanently deleted ${okCount} item(s) (${formatBytes(reclaimedBytes)})`
+            : `Moved ${okCount} item(s) to Trash (${formatBytes(reclaimedBytes)})`,
+        );
+      } else if (okCount > 0 && failCount > 0) {
+        pushToast(
+          "error",
+          `${permanent ? "Deleted" : "Moved"} ${okCount} of ${okCount + failCount} (${formatBytes(reclaimedBytes)}); ${failCount} failed (${res.failed[0].error})`,
+        );
+      } else if (failCount > 0) {
+        pushToast("error", `Cleanup failed: ${res.failed[0].error}`);
+      }
+
+      if (okCount > 0) {
+        await refreshBothPanes();
+      }
     } catch (err) {
       pushToast("error", String(err));
+      setConfirming(false);
     } finally {
       setDeleting(false);
     }
   };
+
+  const confirmItems: ConfirmDeleteItem[] = selectedItems.map((i) => ({
+    key: i.path,
+    label: i.name,
+    sublabel: i.path,
+    sizeBytes: i.size,
+  }));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -281,7 +312,7 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
           </div>
         </div>
 
-        {/* Quick Cache Filters (npm, bun, yarn, pnpm, etc.) */}
+        {/* Quick Cache Filters */}
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">
             Caches:
@@ -321,7 +352,11 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
       </div>
 
       {/* Body */}
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div
+        ref={listRef}
+        onPointerDown={marquee.handlePointerDown}
+        className="relative min-h-0 flex-1 select-none overflow-auto"
+      >
         {!scanned && !loading ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
             <div className="rounded-full border border-zinc-800 bg-zinc-950/70 p-4 text-amber-400">
@@ -368,45 +403,68 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
         ) : (
           <div className="divide-y divide-zinc-800/80">
             {/* Sub-header */}
-            <div className="flex items-center justify-between bg-zinc-950/50 px-4 py-1.5 text-[11px] text-zinc-400">
-              <button
-                type="button"
-                onClick={toggleSelectAllVisible}
-                className="flex items-center gap-1.5 hover:text-zinc-100"
-              >
-                {allVisibleSelected ? (
-                  <CheckSquare className="h-3.5 w-3.5 text-amber-400" />
-                ) : (
-                  <Square className="h-3.5 w-3.5" />
-                )}
-                <span>
-                  {allVisibleSelected ? "Deselect all visible" : "Select all visible"} ({visibleItems.length})
-                </span>
-              </button>
+            <div className="sticky top-0 z-10 flex items-center justify-between bg-zinc-950/90 px-4 py-1.5 text-[11px] text-zinc-400 backdrop-blur-xs">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={multi.toggleSelectAllVisible}
+                  className="flex items-center gap-1.5 hover:text-zinc-100"
+                >
+                  {multi.allVisibleSelected ? (
+                    <CheckSquare className="h-3.5 w-3.5 text-amber-400" />
+                  ) : (
+                    <Square className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {multi.allVisibleSelected ? "Deselect all" : "Select all"} ({visibleItems.length})
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={multi.invertVisibleSelection}
+                  className="hover:text-zinc-100"
+                  title="Invert selection (Ctrl+I)"
+                >
+                  Invert
+                </button>
+              </div>
               <span className="font-mono text-zinc-300">
                 Reclaimable: <strong className="text-amber-300">{formatBytes(visibleTotalBytes)}</strong>
               </span>
             </div>
 
             {visibleItems.map((item) => {
-              const isSelected = selected.has(item.path);
+              const isSelected = multi.selectedSet.has(item.path);
+              const isFocused = multi.focusKey === item.path;
               const meta = CATEGORY_META[item.category] ?? CATEGORY_META.cache;
               return (
                 <div
                   key={item.path}
-                  onClick={() => toggleItem(item.path)}
+                  data-entry-path={item.path}
+                  onClick={(e) => {
+                    if (marquee.consumeJustDragged()) return;
+                    multi.handleItemClick(item.path, e);
+                  }}
                   className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-2 text-xs transition ${
-                    isSelected
-                      ? "bg-amber-500/10"
-                      : "hover:bg-zinc-800/50"
-                  }`}
+                    isSelected ? "bg-amber-500/10" : "hover:bg-zinc-800/50"
+                  } ${isFocused ? "ring-1 ring-inset ring-amber-400/50" : ""}`}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                    {isSelected ? (
-                      <CheckSquare className="h-4 w-4 shrink-0 text-amber-400" />
-                    ) : (
-                      <Square className="h-4 w-4 shrink-0 text-zinc-500" />
-                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        multi.toggleKey(item.path);
+                      }}
+                      className="shrink-0 text-zinc-400 hover:text-amber-300"
+                      title={isSelected ? "Unselect" : "Select"}
+                    >
+                      {isSelected ? (
+                        <CheckSquare className="h-4 w-4 text-amber-400" />
+                      ) : (
+                        <Square className="h-4 w-4 text-zinc-500" />
+                      )}
+                    </button>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate font-semibold text-zinc-100">
@@ -458,83 +516,94 @@ export const DevCleanupPanel: React.FC<DevCleanupPanelProps> = ({
             })}
           </div>
         )}
+
+        {marquee.overlayBox && (
+          <div
+            className="pointer-events-none fixed z-40 rounded-xs border border-amber-400/80 bg-amber-400/15"
+            style={{
+              left: marquee.overlayBox.left,
+              top: marquee.overlayBox.top,
+              width: marquee.overlayBox.width,
+              height: marquee.overlayBox.height,
+            }}
+          />
+        )}
       </div>
 
-      {/* Footer action bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 bg-zinc-950/70 px-4 py-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-zinc-400">
-            Selected:{" "}
-            <strong className="font-mono text-zinc-100">
-              {selectedItems.length}
-            </strong>{" "}
-            item(s) ·{" "}
-            <strong className="font-mono text-amber-300">
-              {formatBytes(selectedTotalBytes)}
-            </strong>
-          </span>
-
-          <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-300">
-            <input
-              type="checkbox"
-              checked={permanent}
-              onChange={(e) => {
-                setPermanent(e.target.checked);
-                setConfirming(false);
-              }}
-              className="accent-rose-500"
-            />
-            <span className={permanent ? "font-semibold text-rose-400" : ""}>
-              Permanent delete (skip Trash)
+      {/* Bulk Action Bar (shown when 1+ items selected) */}
+      {selectedItems.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-zinc-800 bg-zinc-950/80 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="text-zinc-300">
+              Selected:{" "}
+              <strong className="font-mono text-zinc-100">
+                {selectedItems.length}
+              </strong>{" "}
+              item(s) ·{" "}
+              <strong className="font-mono text-amber-300">
+                {formatBytes(selectedTotalBytes)}
+              </strong>
             </span>
-          </label>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {confirming ? (
-            <>
-              <span className="text-[11px] text-amber-300">
-                {permanent ? "Permanently delete" : "Move to Trash"}{" "}
-                {selectedItems.length} item(s) ({formatBytes(selectedTotalBytes)})?
-              </span>
-              <button
-                type="button"
-                onClick={() => setConfirming(false)}
-                className="rounded border border-zinc-700 bg-zinc-800 px-2.5 py-1 text-zinc-200 hover:bg-zinc-700"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleDeleteConfirmed()}
-                disabled={deleting}
-                className={`flex items-center gap-1 rounded px-3 py-1 font-semibold text-zinc-950 disabled:opacity-50 ${
-                  permanent
-                    ? "bg-rose-500 hover:bg-rose-400"
-                    : "bg-amber-500 hover:bg-amber-400"
-                }`}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                {deleting ? "Removing..." : "Confirm"}
-              </button>
-            </>
-          ) : (
             <button
               type="button"
-              disabled={selectedItems.length === 0 || deleting}
-              onClick={() => setConfirming(true)}
-              className={`flex items-center gap-1.5 rounded px-3 py-1 font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                permanent
-                  ? "bg-rose-500/90 text-zinc-950 hover:bg-rose-400"
-                  : "bg-amber-500 text-zinc-950 hover:bg-amber-400"
-              }`}
+              onClick={multi.clearSelection}
+              className="rounded border border-zinc-700 bg-zinc-800 px-2 py-0.5 text-[11px] text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              {permanent ? "Delete Permanently" : "Move to Trash"}
+              Clear
             </button>
-          )}
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-zinc-300">
+              <input
+                type="checkbox"
+                checked={permanent}
+                onChange={(e) => {
+                  setPermanent(e.target.checked);
+                  setConfirming(false);
+                }}
+                className="accent-rose-500"
+              />
+              <span className={permanent ? "font-semibold text-rose-400" : ""}>
+                Permanent delete (skip Trash)
+              </span>
+            </label>
+          </div>
+
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => setConfirming(true)}
+            className={`flex items-center gap-1.5 rounded px-3 py-1 font-semibold text-zinc-950 transition disabled:opacity-40 ${
+              permanent
+                ? "bg-rose-500/90 hover:bg-rose-400"
+                : "bg-amber-500 hover:bg-amber-400"
+            }`}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {permanent ? "Delete Selected" : "Clean Selected"} ({selectedItems.length})
+          </button>
         </div>
-      </div>
+      )}
+
+      {confirming && selectedItems.length > 0 && (
+        <ConfirmDeleteDialog
+          title={
+            permanent
+              ? `Permanently delete ${selectedItems.length} item(s)?`
+              : `Move ${selectedItems.length} item(s) to Trash?`
+          }
+          description={
+            permanent
+              ? "This action skips Trash and cannot be undone."
+              : "Selected folders will be moved to Trash / Recycle Bin where they can be restored if needed."
+          }
+          confirmLabel={permanent ? "Delete Permanently" : "Move to Trash"}
+          destructive={permanent}
+          items={confirmItems}
+          totalBytes={selectedTotalBytes}
+          busy={deleting}
+          onConfirm={() => void handleDeleteConfirmed()}
+          onCancel={() => setConfirming(false)}
+        />
+      )}
     </div>
   );
 };

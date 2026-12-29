@@ -93,6 +93,13 @@ export const ipc = {
   deleteItems: (uris: string[], permanent: boolean, useRoot = false) =>
     invoke<void>("vfs_delete", { uris, permanent, useRoot }),
 
+  deleteItemsBatch: (uris: string[], permanent: boolean, useRoot = false) =>
+    invoke<import("../types/vfs").BatchDeleteResult>("vfs_delete_batch", {
+      uris,
+      permanent,
+      useRoot,
+    }),
+
   setPermissions: (path: string, octalMode: string, useRoot = false) =>
     invoke<void>("vfs_set_permissions", { path, octalMode, useRoot }),
 
