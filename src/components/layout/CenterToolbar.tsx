@@ -39,7 +39,7 @@ export const CenterToolbar: React.FC<CenterToolbarProps> = ({
 }) => {
   const activePane = useXolenStore((s) => s.activePane);
   const platform = useXolenStore((s) => s.platform);
-  const dualPane = useXolenStore((s) => s.config.dual_pane ?? true);
+  const dualPane = useXolenStore((s) => s.config.dual_pane ?? false);
   const toolbarButtons = useXolenStore((s) => s.config.toolbar_buttons);
   const clipboard = useXolenStore((s) => s.clipboard);
   const transferToOtherPane = useXolenStore((s) => s.transferToOtherPane);

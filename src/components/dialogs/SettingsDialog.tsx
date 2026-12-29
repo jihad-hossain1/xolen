@@ -132,7 +132,7 @@ export const SettingsDialog: React.FC<SettingsDialogProps> = ({ onClose }) => {
     if (t.id === "system") return true;
     return themeFilter === "light" ? Boolean(t.isLight) : !t.isLight;
   });
-  const dualPane = config.dual_pane ?? true;
+  const dualPane = config.dual_pane ?? false;
   const viewMode = normalizeViewMode(config.view_mode);
   const groupBy = normalizeGroupBy(config.group_by);
   const checkboxMode: CheckboxMode = config.checkbox_mode ?? "on_select";

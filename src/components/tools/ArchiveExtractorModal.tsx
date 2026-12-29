@@ -18,7 +18,7 @@ import type { VfsEntry } from "../../types/vfs";
 export const ArchiveExtractorModal: React.FC = () => {
   const archiveViewerTabs = useXolenStore((s) => s.archiveViewerTabs);
   const activeArchiveTabId = useXolenStore((s) => s.activeArchiveTabId);
-  const dualPane = useXolenStore((s) => s.config.dual_pane ?? true);
+  const dualPane = useXolenStore((s) => s.config.dual_pane ?? false);
   const selectArchiveTab = useXolenStore((s) => s.selectArchiveTab);
   const minimizeArchiveViewer = useXolenStore((s) => s.minimizeArchiveViewer);
   const closeArchiveTab = useXolenStore((s) => s.closeArchiveTab);

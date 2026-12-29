@@ -63,7 +63,7 @@ export const App: React.FC = () => {
   const uiZoomHudSeq = useXolenStore((s) => s.uiZoomHudSeq);
   const stepUiZoom = useXolenStore((s) => s.stepUiZoom);
   const resetUiZoom = useXolenStore((s) => s.resetUiZoom);
-  const dualPane = useXolenStore((s) => s.config.dual_pane ?? true);
+  const dualPane = useXolenStore((s) => s.config.dual_pane ?? false);
   const activePane = useXolenStore((s) => s.activePane);
   const panes = useXolenStore((s) => s.panes);
   const toasts = useXolenStore((s) => s.toasts);

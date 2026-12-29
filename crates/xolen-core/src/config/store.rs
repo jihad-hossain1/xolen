@@ -152,7 +152,7 @@ pub struct AppConfig {
     pub terminal_mode: String,
     #[serde(default)]
     pub custom_terminal_command: String,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub dual_pane: bool,
     #[serde(default = "default_view_mode")]
     pub view_mode: String,
@@ -256,7 +256,7 @@ impl Default for AppConfig {
             icon_style: default_icon_style(),
             terminal_mode: default_terminal_mode(),
             custom_terminal_command: String::new(),
-            dual_pane: true,
+            dual_pane: false,
             view_mode: default_view_mode(),
             group_by: default_group_by(),
             compact_view: false,

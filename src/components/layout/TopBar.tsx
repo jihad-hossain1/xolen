@@ -77,7 +77,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const sshMenuRef = useRef<HTMLDivElement>(null);
   const activeTheme = normalizeThemeId(config.theme);
   const viewMode = normalizeViewMode(config.view_mode);
-  const dualPane = config.dual_pane ?? true;
+  const dualPane = config.dual_pane ?? false;
 
   useEffect(() => {
     setPathInput(pane.rootPath);

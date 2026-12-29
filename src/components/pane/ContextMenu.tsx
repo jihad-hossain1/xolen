@@ -83,7 +83,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const pane = useXolenStore((s) => s.panes[paneId]);
   const config = useXolenStore((s) => s.config);
   const platform = useXolenStore((s) => s.platform);
-  const dualPane = config.dual_pane ?? true;
+  const dualPane = config.dual_pane ?? false;
   const clipboard = useXolenStore((s) => s.clipboard);
 
   const navigateRoot = useXolenStore((s) => s.navigateRoot);

@@ -452,7 +452,7 @@ const DEFAULT_CONFIG: AppConfig = {
   icon_style: "outline",
   terminal_mode: "system",
   custom_terminal_command: "",
-  dual_pane: true,
+  dual_pane: false,
   view_mode: "details",
   group_by: "none",
   compact_view: false,
@@ -671,7 +671,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
           ...cfg,
           theme: normalizedTheme,
           ui_zoom: normalizedZoom,
-          dual_pane: isNarrowMobile ? false : (cfg.dual_pane ?? true),
+          dual_pane: isNarrowMobile ? false : (cfg.dual_pane ?? false),
           root_mode: false,
         },
         drives,
@@ -1799,7 +1799,7 @@ export const useXolenStore = create<XolenStore>((set, get) => ({
   },
 
   toggleDualPane: async () => {
-    const current = get().config.dual_pane ?? true;
+    const current = get().config.dual_pane ?? false;
     await get().setDualPane(!current);
   },
 
